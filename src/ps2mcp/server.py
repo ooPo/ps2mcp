@@ -66,6 +66,8 @@ def explained(what):
             p.Status.TIMEOUT: "the target gave up waiting",
             p.Status.FAULT: "the access raised an exception on the target",
         }
+        if error.status == p.Status.BAD_REQUEST and what in ("resume", "step", "registers", "set_register"):
+            reasons[error.status] = "no program is held: `run` one with a breakpoint set, or with `hold`"
         raise ValueError(f"{what}: {reasons.get(error.status, error)}") from None
 
 
@@ -237,8 +239,9 @@ async def measure(
 
 @tool
 async def run(
-    path: str, arguments: list[str] = [], timeout: float = 30, until: str | None = None
-) -> dict[str, Any]:
+    path: str, arguments: list[str] = [], timeout: float = 30, until: str | None = None,
+    hold: str = "never",
+) -> dict[str, Any]:  # fmt: skip
     """Runs a program under the server's root, served to the target as host:<path>: an ELF on
     the EE, or, if its name ends in .irx, a module on the IOP. Waits up to `timeout` seconds
     for it to end, or returns as soon as it has printed the text `until`, if that's given.
@@ -248,16 +251,93 @@ async def run(
     registers), or "running" if it hasn't ended, in which case `output` and `stop` carry on
     from there. Not every target can tell that a program has ended: one that can't leaves it
     "running", and `until` is the way to know it's done. For a module the state is "loaded",
-    with its number and what its start returned."""
+    with its number and what its start returned.
+
+    On a target with the debug capability an ELF can be held instead of lost. `hold` is
+    "exception", for a program that's kept where it would have crashed, or "entry", for one
+    kept at its first instruction too; any `breakpoint` set does the first by itself. The
+    state is then "held", with `held` saying why and where, and the program waits, whole,
+    for `registers`, `read_memory`, `step` and `resume`, or for `stop` to end it."""
+    if hold not in ("never", "exception", "entry"):
+        raise ValueError('run: hold is "never", "exception" or "entry"')
     name = path.split(":", 1)[-1]
     if not session.files.path(name).is_file():
         raise ValueError(f"run: no file {name} under {session.files.root}")
     processor = p.Space.IOP if name.lower().endswith(".irx") else p.Space.EE
     with explained("run"):
-        outcome = await session.run(f"host:{name}", arguments, timeout, processor, until)
+        outcome = await session.run(f"host:{name}", arguments, timeout, processor, until,
+                                    None if hold == "never" else hold)
     session.record("run", {"path": name, "arguments": arguments},
                    {k: v for k, v in outcome.items() if k != "output"})  # fmt: skip
     return outcome
+
+
+@tool
+async def breakpoint(address: int | str, remove: bool = False) -> dict[str, Any]:
+    """Sets a breakpoint at an instruction of the EE's program, or removes one. A program
+    that reaches it is held there, before the instruction is done: `run` and `resume` return
+    with the state "held". Breakpoints are kept from one run to the next, and can be set
+    before the program is run or while it runs. Returns all that are set.
+
+    While a program is held its breakpoints are out of its memory, which reads as the
+    program's own. One in a branch's delay slot is reported at the branch."""
+    with explained("breakpoint"):
+        await session.set_breakpoint(number(address), remove)
+    return {"breakpoints": [hexadecimal(a, 4) for a in sorted(session.breakpoints)]}
+
+
+@tool
+async def resume(timeout: float = 30, until: str | None = None) -> dict[str, Any]:
+    """Sends a held program on from where it is, and waits as `run` does: for it to end, to
+    be held again, to print `until`, or for the timeout. Returns what `run` returns, with
+    what the program printed since."""
+    with explained("resume"):
+        outcome = await session.resume(timeout, until)
+    session.record("resume", {}, {k: v for k, v in outcome.items() if k != "output"})
+    return outcome
+
+
+@tool
+async def step(count: int = 1) -> dict[str, Any]:
+    """Steps a held program by `count` instructions, and says where that leaves it. A branch
+    and the instruction in its delay slot are one step. A call is stepped into; a syscall is
+    stepped over, and one that waits leaves the program "running" until it returns."""
+    if not 1 <= count <= 1000:
+        raise ValueError("step: count is from 1 to 1000")
+    with explained("step"):
+        return await session.step(count)
+
+
+@tool
+async def registers(wide: bool = False) -> dict[str, Any]:
+    """A held program's registers: the 32 general ones, pc, hi and lo, and the exception's
+    status, cause and bad_address. The general registers are given as their low 64 bits, or
+    as all 128 with `wide`."""
+    with explained("registers"):
+        frame = await session.frame()
+    size = 16 if wide else 8
+    result = {}
+    for name, value in frame.items():
+        if name in ("pc", "status", "cause", "bad_address"):
+            result[name] = hexadecimal(value, 4)
+        elif name in ("hi", "lo"):
+            result[name] = hexadecimal(value, 8)
+        else:
+            result[name] = hexadecimal(value & (1 << size * 8) - 1, size)
+    return result
+
+
+@tool
+async def set_register(register: str, value: int | str) -> str:
+    """Gives a register of a held program a value: a general register by its name (v0, a0,
+    sp, ra...), pc, hi, lo or status. Setting pc is how a program is sent on from somewhere
+    else, past a break instruction of its own, say. A general register takes up to 128
+    bits; a negative value is sign-extended."""
+    name = register.lower()
+    with explained("set_register"):
+        await session.set_register(name, number(value))
+    session.record("set_register", {"register": name, "value": hexadecimal(number(value) & (1 << 128) - 1, 8)}, "ok")
+    return f"{name} set"
 
 
 @tool
@@ -270,7 +350,7 @@ async def output() -> dict[str, Any]:
 
 @tool
 async def stop() -> str:
-    """Stops the program that's running and returns the target to idle."""
+    """Stops the program that's running, or held, and returns the target to idle."""
     with explained("stop"):
         await session.stop()
     return "stopped"

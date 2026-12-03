@@ -191,6 +191,48 @@ async def test_what_cannot_be_run(session, tmp_path):
     assert "outside the server's root" in await refused("run", path="../../etc/passwd")
 
 
+async def test_a_breakpoint_holds_a_program(session, tmp_path):
+    (tmp_path / "demo.elf").write_bytes(elf())
+    assert (await structured("breakpoint", address="0x00100010"))["breakpoints"] == ["0x00100010"]
+    outcome = await structured("run", path="demo.elf", timeout=5)
+    assert outcome["state"] == "held"
+    assert outcome["held"]["why"] == "a breakpoint" and outcome["held"]["pc"] == "0x00100010"
+    # Held, its memory reads as the program's own: the break is out of it.
+    assert (await structured("read_memory", address="0x00100010"))["values"] == ["0x00000000"]
+    assert (await structured("registers"))["pc"] == "0x00100010"
+
+    stepped = await structured("step", count=2)
+    assert stepped["steps_done"] == 2 and stepped["held"] == {**stepped["held"], "why": "a step", "pc": "0x00100018"}
+    await call("set_register", register="a0", value="0x1234")
+    assert (await structured("registers"))["a0"] == "0x0000000000001234"
+
+    # Sent on, it passes the breakpoint it was at and ends; the breakpoint is kept for the next run.
+    await call("breakpoint", address="0x00100018")
+    outcome = await structured("resume", timeout=5)
+    assert outcome["state"] == "exited"
+    outcome = await structured("run", path="demo.elf", timeout=5)
+    assert outcome["held"]["pc"] == "0x00100010"
+    outcome = await structured("resume", timeout=5)
+    assert outcome["held"]["pc"] == "0x00100018"
+    await call("stop")
+    await call("breakpoint", address="0x00100010", remove=True)
+    await call("breakpoint", address="0x00100018", remove=True)
+    assert (await structured("run", path="demo.elf", timeout=5))["state"] == "exited"
+
+
+async def test_a_program_held_at_its_entry_and_where_it_would_crash(session, tmp_path):
+    (tmp_path / "demo.elf").write_bytes(elf())
+    outcome = await structured("run", path="demo.elf", timeout=5, hold="entry")
+    assert outcome["state"] == "held" and outcome["held"]["pc"] == "0x00100000"
+    assert outcome["held"]["why"] == "the program's first instruction"
+    assert (await structured("resume", timeout=5))["state"] == "exited"
+    outcome = await structured("run", path="demo.elf", arguments=["--mock-crash"], timeout=5, hold="exception")
+    assert outcome["state"] == "held" and outcome["held"]["why"] == "address error on a load"
+    assert (await structured("status"))["program"]["state"] == "held"
+    await call("stop")
+    assert "no program is held" in await refused("registers")
+
+
 async def test_reset_reconnects(session):
     await call("write_memory", address="0x00100000", values=[1])
     text = (await call("reset")).content[0].text

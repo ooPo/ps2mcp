@@ -43,7 +43,7 @@
 
 #define MODNAME "ps2mcp"
 #define VERSION P2MC_STUB_VERSION
-IRX_ID(MODNAME, 0, 9);
+IRX_ID(MODNAME, 0, 10);
 
 // The most payload a frame carries either way. The host is told, and asks for no more.
 #define MAX_PAYLOAD 16384
@@ -689,6 +689,7 @@ static volatile unsigned int ee_done[4] __attribute__((aligned(16)));
 #define EE_READ 0
 #define EE_WRITE 1
 #define EE_DISPLAY 4 // the answer is the display's registers as the program has written them
+#define EE_DEBUG 5 // the debugger's: the memory header's address is what to do, its count an argument
 #define EE_CAPTURE 3 // the data is the rectangle of the GS's memory wanted; the answer is where it was put
 #define EE_SEQUENCE 2 // the data is a SEQUENCE's payload, and the answer's a body whatever the status
 
@@ -1014,7 +1015,7 @@ static int answer(int type, int length) {
             return P2MC_BAD_REQUEST;
         words[0] = P2MC_VERSION_MAJOR | P2MC_VERSION_MINOR << 16;
         words[1] = P2MC_KIND_CONSOLE;
-        words[2] = (ee_memory ? P2MC_CAP_MEMORY_EE | P2MC_CAP_SEQUENCE | P2MC_CAP_CALL | P2MC_CAP_SCREENSHOT | P2MC_CAP_DISPLAY : 0) | P2MC_CAP_MEMORY_IOP | P2MC_CAP_LIVE | P2MC_CAP_RUN_IOP | P2MC_CAP_RUN_EE |
+        words[2] = (ee_memory ? P2MC_CAP_MEMORY_EE | P2MC_CAP_SEQUENCE | P2MC_CAP_CALL | P2MC_CAP_SCREENSHOT | P2MC_CAP_DISPLAY | P2MC_CAP_DEBUG : 0) | P2MC_CAP_MEMORY_IOP | P2MC_CAP_LIVE | P2MC_CAP_RUN_IOP | P2MC_CAP_RUN_EE |
                    P2MC_CAP_HOST_FILES | P2MC_CAP_RESET | (sequence_clock ? P2MC_CAP_SEQUENCE_IOP : 0);
         words[3] = 0;
         console_gather();
@@ -1056,6 +1057,18 @@ static int answer(int type, int length) {
         return ee_ask(EE_SEQUENCE, NULL, request, length, reply.body, 30);
     case P2MC_DISPLAY:
         return ee_ask(EE_DISPLAY, NULL, NULL, 0, reply.body, 1);
+    case P2MC_DEBUG: {
+        // What to do and an argument, then any data: all of it the loader's to make sense of.
+        struct p2mc_memory memory;
+        unsigned int words[2];
+        if (length < 8)
+            return P2MC_BAD_REQUEST;
+        memcpy(words, request, 8);
+        memset(&memory, 0, sizeof(memory));
+        memory.address = words[0];
+        memory.count = words[1];
+        return ee_ask(EE_DEBUG, &memory, length > 8 ? (unsigned char *)request + 8 : NULL, length - 8, reply.body, 1);
+    }
     case P2MC_STOP:
         return stop_program();
     case P2MC_RESET:
@@ -1183,6 +1196,21 @@ static void listener(void *unused) {
     }
 }
 
+// A program that's held by the debugger says so with a bit of MSFLG, which the EE sets and
+// the IOP clears. The host is told, and asks for the rest.
+#define FLAG_HELD 0x100
+
+static void watcher(void *unused) {
+    (void)unused;
+    for (;;) {
+        DelayThread(10000);
+        if (run_busy || !(sceSifGetMSFlag() & FLAG_HELD))
+            continue; // a RUN is answered before anything is said of its program
+        sceSifSetMSFlag(FLAG_HELD);
+        send_frame(P2MC_HELD, P2MC_FLAG_EVENT, 0, NULL, 0, NULL, 0);
+    }
+}
+
 static int start_thread(void (*entry)(void *), int priority, int stack) {
     iop_thread_t thread;
     int id;
@@ -1237,7 +1265,7 @@ int _start(int argc, char *argv[]) {
     AddDrv(&control_device);
 
     if (start_thread(listener, 0x40, 0x2000) < 0 || start_thread(runner, 0x48, 0x4000) < 0 ||
-        start_thread(talker, 0x44, 0x1000) < 0)
+        start_thread(talker, 0x44, 0x1000) < 0 || start_thread(watcher, 0x46, 0x1000) < 0)
         return MODULE_NO_RESIDENT_END;
     return MODULE_RESIDENT_END;
 }

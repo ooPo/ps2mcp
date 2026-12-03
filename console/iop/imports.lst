@@ -62,6 +62,8 @@ sifman_IMPORTS_start
 I_sceSifSetDma
 I_sceSifDmaStat
 I_sceSifSetSMFlag
+I_sceSifGetMSFlag
+I_sceSifSetMSFlag
 sifman_IMPORTS_end
 
 cdvdman_IMPORTS_start

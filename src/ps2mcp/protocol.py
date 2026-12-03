@@ -47,6 +47,8 @@ class Type(enum.IntEnum):
     # Video.
     SCREENSHOT = 0x0601
     DISPLAY = 0x0602
+    DEBUG = 0x0701
+    HELD = 0x0702
 
 
 class Status(enum.IntEnum):
@@ -79,6 +81,24 @@ class Cap(enum.IntFlag):
     RESET = 1 << 12
     SEQUENCE_IOP = 1 << 13  # SEQUENCE for the IOP too
     DISPLAY = 1 << 14  # DISPLAY: the GS's display registers as written
+
+
+class Debug(enum.IntEnum):
+    """What a DEBUG request asks."""
+
+    STATE = 0
+    FLAGS = 1
+    REGISTERS = 2
+    CONTINUE = 3
+    STEP = 4
+
+
+DEBUG_HOLD = 1  # an exception holds the program, and doesn't end it
+DEBUG_ENTRY = 2  # the next program is held at its first instruction
+DEBUG_HEADER = struct.Struct("<II")  # what to do, an argument
+DEBUG_REPLY = struct.Struct("<IIII")  # held, holds so far, flags, a program is running
+DEBUG_FRAME = struct.Struct("<512sIIIIQQ")  # 32 registers of 16 bytes, Status, Cause, EPC, BadVAddr, HI, LO
+BREAK = 0x0000000D  # the instruction a breakpoint is
 
 
 class Kind(enum.IntEnum):

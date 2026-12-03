@@ -48,6 +48,9 @@ emulator can't be a target yet.
 - **The picture.** `screenshot` reads back what's being shown, or any rectangle of the GS's
   memory, as it was at one moment: 640 by 448 in 2.4 s. `display` gives the GS's display
   registers, which can't be read from the GS: the loader follows each write to them.
+- **Debugging.** A program is held at a `breakpoint`, at its first instruction, or where it
+  would have crashed, with everything of it kept: its `registers` read and changed, its
+  memory too, `step` for an instruction at a time, `resume` to send it on.
 - **Starting by itself.** From a memory card, with no ps2link and no host: `ps2mcp.elf` and
   an `IPCONFIG.DAT` beside it are all the console needs.
 - **New builds.** `scripts/update-console` puts one on a running console over the link in
@@ -139,6 +142,8 @@ command in it).
 | `run` | Runs an ELF on the EE or a module on the IOP, and waits for it to end or to print a given text: exited, crashed (with the exception), loaded, or still running |
 | `output` | What's been printed since last asked |
 | `stop`, `reset` | Ends the program; puts the target back as it starts |
+| `breakpoint`, `resume`, `step` | Holds a program at an instruction, sends it on, and steps it an instruction at a time |
+| `registers`, `set_register` | A held program's registers, read and changed |
 | `screenshot` | The picture being shown, or a rectangle of the GS's memory |
 | `display` | The GS's display registers as the program has written them |
 
@@ -205,12 +210,15 @@ Done:
 3. **A resident on the EE**: memory and registers reached while a program runs, sequences, code
    called, the picture read back from the GS.
 
+4. **A debugger**, its first part: breakpoints, steps, registers, and a crash held to be
+   looked at.
+
 To come:
 
-4. **An emulator as a target**, so the tools work end to end on PS2 code with no hardware.
-5. **Starting from a USB drive** seen to work on a console, as it does from a memory card.
-6. **A debugger**: halting, stepping, breakpoints.
-7. **The controller** pressed from the host, memory cards and discs behind a switch that's off
+5. **An emulator as a target**, so the tools work end to end on PS2 code with no hardware.
+6. **Starting from a USB drive** seen to work on a console, as it does from a memory card.
+7. **The debugger's rest**: a running program halted from the host, and breakpoints on data.
+8. **The controller** pressed from the host, memory cards and discs behind a switch that's off
    by default, and hardware notes served beside the tools.
 
 ## Licence

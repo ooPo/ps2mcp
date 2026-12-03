@@ -8,6 +8,10 @@ deterministic), and it "runs" a program by fetching it through the host's files 
 Two arguments to a program change what running it does, to exercise the paths a real program
 would: --mock-crash raises an exception, and --mock-hang never exits.
 
+For the debugger a program is sixteen instructions from its entry, each of which does
+nothing but be passed, and a break written over one holds the program there if it's been
+asked to.
+
 usage: ps2mcp-mock [--port <port>]
 """
 
@@ -25,7 +29,7 @@ MAX_STEPS = 10_000_000
 
 CAPABILITIES = (
     p.Cap.MEMORY_EE | p.Cap.MEMORY_IOP | p.Cap.RUN_EE | p.Cap.SEQUENCE | p.Cap.SCREENSHOT
-    | p.Cap.LIVE | p.Cap.DETERMINISTIC | p.Cap.HOST_FILES | p.Cap.RESET
+    | p.Cap.LIVE | p.Cap.DETERMINISTIC | p.Cap.HOST_FILES | p.Cap.RESET | p.Cap.DEBUG
 )  # fmt: skip
 
 IDENTITY = {
@@ -96,6 +100,10 @@ class MockTarget:
         self.memory = Memory()
         self.cycles = 0
         self.running = False
+        self.held = False
+        self.debug_flags = 0
+        self.pc = self.end = self.cause = 0
+        self.registers = {}
         self.server = None
 
     async def start(self, host="127.0.0.1", port=0):
@@ -252,17 +260,61 @@ class Connection:
         self.tty(f"mock: {arguments[0]} is {size} bytes, entry 0x{entry:08x}\n")
         if "--mock-hang" in arguments:
             return
-        self.target.running = False
+        target = self.target
         if "--mock-crash" in arguments:
+            if target.debug_flags & p.DEBUG_HOLD:
+                target.pc, target.cause, target.held = entry + 8, 4 << 2, True
+                return self.event(p.Type.HELD, b"")
+            target.running = False
             registers = b"".join(struct.pack("<QQ", n, 0) for n in range(32))
-            self.event(p.Type.EXCEPTION,
-                       p.EXCEPTION_HEADER.pack(p.Space.EE, 4 << 2, entry + 8, 0xDEADBEEF, 0x70030C13)
-                       + registers)  # fmt: skip
-        else:
-            self.event(p.Type.EXIT, struct.pack("<i", 0))
+            return self.event(p.Type.EXCEPTION,
+                              p.EXCEPTION_HEADER.pack(p.Space.EE, 4 << 2, entry + 8, 0xDEADBEEF, 0x70030C13)
+                              + registers)  # fmt: skip
+        target.pc, target.end = entry, entry + 64
+        target.memory.write(p.Space.EE, entry, bytes(64))  # the program, loaded afresh
+        target.registers = {n: n for n in range(32)}
+        if target.debug_flags & p.DEBUG_ENTRY:
+            target.debug_flags &= ~p.DEBUG_ENTRY
+            target.cause, target.held = 9 << 2, True
+            return self.event(p.Type.HELD, b"")
+        self.go_on(1 << 30)
+
+    def go_on(self, steps):
+        """The program's instructions passed, one after another, until one is a break, the
+        steps asked for are done, or the program is over."""
+        target = self.target
+        target.held = False
+        while target.pc < target.end:
+            word = int.from_bytes(target.memory.read(p.Space.EE, target.pc, 4), "little")
+            if word == p.BREAK and target.debug_flags & p.DEBUG_HOLD or not steps:
+                target.cause, target.held = 9 << 2, True
+                return self.event(p.Type.HELD, b"")
+            target.pc += 4
+            steps -= 1
+        target.running = False
+        self.event(p.Type.EXIT, struct.pack("<i", 0))
+
+    async def debug(self, payload):
+        target = self.target
+        what, argument = p.DEBUG_HEADER.unpack_from(payload)
+        if what == p.Debug.FLAGS:
+            target.debug_flags = argument & (p.DEBUG_HOLD | p.DEBUG_ENTRY)
+        elif what != p.Debug.STATE and not target.held:
+            raise Fail(p.Status.BAD_REQUEST)
+        elif what == p.Debug.REGISTERS:
+            registers, _, _, target.pc, _, _, _ = p.DEBUG_FRAME.unpack_from(payload, p.DEBUG_HEADER.size)
+            target.registers = {n: int.from_bytes(registers[n * 16 : n * 16 + 16], "little") for n in range(32)}
+        elif what in (p.Debug.CONTINUE, p.Debug.STEP):
+            target.held = False
+            asyncio.get_running_loop().call_soon(self.go_on, 1 if what == p.Debug.STEP else 1 << 30)
+        elif what != p.Debug.STATE:
+            raise Fail(p.Status.BAD_REQUEST)
+        registers = b"".join(target.registers.get(n, 0).to_bytes(16, "little") for n in range(32))
+        frame = p.DEBUG_FRAME.pack(registers, 0x70030C13, target.cause, target.pc, 0xDEADBEEF, 0, 0)
+        return p.DEBUG_REPLY.pack(target.held, 0, target.debug_flags, target.running) + frame
 
     async def stop(self, payload):
-        self.target.running = False
+        self.target.running = self.target.held = False
 
     async def screenshot(self, payload):
         width, height = 64, 48
@@ -372,6 +424,7 @@ class Connection:
         p.Type.STOP: stop,
         p.Type.SEQUENCE: sequence,
         p.Type.SCREENSHOT: screenshot,
+        p.Type.DEBUG: debug,
     }
 
 

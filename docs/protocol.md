@@ -102,7 +102,7 @@ A target may add others, and the host keeps them all.
 | 5 | CALL | A sequence's CALL step |
 | 6 | SCREENSHOT | SCREENSHOT |
 | 7 | LIVE | Memory can be reached while a program runs |
-| 8 | DEBUG | Halting, stepping and breakpoints (not yet described) |
+| 8 | DEBUG | DEBUG and HELD: a program held at an exception, its registers, steps |
 | 9 | SAVESTATE | The target's state can be saved and restored (not yet described) |
 | 10 | DETERMINISTIC | The same requests from the same state give the same answers and times |
 | 11 | HOST_FILES | The target asks the host for `host:` files |
@@ -268,8 +268,10 @@ Frames from the target with the EVENT flag and an id of 0.
 | 0x0501 | TTY | The source, a byte (0 the EE, 1 the IOP), and three reserved; the text printed. A console sends 0 for both: the EE's printing reaches it through the IOP's console, where the two can't be told apart |
 | 0x0502 | EXIT | The program's exit code, signed |
 | 0x0503 | EXCEPTION | Below |
+| 0x0702 | HELD | Nothing. A program is held: DEBUG says where and why |
 
-An EXCEPTION is a program dying of an exception it didn't handle:
+An EXCEPTION is a program dying of an exception it didn't handle. One that's held for the
+debugger instead sends HELD, and no EXCEPTION:
 
 | Size | Field |
 |---|---|
@@ -329,9 +331,54 @@ written to the GS's privileged registers that can't be read, since the program s
 A write narrower than the register is kept as it was written, no wider. The kernel's own
 writes are seen too, those of its SetGsCrt among them.
 
+## The debugger
+
+### DEBUG (0x0701)
+
+For a target with the DEBUG capability, and for a program on the EE. The target's part is
+small: it holds a program at an exception in place of ending it, gives and takes its
+registers, and sends it on, by a whole run or an instruction. Breakpoints are the host's to
+make of that: a `break` instruction (0x0000000d) written over an instruction with WRITE,
+which the program is held at when it reaches it, and which the host puts back before it
+sends the program on past it with a step.
+
+| Size | Field | |
+|---|---|---|
+| 4 | what | Below |
+| 4 | argument | |
+| the rest | data | |
+
+| What | | |
+|---|---|---|
+| 0 | STATE | Nothing but the reply |
+| 1 | FLAGS | The argument is the new flags: 1, an exception of the program's holds it and doesn't end it; 2, the next program run is held at its first instruction, which clears the flag |
+| 2 | REGISTERS | The data is a frame, below, for the held program's registers to be |
+| 3 | CONTINUE | The held program goes on |
+| 4 | STEP | The held program does the instruction it's at, and is held again. A branch and the instruction in its delay slot are done together |
+
+REGISTERS, CONTINUE and STEP are answered BAD_REQUEST if no program is held. The reply's body
+is the same for all of them:
+
+| Size | Field | |
+|---|---|---|
+| 4 | held | 1 if a program is held and hasn't been sent on |
+| 4 | holds | How many times one has been held |
+| 4 | flags | |
+| 4 | running | 1 if the EE is a program's |
+| 32 x 16 | registers | The frame from here: the general registers, 128 bits each |
+| 4, 4, 4, 4 | Status, Cause, EPC, BadVAddr | As the exception left them. EPC is where the program goes on from |
+| 8, 8 | HI, LO | |
+
+The frame is the last held program's, and means nothing if none has been.
+
+A program that's held is whole: READ, WRITE, SEQUENCE and SCREENSHOT are answered as while
+it runs, and STOP ends it. A console holds the program's threads, and its interrupt handlers
+go on being called. It can't hold a program at an exception raised inside one of those
+handlers.
+
 ## What's to come
 
-Not described yet, each waiting on the console's side to say what's possible: registers beyond
-the general ones (COP0, the FPU, the VUs), halting and breakpoints, saved states for the targets
-that have them, the controller pressed from the host, sound captured, and memory cards and
-discs.
+Not described yet, each waiting on the console's side to say what's possible: a running
+program halted from the host, breakpoints on data, registers beyond the general ones (COP0,
+the FPU, the VUs), saved states for the targets that have them, the controller pressed from
+the host, sound captured, and memory cards and discs.

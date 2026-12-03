@@ -40,7 +40,10 @@ class Session:
         self.output_read = 0
         self.run_start = 0
         self.program = {"state": "idle"}
-        self.finished = asyncio.Event()
+        self.finished = asyncio.Event()  # the program ended, or was held
+        self.breakpoints = {}  # address: the instruction a break is in the place of, or None
+        self.stepped = False  # the hold that comes next is the end of a step
+        self.at_entry = False  # or the one asked for at the program's first instruction
 
     @property
     def connected(self):
@@ -132,7 +135,7 @@ class Session:
                 if not future.done():
                     future.set_exception(ConnectionError("the target closed the link"))
             self.files.close_all()
-            if self.program["state"] == "running":
+            if self.program["state"] in ("running", "held"):
                 self.program = {"state": "lost"}
                 self.finished.set()
 
@@ -146,10 +149,18 @@ class Session:
                 self.run_start = max(0, self.run_start - dropped)
         elif frame.type == p.Type.EXIT:
             self.program = {"state": "exited", "exit_code": struct.unpack("<i", frame.payload)[0]}
-            self.finished.set()
+            self.ended()
         elif frame.type == p.Type.EXCEPTION:
             self.program = {"state": "crashed", "exception": exception(frame.payload)}
+            self.ended()
+        elif frame.type == p.Type.HELD:
+            self.program = dict(self.program, state="held")
             self.finished.set()
+
+    def ended(self):
+        """The program is gone, and the breaks that were in it with it."""
+        self.breakpoints = dict.fromkeys(self.breakpoints)
+        self.finished.set()
 
     def take_output(self):
         """The console output that's come since this was last called."""
@@ -202,12 +213,24 @@ class Session:
         data = reply[p.SEQUENCE_REPLY.size : p.SEQUENCE_REPLY.size + length]
         return sequence.decode(plan, data), done, failed
 
-    async def run(self, path, arguments=(), timeout=30.0, processor=p.Space.EE, until=None):
-        """Starts a program and waits for it to end, or to print `until`, or for the timeout.
-        Returns how things stand then, with what it printed. A module for the IOP is over once
-        its start returns, and what it gives is the module's number and what the start
-        returned."""
+    async def run(self, path, arguments=(), timeout=30.0, processor=p.Space.EE, until=None, hold=None):
+        """Starts a program and waits for it to end, or to be held, or to print `until`, or
+        for the timeout. Returns how things stand then, with what it printed. A module for
+        the IOP is over once its start returns, and what it gives is the module's number and
+        what the start returned. `hold` is "exception", for a program that's held where it
+        would have crashed, or "entry", for one held at its first instruction as well."""
         await self.ensure()
+        debugging = processor == p.Space.EE and self.supports(p.Cap.DEBUG)
+        if (hold or self.breakpoints) and not debugging:
+            raise p.TargetError(p.Status.UNSUPPORTED)
+        if debugging:
+            # Breakpoints go in once the program is loaded: it's held at its entry for that.
+            flags = p.DEBUG_HOLD if hold or self.breakpoints else 0
+            flags |= p.DEBUG_ENTRY if hold == "entry" or self.breakpoints else 0
+            await self.debug(p.Debug.FLAGS, flags)
+        self.breakpoints = dict.fromkeys(self.breakpoints)
+        self.stepped = False
+        self.at_entry = debugging and bool(flags & p.DEBUG_ENTRY)  # the first hold is that one
         self.finished.clear()
         self.run_start = len(self.output)
         payload = struct.pack("<BBH", processor, 0, 1 + len(arguments))
@@ -221,19 +244,165 @@ class Session:
             self.program = {"state": "running", "path": path}
             state = None
         deadline = asyncio.get_running_loop().time() + timeout
+        if state is None and self.breakpoints and hold != "entry":
+            await self.wait(deadline, None)
+            if self.program["state"] == "held":
+                frame = await self.frame()
+                self.at_entry = False
+                if frame["pc"] not in self.breakpoints:  # one at the entry itself is a hold to keep
+                    return await self.resume(deadline - asyncio.get_running_loop().time(), until, state, False)
+        return await self.outcome(deadline, until, state)
+
+    async def wait(self, deadline, until):
         while not self.finished.is_set() and asyncio.get_running_loop().time() < deadline:
             if until is not None and until in self.output[self.run_start :]:
                 break
             await asyncio.sleep(0.02)
+
+    async def outcome(self, deadline, until, state=None):
+        """Waits as `run` does, and says how things stand: for a program that's held, where
+        and why, with its breakpoints taken out of its memory while it waits."""
+        await self.wait(deadline, until)
         outcome = dict(state or self.program, output=self.output[self.run_start :])
         self.output_read = len(self.output)
+        if state is None and self.program["state"] == "held":
+            await self.take_breakpoints()
+            outcome["held"] = self.program["held"] = await self.held()
         return outcome
 
     async def stop(self):
         await self.request(p.Type.STOP)
-        if self.program["state"] == "running":
+        if self.program["state"] in ("running", "held"):
             self.program = {"state": "stopped"}
-            self.finished.set()
+            self.ended()
+
+    # The debugger. The target holds a program and sends it on; breakpoints are the host's
+    # to keep: a break written over an instruction, which is put back while the program is
+    # held, so that its memory reads as it is, and for the step that passes it.
+
+    async def debug(self, what, argument=0, data=b""):
+        """A DEBUG request. Returns whether a program is held, how many holds there have
+        been, the flags, whether a program is running, and the frame of registers."""
+        reply = await self.request(p.Type.DEBUG, p.DEBUG_HEADER.pack(what, argument) + data)
+        return (*p.DEBUG_REPLY.unpack_from(reply), reply[p.DEBUG_REPLY.size :])
+
+    async def frame(self):
+        """The held program's registers: a dict of name to value, with pc, hi, lo, status,
+        cause and bad_address. Raises if none is held."""
+        held, _, _, _, data = await self.debug(p.Debug.STATE)
+        if not held:
+            raise p.TargetError(p.Status.BAD_REQUEST, b"no program is held")
+        registers, status, cause, epc, bad_address, hi, lo = p.DEBUG_FRAME.unpack_from(data)
+        frame = {name: int.from_bytes(registers[i * 16 : i * 16 + 16], "little") for i, name in enumerate(REGISTERS)}
+        frame.update(pc=epc, hi=hi, lo=lo, status=status, cause=cause, bad_address=bad_address)
+        return frame
+
+    async def set_register(self, name, value):
+        frame = await self.frame()
+        if name not in frame or name in ("zero", "cause", "bad_address"):
+            raise ValueError(f"no register {name} to set")
+        frame[name] = value
+        registers = b"".join((frame[r] & (1 << 128) - 1).to_bytes(16, "little") for r in REGISTERS)
+        data = p.DEBUG_FRAME.pack(registers, frame["status"], frame["cause"], frame["pc"] & 0xFFFFFFFF,
+                                  frame["bad_address"], frame["hi"] & (1 << 64) - 1, frame["lo"] & (1 << 64) - 1)  # fmt: skip
+        await self.debug(p.Debug.REGISTERS, 0, data)
+
+    async def held(self):
+        """Where a held program is, and why."""
+        frame = await self.frame()
+        pc, code = frame["pc"], frame["cause"] >> 2 & 31
+        delay_slot = bool(frame["cause"] >> 31)
+        try:
+            (instruction,) = struct.unpack("<I", await self.read(p.Space.EE, pc, 4, 1))
+        except p.TargetError:
+            instruction = None
+        entry, self.at_entry = self.at_entry, False
+        if entry and code == 9 and pc not in self.breakpoints:
+            why = "the program's first instruction"
+        elif self.stepped and code == 9:
+            why = "a step"
+        elif code == 9 and pc in self.breakpoints:
+            why = "a breakpoint"
+        elif code == 9:
+            why = "a break instruction of the program's own"
+        else:
+            why = CAUSES.get(code, f"exception {code}")
+        result = {"why": why, "pc": sequence.hexadecimal(pc, 4)}
+        if instruction is not None:
+            result["instruction"] = sequence.hexadecimal(instruction, 4)
+        if delay_slot:
+            result["note"] = "the exception was in the delay slot after the branch at pc"
+        if code not in (9,):
+            result["bad_address"] = sequence.hexadecimal(frame["bad_address"], 4)
+        result["ra"] = sequence.hexadecimal(frame["ra"] & 0xFFFFFFFF, 4)
+        result["sp"] = sequence.hexadecimal(frame["sp"] & 0xFFFFFFFF, 4)
+        return result
+
+    async def put_breakpoints(self):
+        for address, original in self.breakpoints.items():
+            if original is None:
+                (word,) = struct.unpack("<I", await self.read(p.Space.EE, address, 4, 1))
+                await self.write(p.Space.EE, address, 4, struct.pack("<I", p.BREAK))
+                self.breakpoints[address] = word
+
+    async def take_breakpoints(self):
+        for address, original in self.breakpoints.items():
+            if original is not None:
+                await self.write(p.Space.EE, address, 4, struct.pack("<I", original))
+                self.breakpoints[address] = None
+
+    async def set_breakpoint(self, address, remove=False):
+        if address % 4:
+            raise ValueError("a breakpoint is at an instruction, a multiple of 4")
+        await self.ensure()
+        if not self.supports(p.Cap.DEBUG):
+            raise p.TargetError(p.Status.UNSUPPORTED)
+        running = self.program["state"] == "running"
+        if remove:
+            original = self.breakpoints.pop(address, None)
+            if original is not None:
+                await self.write(p.Space.EE, address, 4, struct.pack("<I", original))
+        else:
+            self.breakpoints.setdefault(address, None)
+            if running:  # it's put in under the program as it runs
+                await self.debug(p.Debug.FLAGS, p.DEBUG_HOLD)
+                await self.put_breakpoints()
+
+    async def one_step(self):
+        """Steps the held program an instruction. Returns whether it came back held."""
+        self.finished.clear()
+        self.program = dict(self.program, state="running")
+        self.program.pop("held", None)
+        self.stepped = True
+        await self.debug(p.Debug.STEP)
+        await self.wait(asyncio.get_running_loop().time() + 5, None)
+        return self.program["state"] == "held"
+
+    async def step(self, count=1):
+        """Steps the held program `count` instructions, or as many as leave it held."""
+        done = 0
+        while done < count and await self.one_step():
+            done += 1
+        outcome = dict(self.program, steps_done=done)
+        if self.program["state"] == "held":
+            outcome["held"] = self.program["held"] = await self.held()
+        return outcome
+
+    async def resume(self, timeout=30.0, until=None, state=None, fresh=True):
+        """Sends the held program on, and waits as `run` does."""
+        deadline = asyncio.get_running_loop().time() + timeout
+        if fresh:
+            self.run_start = len(self.output)
+        frame = await self.frame()
+        if frame["pc"] in self.breakpoints and not await self.one_step():
+            return await self.outcome(deadline, until, state)  # it ended in that step, or is in it yet
+        await self.put_breakpoints()
+        self.finished.clear()
+        self.program = dict(self.program, state="running")
+        self.program.pop("held", None)
+        self.stepped = False
+        await self.debug(p.Debug.CONTINUE)
+        return await self.outcome(deadline, until, state)
 
     async def reset(self):
         """Resets the target, which drops the link, and connects again."""
