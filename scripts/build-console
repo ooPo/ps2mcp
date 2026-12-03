@@ -52,6 +52,8 @@ for test in hello_ee exit_test crash_test hang_test tlb_dump display_test file_t
     mips64r5900el-ps2-elf-gcc $ee -T$PS2SDK/ee/startup/linkfile console/tests/$test.c \
         -o $out/tests/$test.elf -lkernel
 done
+mips64r5900el-ps2-elf-gcc $ee -T$PS2SDK/ee/startup/linkfile console/tests/pad_test.c \
+    -o $out/tests/pad_test.elf -lpad -lkernel
 mips64r5900el-ps2-elf-readelf -l $out/ps2mcp.elf | grep LOAD
 mips64r5900el-ps2-elf-gcc $ee -T$PS2SDK/ee/startup/linkfile console/ee/update.c \
     -o $out/update.elf -lkernel

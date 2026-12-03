@@ -5,7 +5,7 @@
 
 #define P2MC_MAGIC 0x434D3250 // "P2MC", read as a little-endian word
 // The console's side's own version: the loader's and the module's, which are built together.
-#define P2MC_STUB_VERSION "0.12.0"
+#define P2MC_STUB_VERSION "0.13.0"
 
 // What the module knows of the console it's on, which the loader reads from its ps2mcp:
 // device to show, and HELLO's identity has too.
@@ -13,7 +13,8 @@ struct p2mc_console {
     char model[20];         // "SCPH-30001", from the drive's controller; empty if it doesn't say
     char romver[16];        // rom0:ROMVER, as "0110AC20000727"
     unsigned char drive[4]; // the drive controller's version: 1, 2, 4 for 1.2.4; all 0 if unknown
-    char spare[24];
+    unsigned char pads;     // a bit for each controller port a padman has asked of in the last tenth of a second
+    char spare[23];
 };
 
 #define P2MC_VERSION_MAJOR 0
@@ -44,6 +45,7 @@ enum {
     P2MC_SCREENSHOT = 0x0601,
     P2MC_DEBUG = 0x0701,
     P2MC_HELD = 0x0702,
+    P2MC_PAD = 0x0801,
 };
 
 enum {
@@ -73,6 +75,7 @@ enum {
 #define P2MC_CAP_RESET (1 << 12)
 #define P2MC_CAP_SEQUENCE_IOP (1 << 13)
 #define P2MC_CAP_DISPLAY (1 << 14)
+#define P2MC_CAP_PAD (1 << 15)
 
 #define P2MC_KIND_CONSOLE 1
 #define P2MC_SPACE_EE 0
@@ -94,6 +97,14 @@ struct p2mc_memory {
     unsigned short reserved;
     unsigned int address;
     unsigned int count;
+};
+
+// What PAD is: a controller of the target's own making, in a port. 8 bytes.
+struct p2mc_pad {
+    unsigned char port;     // 0 or 1
+    unsigned char plugged;  // 1 for a controller there, 0 for the port as it really is
+    unsigned short buttons; // a bit for each that's down, in the order a controller gives them
+    unsigned char sticks[4]; // the right's x and y, the left's: 0x80 is the middle
 };
 
 #endif

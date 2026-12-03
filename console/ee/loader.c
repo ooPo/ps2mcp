@@ -1148,6 +1148,39 @@ static int on_vertical_blank(int cause) {
 }
 
 // A program is ended by the host, or the loader started afresh.
+// A program that ends leaves the IOP as it had it. If it read a controller, padman still has
+// the port open: it goes on writing what's pressed into the EE's memory where that program
+// asked, sixty times a second, into whatever program is there next, and it doesn't open the
+// port afresh for the next one that asks. So the loader, back from a program, asks padman to
+// close the ports it has open, as the program would have done had it ended tidily. It asks
+// as libpad does, of whichever padman there is, the console's first or its later one.
+//
+// Which ports are open is the module's to say: those it has just seen a controller asked
+// through. A padman asked to close a port it hasn't open, or one that was never started,
+// may not answer.
+static __attribute__((unused)) void pads_close(unsigned int ports) {
+    static const unsigned int servers[2] = {0x80000100, 0x8000010f}, closes[2] = {0x0e, 0x8000010d};
+    static SifRpcClientData_t client __attribute__((aligned(64)));
+    static int words[32] __attribute__((aligned(64)));
+    int which, port;
+
+    for (which = 0; which < 2 && ports; which++) {
+        client.server = NULL;
+        if (SifBindRpc(&client, servers[which], 0) < 0 || !client.server)
+            continue;
+        for (port = 0; port < 2; port++) {
+            if (!(ports >> port & 1))
+                continue;
+            memset(words, 0, sizeof(words));
+            words[0] = closes[which];
+            words[1] = port;
+            words[4] = 1; // and wait for it
+            SifCallRpc(&client, 1, 0, words, sizeof(words), words, sizeof(words), NULL, NULL);
+        }
+        return;
+    }
+}
+
 static void end_program(unsigned int flags) {
     if (flags & FLAG_RESET)
         warm = 0;
@@ -1745,6 +1778,8 @@ static __attribute__((unused)) void describe_end(char *text) { // the self-test'
         sprintf(text, "ended, it isn't known how");
 }
 
+static unsigned int pads_open; // the controller ports a padman has open, as the module last said
+
 // What console this is, on the screen: the model, the BIOS and the drive as the module found
 // them, and the EE and the GS as they say themselves.
 static __attribute__((unused)) void show_console(int control) {
@@ -1760,6 +1795,7 @@ static __attribute__((unused)) void show_console(int control) {
     memset(&console, 0, sizeof(console));
     if (control >= 0)
         read(control, &console, sizeof(console));
+    pads_open = console.pads;
 #ifdef PREVIEW
     strcpy(console.model, "SCPH-30001");
     strcpy(console.romver, "0110AC20000727");
@@ -2016,6 +2052,7 @@ static void selftest(int was_warm) {
         {"host:hang_test.elf", "sleep", NULL},
         {"host:debug_test.elf", NULL, NULL},
         {"host:file_test.elf", NULL, NULL},
+        {"host:pad_test.elf", "2", NULL},
         {"host:exit_test.elf", "0", NULL},
     };
     char text[400];
@@ -2127,6 +2164,7 @@ int main(int argc, char *argv[]) {
     control = open("ps2mcp:", O_RDWR);
     show_console(control);
     if (was_warm) {
+        pads_close(pads_open);
         if (last_name[0])
             screen_row(ROW_LAST, "Last", describe_last(text), text);
         write(control, &ended, sizeof(ended));

@@ -486,6 +486,17 @@ class Session:
         width, height, form = struct.unpack_from("<HHI", reply)
         return width, height, rgba(form, reply[8:], width * height)
 
+    async def pad(self, port, plugged, buttons=0, sticks=(0x80, 0x80, 0x80, 0x80)):
+        """Puts a controller in a port, 0 or 1, with these buttons down, or takes it out.
+        Returns whether anything on the target is there to read it, and how many times the
+        port has been asked what's pressed."""
+        await self.ensure()
+        if not self.supports(p.Cap.PAD):
+            raise p.TargetError(p.Status.UNSUPPORTED)
+        reply = await self.request(p.Type.PAD, p.PAD.pack(port, plugged, buttons, *sticks))
+        read, polls = p.PAD_REPLY.unpack_from(reply)
+        return bool(read), polls
+
     async def display(self):
         """The GS's display registers as the program has written them: a dict of name to
         value for those written, and how many writes there have been."""

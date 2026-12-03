@@ -262,6 +262,18 @@ async def test_a_watch_holds_a_program(session, tmp_path):
     assert "power of two" in await refused("watchpoint", address=0, length=3)
 
 
+async def test_controller(session):
+    held = await structured("controller", buttons=["cross", "Up"], left_stick=[1, -1])
+    assert held["held"] == ["up", "cross"] and held["plugged"]
+    assert session.mock.pads[0] == (1 << 4 | 1 << 14, (0x80, 0x80, 0xFF, 0x00))
+    pressed = await structured("controller", buttons=["start"], seconds=0.01, port=2)
+    assert pressed["held"] == [] and pressed["polls_meanwhile"] == 1
+    assert session.mock.pads[1] == (0, (0x80, 0x80, 0x80, 0x80))
+    assert (await structured("controller", unplug=True))["plugged"] is False
+    assert session.mock.pads[0] is None
+    assert "no button called" in await refused("controller", buttons=["x"])
+
+
 async def test_reset_reconnects(session):
     await call("write_memory", address="0x00100000", values=[1])
     text = (await call("reset")).content[0].text

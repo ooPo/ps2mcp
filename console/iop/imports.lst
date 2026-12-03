@@ -10,6 +10,7 @@ I_memset
 I_sprintf
 I_strtoul
 I_strlen
+I_memcmp
 sysclib_IMPORTS_end
 
 sysmem_IMPORTS_start
@@ -54,6 +55,7 @@ I_GetHardTimerIntrCode
 timrman_IMPORTS_end
 
 loadcore_IMPORTS_start
+I_GetLoadcoreInternalData
 I_FlushIcache
 I_FlushDcache
 loadcore_IMPORTS_end

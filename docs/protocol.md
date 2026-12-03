@@ -109,6 +109,7 @@ A target may add others, and the host keeps them all.
 | 12 | RESET | RESET |
 | 13 | SEQUENCE_IOP | SEQUENCE for the IOP as well as the EE |
 | 14 | DISPLAY | DISPLAY: the GS's display registers as they've been written |
+| 15 | PAD | PAD: a controller of the target's own making |
 
 ### PING (0x0002)
 
@@ -390,9 +391,38 @@ off for the step that passes it, as it does a breakpoint. It doesn't catch what 
 or an interrupt handler does, or an access to the GS's registers at 0x12000000 to
 0x12000fff, which a console keeps for DISPLAY by another means.
 
+## The controller
+
+### PAD (0x0801)
+
+Puts a controller in one of the target's two ports, a DualShock 2 as a program finds it, with
+these buttons down and its sticks here; or takes it out, and the port is as it really is. What's
+set stays until the next PAD for that port. A controller put in starts as one just plugged in
+does, digital, until the program asks it for more.
+
+| Size | Field | |
+|---|---|---|
+| 1 | port | 0 or 1 |
+| 1 | plugged | 1 for a controller there, 0 for none of the target's making |
+| 2 | buttons | A bit for each that's down, in the order a controller gives them: from bit 0, select, L3, R3, start, up, right, down, left, L2, R2, L1, R1, triangle, circle, cross, square |
+| 4 | sticks | The right stick's x and y, then the left's: 0x80 the middle, 0 left and up, 0xff right and down |
+
+The reply:
+
+| Size | Field | |
+|---|---|---|
+| 4 | reading | 1 if something on the target is there to read controllers through |
+| 4 | polls | How many times the port has been asked what's pressed, since the target started |
+
+A console answers in the place of the port for whatever reads it through the IOP's sio2man,
+as the console's own padman does and PS2SDK's: the transfer is made as it was asked, and then
+what came back for a port with a controller put in it is written over with what that
+controller says. A button that's down is fully pressed, for a program that asks how hard. It
+has no motors to turn. A program that reads a controller by some other way than sio2man
+doesn't see it.
+
 ## What's to come
 
 Not described yet, each waiting on the console's side to say what's possible: a watch for a
 value as well as an address, registers beyond the general ones (COP0,
-the FPU, the VUs), saved states for the targets that have them, the controller pressed from
-the host, sound captured, and memory cards and discs.
+the FPU, the VUs), saved states for the targets that have them, sound captured, and memory cards and discs.

@@ -29,7 +29,7 @@ MAX_STEPS = 10_000_000
 
 CAPABILITIES = (
     p.Cap.MEMORY_EE | p.Cap.MEMORY_IOP | p.Cap.RUN_EE | p.Cap.SEQUENCE | p.Cap.SCREENSHOT
-    | p.Cap.LIVE | p.Cap.DETERMINISTIC | p.Cap.HOST_FILES | p.Cap.RESET | p.Cap.DEBUG
+    | p.Cap.LIVE | p.Cap.DETERMINISTIC | p.Cap.HOST_FILES | p.Cap.RESET | p.Cap.DEBUG | p.Cap.PAD
 )  # fmt: skip
 
 IDENTITY = {
@@ -104,6 +104,8 @@ class MockTarget:
         self.debug_flags = 0
         self.watch = None
         self.accesses = []
+        self.pads = [None, None]
+        self.polls = 0
         self.pc = self.end = self.cause = 0
         self.registers = {}
         self.server = None
@@ -335,6 +337,16 @@ class Connection:
     async def stop(self, payload):
         self.target.running = self.target.held = False
 
+    async def pad(self, payload):
+        if len(payload) < p.PAD.size:
+            raise Fail(p.Status.BAD_REQUEST)
+        port, plugged, buttons, *sticks = p.PAD.unpack_from(payload)
+        if port > 1:
+            raise Fail(p.Status.BAD_REQUEST)
+        self.target.pads[port] = (buttons, tuple(sticks)) if plugged else None
+        self.target.polls += 1  # as if something asked once between requests
+        return p.PAD_REPLY.pack(1, self.target.polls)
+
     async def screenshot(self, payload):
         width, height = 64, 48
         bars = [(255, 255, 255), (255, 255, 0), (0, 255, 255), (0, 255, 0),
@@ -444,6 +456,7 @@ class Connection:
         p.Type.SEQUENCE: sequence,
         p.Type.SCREENSHOT: screenshot,
         p.Type.DEBUG: debug,
+        p.Type.PAD: pad,
     }
 
 

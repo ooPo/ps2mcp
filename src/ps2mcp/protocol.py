@@ -49,6 +49,7 @@ class Type(enum.IntEnum):
     DISPLAY = 0x0602
     DEBUG = 0x0701
     HELD = 0x0702
+    PAD = 0x0801
 
 
 class Status(enum.IntEnum):
@@ -81,6 +82,7 @@ class Cap(enum.IntFlag):
     RESET = 1 << 12
     SEQUENCE_IOP = 1 << 13  # SEQUENCE for the IOP too
     DISPLAY = 1 << 14  # DISPLAY: the GS's display registers as written
+    PAD = 1 << 15  # PAD: a controller of the target's own making
 
 
 class Debug(enum.IntEnum):
@@ -98,6 +100,13 @@ class Debug(enum.IntEnum):
 DEBUG_HOLD = 1  # an exception holds the program, and doesn't end it
 DEBUG_ENTRY = 2  # the next program is held at its first instruction
 WATCH_READ, WATCH_WRITE = 1, 2  # what a watch catches
+
+# PAD: the port, whether a controller's there, its buttons and its sticks; the reply.
+PAD = struct.Struct("<BBH4B")
+PAD_REPLY = struct.Struct("<II")
+# A controller's buttons, in the order of PAD's bits.
+BUTTONS = ("select", "l3", "r3", "start", "up", "right", "down", "left",
+           "l2", "r2", "l1", "r1", "triangle", "circle", "cross", "square")  # fmt: skip
 DEBUG_HEADER = struct.Struct("<II")  # what to do, an argument
 DEBUG_REPLY = struct.Struct("<IIII")  # held, holds so far, flags, a program is running
 DEBUG_FRAME = struct.Struct("<512sIIIIQQ")  # 32 registers of 16 bytes, Status, Cause, EPC, BadVAddr, HI, LO

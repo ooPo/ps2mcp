@@ -16,6 +16,7 @@ button. An agent has none of those, so ps2mcp gives it what they stood for:
 | Eyes on the television | `screenshot`: the picture, as an image |
 | Output scrolling by | `run`: a program's outcome as data: what it printed, how it exited, or the exception and registers it died with |
 | A feel for when it's hung | A bound on every wait, and `stop` and `reset` to recover |
+| A controller in their hands | `controller`: buttons pressed and sticks moved, on a controller the program finds plugged in |
 | A program written for each question | `read_memory`, `write_memory` and `measure`: the hardware asked directly |
 | A notebook | A journal of every request to the hardware and its answer, with the console it came from |
 
@@ -52,6 +53,9 @@ emulator can't be a target yet.
   would have crashed, wherever it is when `halt` is called, or at the instruction about to
   touch an address a `watchpoint` is on, with everything of it kept: its `registers` read and changed, its
   memory too, `step` for an instruction at a time, `resume` to send it on.
+- **The controller.** `controller` puts a DualShock 2 in a port and presses its buttons:
+  a program reading it through the console's padman or PS2SDK's finds it there, sticks and
+  pressures too, whatever is really plugged in.
 - **Starting by itself.** From a memory card, with no ps2link and no host: `ps2mcp.elf` and
   an `IPCONFIG.DAT` beside it are all the console needs.
 - **New builds.** `scripts/update-console` puts one on a running console over the link in
@@ -146,6 +150,7 @@ command in it).
 | `breakpoint`, `halt`, `resume`, `step` | Holds a program at an instruction, or wherever it is; sends it on; steps it an instruction at a time |
 | `watchpoint` | Holds a program when it loads from or stores to an address: what touches a variable, or a hardware register |
 | `registers`, `set_register` | A held program's registers, read and changed |
+| `controller` | Presses buttons and moves sticks on a controller the program finds in a port, whatever is plugged in |
 | `screenshot` | The picture being shown, or a rectangle of the GS's memory |
 | `display` | The GS's display registers as the program has written them |
 
@@ -195,7 +200,7 @@ of them:
 | `console/ee/loader.c`, `entry.S` | The loader, and what of it stays with a running program |
 | `console/ee/screen.h`, `icon.h` | What the loader shows on the television |
 | `console/ee/update.c` | Replaces a running ps2mcp with a new build |
-| `console/tests/` | Small programs that exit, crash, hang, read a file, write to the display and wait to be debugged, to try the tools with |
+| `console/tests/` | Small programs that exit, crash, hang, read a file, write to the display, read the controller and wait to be debugged, to try the tools with |
 | `scripts/build-console`, `scripts/ps2dev` | Build the console's side in the pinned toolchain image |
 | `scripts/start-from-ps2link` | Starts ps2mcp on a console running ps2link |
 | `scripts/update-console` | Puts a new build on a console already running ps2mcp |
@@ -214,13 +219,14 @@ Done:
 
 4. **A debugger**: breakpoints, steps, registers, a running program halted, a watch on an
    address, and a crash held to be looked at.
+5. **The controller** pressed from the host.
 
 To come:
 
-5. **An emulator as a target**, so the tools work end to end on PS2 code with no hardware.
-6. **Starting from a USB drive** seen to work on a console, as it does from a memory card.
-7. **The controller** pressed from the host, memory cards and discs behind a switch that's off
-   by default, and hardware notes served beside the tools.
+6. **An emulator as a target**, so the tools work end to end on PS2 code with no hardware.
+7. **Starting from a USB drive** seen to work on a console, as it does from a memory card.
+8. **Memory cards and discs** behind a switch that's off by default, and hardware notes
+   served beside the tools.
 
 ## Licence
 

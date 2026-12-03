@@ -11,6 +11,7 @@ and its answer are appended, a line of JSON each (by default
 """
 
 import argparse
+import asyncio
 import contextlib
 import functools
 import os
@@ -450,6 +451,66 @@ async def screenshot(
     with explained("screenshot"):
         width, height, pixels = await session.screenshot(rectangle)
     return Image(data=png(width, height, pixels), format="png")
+
+
+def stick(where, name):
+    """A stick's two bytes from x and y of -1 to 1: right and down are the positive ways."""
+    if where is None:
+        return 0x80, 0x80
+    if len(where) != 2 or not all(-1 <= value <= 1 for value in where):
+        raise ValueError(f"controller: {name} is x and y, each from -1 to 1")
+    return tuple(min(255, max(0, round(0x80 + value * 127.5))) for value in where)
+
+
+@tool
+async def controller(
+    buttons: list[str] | None = None,
+    seconds: float | None = None,
+    left_stick: list[float] | None = None,
+    right_stick: list[float] | None = None,
+    port: int = 1,
+    unplug: bool = False,
+) -> dict[str, Any]:
+    """Presses buttons on a controller of the target's own making, a DualShock 2 in `port`
+    1 or 2, which the program finds there whatever is really plugged in. `buttons` are those
+    held down, all the others up: select, start, up, right, down, left, triangle, circle,
+    cross, square, l1, l2, l3, r1, r2, r3. The sticks are x and y from -1 to 1, right and
+    down positive, and are centred if not given.
+
+    With `seconds` the buttons are held that long and then let go, the call returning after:
+    a press. Without, they stay as set until the next call; an empty call lets everything
+    go. A program usually wants a button down for a few frames to notice it: 0.1 is a
+    press. `unplug` takes the controller out, and the port is as it really is again.
+
+    `polls` counts the times the port was asked what's pressed: one that isn't growing
+    means no program is reading it. A console reaches a program that reads the controller
+    through the IOP's sio2man, as the console's own padman and PS2SDK's do."""
+    names = [name.lower() for name in buttons or []]
+    unknown = [name for name in names if name not in p.BUTTONS]
+    if unknown:
+        raise ValueError(f"controller: no button called {unknown[0]}; they are {', '.join(p.BUTTONS)}")
+    if port not in (1, 2):
+        raise ValueError("controller: port is 1 or 2")
+    if seconds is not None and not 0 < seconds <= 30:
+        raise ValueError("controller: seconds is more than 0 and at most 30")
+    held = sum(1 << p.BUTTONS.index(name) for name in set(names))
+    sticks = stick(right_stick, "right_stick") + stick(left_stick, "left_stick")
+    with explained("controller"):
+        if unplug:
+            read, polls = await session.pad(port - 1, 0)
+            return {"port": port, "plugged": False, "polls": polls}
+        read, before = await session.pad(port - 1, 1, held, sticks)
+        result = {"port": port, "plugged": True, "held": [name for name in p.BUTTONS if name in names]}
+        if seconds is not None:
+            await asyncio.sleep(seconds)
+            read, polls = await session.pad(port - 1, 1)
+            result |= {"held": [], "held_for": seconds, "polls_meanwhile": polls - before}
+        else:
+            polls = before
+    result["polls"] = polls
+    if not read:
+        result["note"] = "nothing on the target is reading controllers yet: a program that does will find this one"
+    return result
 
 
 @tool
