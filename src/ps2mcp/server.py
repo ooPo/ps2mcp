@@ -184,10 +184,8 @@ async def dump_memory(
     start, where = number(address), space_of(space)
     if length < 1 or (save_to is None and length > MAX_DUMP):
         raise ValueError(f"length is 1 to {MAX_DUMP}, or any length with save_to")
-    data = bytearray()
     with explained("dump_memory"):
-        while len(data) < length:
-            data += await session.read(where, start + len(data), 0, min(1 << 20, length - len(data)))
+        data = await session.read(where, start, 0, length)
     if save_to is None:
         return hexdump(start, data)
     path = session.files.path(save_to)

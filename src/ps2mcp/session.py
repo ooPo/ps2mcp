@@ -35,6 +35,7 @@ class Session:
         self.capabilities = p.Cap(0)
         self.kind = None
         self.version = None
+        self.max_payload = p.MAX_PAYLOAD
         self.output = ""
         self.output_read = 0
         self.run_start = 0
@@ -77,6 +78,7 @@ class Session:
         self.kind = p.Kind(kind).name.lower() if kind in list(p.Kind) else str(kind)
         self.capabilities = p.Cap(capabilities)
         self.identity = p.parse_identity(reply[p.HELLO_REPLY.size :])
+        self.max_payload = min(p.MAX_PAYLOAD, int(str(self.identity.get("max_payload", p.MAX_PAYLOAD)), 0))
 
     async def close(self):
         if self.writer:
@@ -161,13 +163,26 @@ class Session:
     # What the tools are made of.
 
     async def read(self, space, address, width, count):
-        header = p.MEMORY_HEADER.pack(space, width, 0, address, count)
-        return await self.request(p.Type.READ, header)
+        """Reads values of a width, or bytes at a width of 0, in as many requests as the
+        target's largest payload makes it."""
+        await self.ensure()
+        size = width or 1
+        most = max(1, (self.max_payload - p.STATUS.size) // size)
+        data = bytearray()
+        for done in range(0, count, most):
+            some = min(most, count - done)
+            header = p.MEMORY_HEADER.pack(space, width, 0, address + done * size, some)
+            data += await self.request(p.Type.READ, header)
+        return bytes(data)
 
     async def write(self, space, address, width, data):
-        count = len(data) // width if width else len(data)
-        header = p.MEMORY_HEADER.pack(space, width, 0, address, count)
-        await self.request(p.Type.WRITE, header + data)
+        await self.ensure()
+        size = width or 1
+        most = max(1, (self.max_payload - p.MEMORY_HEADER.size) // size) * size
+        for done in range(0, len(data), most):
+            piece = data[done : done + most]
+            header = p.MEMORY_HEADER.pack(space, width, 0, address + done, len(piece) // size)
+            await self.request(p.Type.WRITE, header + piece)
 
     async def measure(self, steps, interrupts_off=False, timeout=30.0):
         """Runs a sequence. Returns its results, how many steps were done, and the status it

@@ -1,7 +1,7 @@
 # The wire protocol
 
-Version 0.1. **A draft**: nothing on a console implements it yet, and it will change as the
-console's side is written. `src/ps2mcp/protocol.py` has its numbers, and `src/ps2mcp/mock.py`
+Version 0.1. **A draft**: the console's side has only begun (`console/`, not yet run on a
+console), and this will change as that's written. `src/ps2mcp/protocol.py` has its numbers, and `src/ps2mcp/mock.py`
 is a target that answers it.
 
 This is what passes between the **host** (the computer running the MCP server) and a **target**
@@ -87,6 +87,7 @@ revision of the hardware from another, and a line costs it a `sprintf`:
 | `gs_revision`, `gs_id` | From the GS's CSR |
 | `iop_prid` | The IOP's processor revision |
 | `ee_ram`, `iop_ram` | Bytes of memory |
+| `max_payload` | The most payload the target takes or sends in a frame, if that's less than 16 MiB. The host splits what it reads and writes of memory to fit |
 
 A target may add others, and the host keeps them all.
 

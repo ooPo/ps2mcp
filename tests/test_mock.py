@@ -79,6 +79,24 @@ async def test_dump(session, tmp_path):
     assert len(saved) == 3 << 20 and saved.startswith(b"hello, world")
 
 
+async def test_a_target_with_a_small_payload(tmp_path):
+    """A console's stub takes 16 KiB a frame; memory is moved in as many requests as it takes."""
+    from ps2mcp.mock import MockTarget
+
+    target = MockTarget(max_payload=16384)
+    session = server.configure(f"127.0.0.1:{await target.start()}", tmp_path)
+    try:
+        data = bytes(i * 7 & 0xFF for i in range(100_000))
+        await session.write(p.Space.EE, 0x00300000, 0, data)
+        assert await session.read(p.Space.EE, 0x00300000, 0, len(data)) == data
+        assert await session.read(p.Space.EE, 0x00300000, 4, 25_000) == data
+        with pytest.raises(p.TargetError):
+            await session.request(p.Type.READ, p.MEMORY_HEADER.pack(0, 0, 0, 0x00300000, 16384))
+    finally:
+        await session.close()
+        await target.close()
+
+
 async def test_measure(session, tmp_path):
     steps = [
         {"op": "time", "label": "before"},

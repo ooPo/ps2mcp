@@ -1,0 +1,82 @@
+// The wire protocol's numbers, as docs/protocol.md describes them, for what runs on a console.
+// src/ps2mcp/protocol.py has the same for the host.
+#ifndef PS2MCP_PROTOCOL_H
+#define PS2MCP_PROTOCOL_H
+
+#define P2MC_MAGIC 0x434D3250 // "P2MC", read as a little-endian word
+#define P2MC_VERSION_MAJOR 0
+#define P2MC_VERSION_MINOR 1
+#define P2MC_PORT 0x4D43
+
+#define P2MC_FLAG_REPLY 1
+#define P2MC_FLAG_EVENT 2
+
+enum {
+    P2MC_HELLO = 0x0001,
+    P2MC_PING = 0x0002,
+    P2MC_RESET = 0x0003,
+    P2MC_READ = 0x0101,
+    P2MC_WRITE = 0x0102,
+    P2MC_RUN = 0x0201,
+    P2MC_STOP = 0x0202,
+    P2MC_SEQUENCE = 0x0301,
+    P2MC_FILE_OPEN = 0x0401,
+    P2MC_FILE_CLOSE = 0x0402,
+    P2MC_FILE_READ = 0x0403,
+    P2MC_FILE_WRITE = 0x0404,
+    P2MC_FILE_SEEK = 0x0405,
+    P2MC_TTY = 0x0501,
+    P2MC_EXIT = 0x0502,
+    P2MC_EXCEPTION = 0x0503,
+    P2MC_SCREENSHOT = 0x0601,
+};
+
+enum {
+    P2MC_OK = 0,
+    P2MC_UNSUPPORTED = -1,
+    P2MC_BAD_REQUEST = -2,
+    P2MC_BAD_ADDRESS = -3,
+    P2MC_BUSY = -4,
+    P2MC_TIMEOUT = -5,
+    P2MC_NOT_FOUND = -6,
+    P2MC_IO = -7,
+    P2MC_FAULT = -8,
+};
+
+#define P2MC_CAP_MEMORY_EE (1 << 0)
+#define P2MC_CAP_MEMORY_IOP (1 << 1)
+#define P2MC_CAP_RUN_EE (1 << 2)
+#define P2MC_CAP_RUN_IOP (1 << 3)
+#define P2MC_CAP_SEQUENCE (1 << 4)
+#define P2MC_CAP_CALL (1 << 5)
+#define P2MC_CAP_SCREENSHOT (1 << 6)
+#define P2MC_CAP_LIVE (1 << 7)
+#define P2MC_CAP_DEBUG (1 << 8)
+#define P2MC_CAP_SAVESTATE (1 << 9)
+#define P2MC_CAP_DETERMINISTIC (1 << 10)
+#define P2MC_CAP_HOST_FILES (1 << 11)
+#define P2MC_CAP_RESET (1 << 12)
+
+#define P2MC_KIND_CONSOLE 1
+#define P2MC_SPACE_EE 0
+#define P2MC_SPACE_IOP 1
+
+// A frame's header, 16 bytes.
+struct p2mc_header {
+    unsigned int magic;
+    unsigned short type;
+    unsigned short flags;
+    unsigned int id;
+    unsigned int length;
+};
+
+// What READ and WRITE start with, 12 bytes.
+struct p2mc_memory {
+    unsigned char space;
+    unsigned char width;
+    unsigned short reserved;
+    unsigned int address;
+    unsigned int count;
+};
+
+#endif

@@ -1,0 +1,10 @@
+#!/bin/sh
+# Runs a command in the ps2dev toolchain container, with the repository mounted at /work.
+# The image is pinned so the console's programs build the same everywhere.
+set -eu
+
+image=ps2dev/ps2dev@sha256:abd456bc9490505f0409e8b4c26dcdf89b0e5ae45e2bbb9c0f9a91e1b4902aff
+root=$(cd "$(dirname "$0")/.." && pwd)
+
+exec docker run --rm --user "$(id -u):$(id -g)" --volume "$root:/work" --workdir /work \
+    "$image" "${@:-sh}"

@@ -27,8 +27,17 @@ Early. What exists is the host's side and the protocol:
 - The MCP server, with the tools below.
 - A mock target, which answers the protocol with no console behind it.
 
-What doesn't exist yet is anything that runs on a PlayStation 2: the loader and the resident
-stubs that will take ps2link's place. See [the plan](#the-plan).
+The console's side has begun, and **hasn't been run on a console yet**: it compiles, and that's
+all that's known of it.
+
+- `ps2mcp.irx`, a module resident on the IOP that answers the protocol over TCP: so far HELLO,
+  PING, and memory in the IOP's address space.
+- `ps2mcp.elf`, the loader: it restarts the IOP, loads the network's modules and `ps2mcp.irx`
+  from inside itself, and shows the address it's listening on. The address comes from
+  `mc0:/SYS-CONF/IPCONFIG.DAT`, where ps2link keeps it.
+
+Running programs, the EE's side, sequences and the picture are to come. See
+[the plan](#the-plan).
 
 ## Trying it
 
@@ -49,6 +58,15 @@ claude mcp add ps2mcp -- "$PWD/.venv/bin/ps2mcp" --target mock --root "$PWD"
 sent to a console that wasn't named. `--root` is the folder programs are run from and the
 target's `host:` files are served from. `--journal` is the journal's file
 (`~/.local/state/ps2mcp/journal.jsonl` by default, `none` for none).
+
+## Building the console's side
+
+```sh
+scripts/build-console
+```
+
+builds `build/console/ps2mcp.elf` and `ps2mcp.irx` with PS2SDK, in the pinned
+`ps2dev/ps2dev` Docker image (`scripts/ps2dev` runs a command in it).
 
 ## The tools
 
@@ -76,7 +94,7 @@ mock can't call code. `status` lists them.
 Anything that answers the wire protocol is a target, so the host has one way of talking to all
 of them:
 
-- **A console**, running the resident stubs (to be written).
+- **A console**, running the resident stubs (begun, in `console/`).
 - **An emulator** with the protocol built in as a debug server, or running the console's stubs
   as a guest.
 - **The mock** (`src/ps2mcp/mock.py`), for building the host's side and trying clients.
@@ -89,6 +107,9 @@ of them:
 | `src/ps2mcp/sequence.py` | `measure`'s steps, to bytes and back |
 | `src/ps2mcp/server.py` | The MCP server and its tools |
 | `src/ps2mcp/mock.py` | The mock target |
+| `console/protocol.h` | The protocol's numbers, for C |
+| `console/iop/ps2mcp.c` | The module resident on the IOP |
+| `console/ee/loader.c` | The loader |
 
 ## The plan
 

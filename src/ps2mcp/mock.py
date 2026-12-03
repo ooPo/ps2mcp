@@ -89,7 +89,10 @@ class Memory:
 
 
 class MockTarget:
-    def __init__(self):
+    def __init__(self, max_payload=None):
+        """max_payload, if given, is the most payload the mock takes or sends for memory, as
+        a console's stub has a most."""
+        self.max_payload = max_payload
         self.memory = Memory()
         self.cycles = 0
         self.running = False
@@ -177,7 +180,10 @@ class Connection:
 
     async def hello(self, payload):
         struct.unpack_from("<HH", payload)
-        return p.HELLO_REPLY.pack(*p.VERSION, p.Kind.MOCK, CAPABILITIES) + p.identity_text(IDENTITY)
+        identity = dict(IDENTITY)
+        if self.target.max_payload:
+            identity["max_payload"] = self.target.max_payload
+        return p.HELLO_REPLY.pack(*p.VERSION, p.Kind.MOCK, CAPABILITIES) + p.identity_text(identity)
 
     async def ping(self, payload):
         return payload
@@ -190,11 +196,15 @@ class Connection:
     async def read(self, payload):
         space, width, _, address, count = p.MEMORY_HEADER.unpack_from(payload)
         length = self.checked(width, address, count)
+        if p.STATUS.size + length > (self.target.max_payload or p.MAX_PAYLOAD):
+            raise Fail(p.Status.BAD_REQUEST)
         return self.target.memory.read(space, address, length)
 
     async def write(self, payload):
         space, width, _, address, count = p.MEMORY_HEADER.unpack_from(payload)
         data = payload[p.MEMORY_HEADER.size :]
+        if len(payload) > (self.target.max_payload or p.MAX_PAYLOAD):
+            raise Fail(p.Status.BAD_REQUEST)
         if self.checked(width, address, count) != len(data):
             raise Fail(p.Status.BAD_REQUEST)
         self.target.memory.write(space, address, data)

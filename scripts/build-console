@@ -1,0 +1,33 @@
+#!/bin/sh
+# Builds what runs on a PlayStation 2 into build/console: ps2mcp.irx, the module resident on
+# the IOP, and ps2mcp.elf, the loader that starts the network and the module, with both and
+# PS2SDK's network modules inside it. Uses the pinned toolchain container (scripts/ps2dev).
+set -eu
+root=$(cd "$(dirname "$0")/.." && pwd)
+mkdir -p "$root/build/console"
+exec "$root/scripts/ps2dev" sh -euc '
+out=build/console
+iop="-D_IOP -fno-builtin -G0 -Os -Wall -Werror -msoft-float -mno-explicit-relocs \
+    -I$PS2SDK/iop/include -I$PS2SDK/common/include -Iconsole"
+mipsel-none-elf-gcc $iop -c console/iop/ps2mcp.c -o $out/ps2mcp.o
+{ echo "#include \"irx_imports.h\""; cat console/iop/imports.lst; } > $out/build-imports.c
+mipsel-none-elf-gcc $iop -Iconsole/iop -fno-toplevel-reorder -c $out/build-imports.c -o $out/imports.o
+mipsel-none-elf-gcc -T$PS2SDK/iop/startup/linkfile -Os -o $out/ps2mcp.iop.elf \
+    $out/ps2mcp.o $out/imports.o -nostdlib -dc -r
+mipsel-none-elf-strip --strip-unneeded --remove-section=.pdr --remove-section=.comment \
+    --remove-section=.mdebug.abi32 --remove-section=.gnu.attributes \
+    -o $out/ps2mcp.stripped.elf $out/ps2mcp.iop.elf
+iopfixup --rb --irx1 --allow-zero-text -o $out/ps2mcp.irx $out/ps2mcp.stripped.elf
+
+bin2c $PS2SDK/iop/irx/ps2dev9.irx $out/dev9_irx.c dev9_irx
+bin2c $PS2SDK/iop/irx/netman.irx $out/netman_irx.c netman_irx
+bin2c $PS2SDK/iop/irx/smap.irx $out/smap_irx.c smap_irx
+bin2c $PS2SDK/iop/irx/ps2ip-nm.irx $out/ps2ip_irx.c ps2ip_irx
+bin2c $out/ps2mcp.irx $out/ps2mcp_irx.c ps2mcp_irx
+mips64r5900el-ps2-elf-gcc -O2 -G0 -Wall -Werror -D_EE -I$PS2SDK/ee/include \
+    -I$PS2SDK/common/include -Iconsole -T$PS2SDK/ee/startup/linkfile -L$PS2SDK/ee/lib \
+    -Wl,-zmax-page-size=128 console/ee/loader.c $out/dev9_irx.c $out/netman_irx.c \
+    $out/smap_irx.c $out/ps2ip_irx.c $out/ps2mcp_irx.c -o $out/ps2mcp.elf \
+    -lpatches -ldebug -lkernel
+ls -l $out/ps2mcp.irx $out/ps2mcp.elf
+'
