@@ -1,6 +1,7 @@
 // ps2mcp.elf: the loader. It starts the IOP afresh, loads the network's modules and ps2mcp.irx
-// from inside itself, shows the address the console is listening on, and then waits to be
-// given programs to start, and takes the EE back when one ends.
+// from inside itself, shows the address the console is listening on (screen.h has what's on
+// the television), and then waits to be given programs to start, and takes the EE back when
+// one ends.
 //
 // It's linked high in memory (scripts/build-console says where), out of the way of the
 // programs it starts, which load from 0x00100000 as PS2 programs do.
@@ -24,7 +25,7 @@
 //   which keeps the exit code and calls ExecPS2 on the loader's entry. A program in which
 //   that isn't found is started all the same, and its exit is the console's.
 // - The exceptions a program dies of, which the kernel is told to send to crash_vector
-//   (crash.S). The registers are kept, and the program is sent to crash_landing, which calls
+//   (entry.S). The registers are kept, and the program is sent to crash_landing, which calls
 //   ExecPS2 on the loader's entry too.
 //
 // - STOP and RESET from the host, which ps2mcp.irx passes on by setting a bit of the SIF's
@@ -94,6 +95,7 @@
 #include <unistd.h>
 
 #include "protocol.h"
+#include "screen.h"
 
 #define SIF_EXEC 20
 #define RUN_MAX 512
@@ -126,6 +128,7 @@ extern void __start(void);
 // What outlasts a program: in .data, which starting again doesn't clear.
 static int warm KEPT = 0;            // the loader has started before, and the IOP is set up
 static int program_running KEPT = 0; // the EE was handed to a program
+static char last_name[64] KEPT = ""; // the program last started, for the screen
 static int addresses_known KEPT = 0; // the addresses have been found, and aren't looked for again
 unsigned int program_entry KEPT = 0; // where program_shim goes on to
 unsigned int program_gp KEPT = 0;
@@ -1212,6 +1215,7 @@ static int patch_exit(const char *path) {
 static int start_program(int argc, char *argv[], int control) {
     t_ExecData elf;
     static int record[2] __attribute__((aligned(64)));
+    char line[80];
     int fd;
 
     record[0] = RECORD_STARTED;
@@ -1225,9 +1229,17 @@ static int start_program(int argc, char *argv[], int control) {
         if (SifLoadElf(argv[0], &elf) != 0 || elf.epc == 0)
             record[1] = P2MC_BAD_REQUEST;
     }
-    if (record[1] == P2MC_OK && !patch_exit(argv[0]))
-        scr_printf("%s: no Exit found in it: if it exits, the console is its own again\n", argv[0]);
-    scr_printf("%s: %s\n", argc ? argv[0] : "?", record[1] == P2MC_OK ? "starting" : "can't be run");
+    strncpy(last_name, argc ? argv[0] : "?", sizeof(last_name) - 1);
+    screen_row(ROW_NOTE, "", COLOUR_DIM, "");
+    if (record[1] == P2MC_OK) {
+        if (!patch_exit(argv[0]))
+            screen_row(ROW_NOTE, "", COLOUR_DIM, "It has no Exit to be found: if it exits, the console is its own again.");
+        sprintf(line, "Running %.56s", last_name);
+        screen_row(ROW_NOW, "Now", COLOUR_BUSY, line);
+    } else {
+        sprintf(line, "%.48s %s", last_name, record[1] == P2MC_NOT_FOUND ? "wasn't found" : "isn't a program");
+        screen_row(ROW_LAST, "Last", COLOUR_BAD, line);
+    }
     if (control >= 0)
         write(control, record, sizeof(record));
     if (record[1] != P2MC_OK)
@@ -1310,11 +1322,14 @@ static int read_addresses(void) {
 }
 
 #ifndef SELFTEST
+static int network_column = COLUMN_VALUE; // where the next module's name goes on its row
+
 static int load(const char *name, void *module, unsigned int size, int length, const char *arguments) {
     int result = 0;
     int id = SifExecModuleBuffer(module, size, length, arguments, &result);
     int failed = id < 0 || result == 1;
-    scr_printf("  %-8s %s\n", name, failed ? "didn't load" : "loaded");
+    screen_text(ROW_NETWORK, network_column, failed ? COLOUR_BAD : COLOUR_TEXT, name);
+    network_column += strlen(name) + 1;
     return failed;
 }
 
@@ -1375,11 +1390,9 @@ static void cold_start(int argc, char *argv[]) {
     if (!source)
         source = read_addresses() ? "IPCONFIG.DAT" : "the defaults";
     addresses_known = 1;
-    scr_printf("Address %s, netmask %s, gateway %s,\nfrom %s.\n\n", addresses[0], addresses[1],
-               addresses[2], source);
 }
 
-static void describe_end(char *text) {
+static __attribute__((unused)) void describe_end(char *text) { // the self-test's
     if (ended.kind == ENDED_EXITED)
         sprintf(text, "exited with %d", ended.code);
     else if (ended.kind == ENDED_CRASHED)
@@ -1389,6 +1402,19 @@ static void describe_end(char *text) {
         sprintf(text, "was stopped");
     else
         sprintf(text, "ended, it isn't known how");
+}
+
+// The same for the screen, with the program's name, and the colour to say it in.
+static __attribute__((unused)) unsigned int describe_last(char *text) {
+    if (ended.kind == ENDED_EXITED)
+        sprintf(text, "%.44s exited with %d", last_name, ended.code);
+    else if (ended.kind == ENDED_CRASHED)
+        sprintf(text, "%.30s crashed at 0x%08x, cause 0x%08x", last_name, ended.epc, ended.cause);
+    else if (ended.kind == ENDED_STOPPED)
+        sprintf(text, "%.48s was stopped", last_name);
+    else
+        sprintf(text, "%.48s ended", last_name);
+    return ended.kind == ENDED_CRASHED ? COLOUR_BAD : COLOUR_TEXT;
 }
 
 #ifdef SELFTEST
@@ -1611,13 +1637,16 @@ int main(int argc, char *argv[]) {
 #endif
     memset(&display, 0, sizeof(display));
     display_trap_install();
-    init_scr();
-    scr_printf("ps2mcp\n\n");
+    screen_start(P2MC_STUB_VERSION);
+    screen_row(ROW_NOW, "Now", COLOUR_BUSY, "Starting");
     if (!was_warm)
         cold_start(argc, argv);
     else
         SifInitRpc(0);
     program_running = 0;
+    sprintf(text, "%s, port %d", addresses[0], P2MC_PORT);
+    screen_row(ROW_ADDRESS, "Address", COLOUR_TITLE, text);
+    screen_text(ROW_NETWORK, COLUMN_LABEL, COLOUR_DIM, "Network");
 
     sema.init_count = 0;
     sema.max_count = 1;
@@ -1637,21 +1666,32 @@ int main(int argc, char *argv[]) {
     warm = 1;
     selftest(was_warm);
 #else
+#ifdef PREVIEW
+    // For looking at the screen in an emulator, which has no network: as if all were well.
+    screen_text(ROW_NETWORK, COLUMN_VALUE, COLOUR_TEXT, "dev9 netman smap ps2ip ioptrap ps2mcp");
+    strcpy(last_name, "host:demo.elf");
+    ended.kind = ENDED_EXITED;
+    screen_row(ROW_LAST, "Last", describe_last(text), text);
+    screen_row(ROW_NOW, "Now", COLOUR_GOOD, "Waiting for a program");
+    SleepThread();
+#endif
     if (!was_warm) {
         if (load_modules()) {
-            scr_printf("\nA module didn't load. Is there a network adapter?\n");
+            screen_row(ROW_NOW, "Now", COLOUR_BAD, "A module didn't load. Is there a network adapter?");
             SleepThread();
         }
         warm = 1;
+    } else {
+        screen_text(ROW_NETWORK, COLUMN_VALUE, COLOUR_TEXT, "dev9 netman smap ps2ip ioptrap ps2mcp");
     }
     control = open("ps2mcp:", O_WRONLY);
     if (was_warm) {
-        describe_end(text);
-        scr_printf("The last program %s.\n", text);
+        if (last_name[0])
+            screen_row(ROW_LAST, "Last", describe_last(text), text);
         write(control, &ended, sizeof(ended));
         ended.kind = 0;
     }
-    scr_printf("\nListening on %s, port %d.\n\n", addresses[0], P2MC_PORT);
+    screen_row(ROW_NOW, "Now", COLOUR_GOOD, "Waiting for a program");
     resident_install();
 
     for (;;) {

@@ -4,6 +4,9 @@
 #define PS2MCP_PROTOCOL_H
 
 #define P2MC_MAGIC 0x434D3250 // "P2MC", read as a little-endian word
+// The console's side's own version: the loader's and the module's, which are built together.
+#define P2MC_STUB_VERSION "0.9.0"
+
 #define P2MC_VERSION_MAJOR 0
 #define P2MC_VERSION_MINOR 1
 #define P2MC_PORT 0x4D43

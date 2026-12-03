@@ -41,8 +41,8 @@
 #include "protocol.h"
 
 #define MODNAME "ps2mcp"
-#define VERSION "0.8.0"
-IRX_ID(MODNAME, 0, 8);
+#define VERSION P2MC_STUB_VERSION
+IRX_ID(MODNAME, 0, 9);
 
 // The most payload a frame carries either way. The host is told, and asks for no more.
 #define MAX_PAYLOAD 16384

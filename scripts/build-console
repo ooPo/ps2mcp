@@ -43,6 +43,9 @@ grep -q 0x01a00000 $out/linkfile
 mips64r5900el-ps2-elf-gcc $ee -T$out/linkfile console/ee/loader.c console/ee/entry.S $out/dev9_irx.c \
     $out/netman_irx.c $out/smap_irx.c $out/ps2ip_irx.c $out/ioptrap_irx.c $out/ps2mcp_irx.c \
     -o $out/ps2mcp.elf -lpatches -ldebug -lkernel
+mips64r5900el-ps2-elf-gcc $ee -DPREVIEW -T$out/linkfile console/ee/loader.c console/ee/entry.S \
+    $out/dev9_irx.c $out/netman_irx.c $out/smap_irx.c $out/ps2ip_irx.c $out/ioptrap_irx.c \
+    $out/ps2mcp_irx.c -o $out/tests/preview.elf -lpatches -ldebug -lkernel
 mips64r5900el-ps2-elf-gcc $ee -DSELFTEST -T$out/linkfile console/ee/loader.c console/ee/entry.S \
     -o $out/tests/selftest.elf -lpatches -ldebug -lkernel
 for test in hello_ee exit_test crash_test hang_test tlb_dump display_test; do

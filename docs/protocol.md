@@ -1,7 +1,7 @@
 # The wire protocol
 
-Version 0.1. **A draft**: the console's side (`console/`) answers part of it, and it will
-change as the rest is written. `src/ps2mcp/protocol.py` has its numbers, and `src/ps2mcp/mock.py`
+Version 0.1. **A draft**: the console's side (`console/`) answers what its capabilities say,
+and it will change as the rest is written. `src/ps2mcp/protocol.py` has its numbers, and `src/ps2mcp/mock.py`
 is a target that answers it.
 
 This is what passes between the **host** (the computer running the MCP server) and a **target**
@@ -332,5 +332,5 @@ writes are seen too, those of its SetGsCrt among them.
 
 Not described yet, each waiting on the console's side to say what's possible: registers beyond
 the general ones (COP0, the FPU, the VUs), halting and breakpoints, saved states for the targets
-that have them, the GS's memory read as it is, the controller pressed from the host, sound
-captured, and memory cards and discs.
+that have them, the controller pressed from the host, sound captured, and memory cards and
+discs.

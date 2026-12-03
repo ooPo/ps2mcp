@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""make-icon: draws ps2mcp's icon, once, for both places it's shown.
+
+The icon is sixteen pixels square: a console with a spark above it, the two joined. This
+writes it as docs/icon.svg, for the README, and as console/ee/icon.h, which the loader draws
+on the television from. Run it after changing the picture below; both files are kept in the
+repository.
+"""
+
+import pathlib
+
+ROWS = [
+    "................",
+    ".......c........",
+    ".......c........",
+    "......cwc.......",
+    "....ccwwwcc.....",
+    "......cwc.......",
+    ".......c........",
+    ".......c........",
+    "................",
+    ".......b........",
+    ".hhhhhhhhhhhhhh.",
+    ".kkkkkkkkkkkkkk.",
+    ".kkbbbbbbbkkckk.",
+    ".kkkkkkkkkkkkkk.",
+    "..kkkkkkkkkkkk..",
+    "................",
+]
+COLOURS = {  # red, green, blue
+    ".": (0x0B, 0x12, 0x26),  # the tile behind it, and the loader's screen
+    "k": (0x2D, 0x3A, 0x66),  # the console
+    "h": (0x4A, 0x5C, 0x99),  # its top edge
+    "b": (0x4F, 0x8C, 0xFF),  # the link, and the console's slot
+    "c": (0x6F, 0xE3, 0xFF),  # the spark, and the console's light
+    "w": (0xFF, 0xFF, 0xFF),
+}
+
+
+def runs():
+    """Each row's runs of one colour that isn't the background: (x, y, length, colour)."""
+    for y, row in enumerate(ROWS):
+        x = 0
+        while x < 16:
+            end = x
+            while end < 16 and row[end] == row[x]:
+                end += 1
+            if row[x] != ".":
+                yield x, y, end - x, COLOURS[row[x]]
+            x = end
+
+
+def main():
+    assert len(ROWS) == 16 and all(len(row) == 16 for row in ROWS)
+    root = pathlib.Path(__file__).resolve().parent.parent
+    svg = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" shape-rendering="crispEdges">',
+           "  <title>ps2mcp</title>",
+           '  <rect width="16" height="16" rx="3" fill="#%02x%02x%02x"/>' % COLOURS["."]]  # fmt: skip
+    for x, y, length, colour in runs():
+        svg.append('  <rect x="%d" y="%d" width="%d" height="1" fill="#%02x%02x%02x"/>' % (x, y, length, *colour))
+    svg.append("</svg>")
+    (root / "docs/icon.svg").write_text("\n".join(svg) + "\n")
+
+    header = ["// ps2mcp's icon, sixteen pixels square, as runs of one colour. Written by scripts/make-icon:",
+              "// change the picture there.", "",
+              "#define ICON_BACKGROUND 0x%02x%02x%02x // blue, green, red: as the GS has them" % COLOURS["."][::-1], "",
+              "static const struct {", "    unsigned char x, y, length;", "    unsigned int colour;",
+              "} icon_runs[] = {"]  # fmt: skip
+    for x, y, length, colour in runs():
+        header.append("    {%d, %d, %d, 0x%02x%02x%02x}," % (x, y, length, *colour[::-1]))
+    header.append("};")
+    (root / "console/ee/icon.h").write_text("\n".join(header) + "\n")
+
+
+main()
