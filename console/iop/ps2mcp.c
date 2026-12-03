@@ -11,7 +11,8 @@
 // Its arguments are the console's address, netmask and gateway, as dotted numbers, and then
 // the address of a word of the IOP's memory, in hexadecimal, which it adds one to ten times a
 // second for as long as its threads are running. The loader watches that word from the EE, and
-// starts the IOP again if it stops: a fault here needn't mean a walk to the console.
+// tries to start the IOP again if it stops. (An IOP that died of an exception didn't come back
+// that way on a console, so the watch is for threads that hang, if it's for anything.)
 
 #include <ioptrap.h>
 #include <irx.h>

@@ -27,13 +27,13 @@ Early. What exists is the host's side and the protocol:
 - The MCP server, with the tools below.
 - A mock target, which answers the protocol with no console behind it.
 
-The console's side has begun, and its first part has run on a PlayStation 2 (an early
-SCPH-30000-series console, over its network adapter):
+The console's side has begun, and its first part has run on a PlayStation 2 (a
+SCPH-30001, over its network adapter):
 
 - `ps2mcp.irx`, a module resident on the IOP that answers the protocol over TCP: so far HELLO,
-  PING, and memory in the IOP's address space, a megabyte a second. Run on the console. An
-  access that faults is meant to be caught and answered with FAULT; that part is built and not
-  yet run.
+  PING, and memory in the IOP's address space, a megabyte a second. An access that faults (a
+  bus error, an address error) is caught and answered with FAULT in 3 ms, and the console
+  carries on. All run on the console.
 - `ps2mcp.elf`, the loader: it restarts the IOP, loads the network's modules and `ps2mcp.irx`
   from inside itself, and shows the address it's listening on. The address is its arguments,
   or `IPCONFIG.DAT`'s, looked for beside the loader and then in `mc0:/SYS-CONF` as ps2link
@@ -42,8 +42,10 @@ SCPH-30000-series console, over its network adapter):
   starts it at the address the console already has.
 
 The loader also watches a heartbeat the module keeps, to start the IOP again if it stops. That
-doesn't work for an IOP that has died of an exception: the one time it was needed, the console
-didn't come back.
+doesn't work for an IOP that has died of an exception: restarting the IOP is a message to the
+IOP, and the one time it was needed the loader got as far as saying it was starting the IOP
+again and no further. What saves a walk to the console is not dying, which is what catching
+faults is for.
 
 Running programs, the EE's side, sequences and the picture are to come. See
 [the plan](#the-plan).
