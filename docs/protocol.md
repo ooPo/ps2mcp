@@ -227,8 +227,14 @@ too**, with the steps and results it got to: what happened before a wait timed o
 what was wanted.
 
 What a sequence doesn't promise is that its steps cost nothing. Each step takes the target some
-cycles of its own, which a console's stub will document, step by step, so they can be taken
-off.
+cycles of its own. On a console, between one TIME and the next there are 61 cycles of the EE,
+now and then 113, and some 200 the first time round while the stub's code comes into the
+cache: measure what's wanted against an empty pair of TIMEs in the same sequence, and repeat.
+
+A console's limits: the steps and the results each fit a frame's payload, 16 KiB less a few
+bytes, and a sequence that has run for 25 seconds ends with TIMEOUT. With interrupts disabled
+nothing else on the EE runs until it's done, a running program included. A step that raises an
+exception ends the sequence with FAULT.
 
 ## The host's files
 

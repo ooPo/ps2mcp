@@ -43,6 +43,9 @@ PlayStation 2 (a SCPH-30001, over its network adapter):
   - memory in the EE's address space, the kernel's addresses and the hardware's registers
     included, in accesses of 1 to 16 bytes exactly, while a program runs or none does: 17 ms
     an access, half a megabyte a second, and an access that faults answered with FAULT;
+  - `measure`: a sequence of reads, writes, delays, waits and calls run on the EE back to
+    back, timed by its cycle counter, with interrupts off if asked, beside a running program
+    or none. A step costs 61 cycles;
   - `stop`, which takes the EE back from a program that's spinning or asleep in 0.1 s, and
     `reset`, which starts the console's side afresh, IOP and all, in 6 s.
 - `ps2mcp.elf`, the loader, restarts the IOP, loads the network's modules and `ps2mcp.irx` from
@@ -61,7 +64,7 @@ What still needs the console's reset button: a program that resets the IOP, whic
 writes over the loader at the top of memory (0x01a00000 and up); and an IOP that dies of an
 exception outside a caught access, which the EE can't restart.
 
-Sequences and the picture are to come. See [the plan](#the-plan).
+The picture is to come, and sequences on the IOP. See [the plan](#the-plan).
 
 ## Trying it
 

@@ -40,8 +40,8 @@
 #include "protocol.h"
 
 #define MODNAME "ps2mcp"
-#define VERSION "0.4.0"
-IRX_ID(MODNAME, 0, 4);
+#define VERSION "0.5.0"
+IRX_ID(MODNAME, 0, 5);
 
 // The most payload a frame carries either way. The host is told, and asks for no more.
 #define MAX_PAYLOAD 16384
@@ -620,20 +620,31 @@ static struct {
 
 static volatile unsigned int ee_done[4] __attribute__((aligned(16)));
 
-static int ee_access(const struct p2mc_memory *memory, void *data, int data_length, unsigned char *out) {
+#define EE_READ 0
+#define EE_WRITE 1
+#define EE_SEQUENCE 2 // the data is a SEQUENCE's payload, and the answer's a body whatever the status
+
+static int failed_body; // how much of reply.body goes with a status that isn't OK
+
+// Has the resident do what's asked, and waits `seconds` for its answer.
+static int ee_ask(int what, const struct p2mc_memory *memory, void *data, int data_length,
+                  unsigned char *out, int seconds) {
     static unsigned int sequence;
     SifDmaTransfer_t transfers[2];
     int state, id, i, count = 1;
 
-    if (!ee_memory || memory->space != P2MC_SPACE_EE)
+    if (!ee_memory)
         return P2MC_UNSUPPORTED;
-    if (memory->count > MAX_PAYLOAD || data_length > MAX_PAYLOAD)
+    if (data_length > MAX_PAYLOAD)
         return P2MC_BAD_REQUEST;
     ee_request.sequence = ++sequence;
     ee_request.reply_address = (unsigned int)&ee_reply & 0x1fffffff;
     ee_request.done_address = (unsigned int)ee_done & 0x1fffffff;
-    ee_request.write = data != NULL;
-    ee_request.memory = *memory;
+    ee_request.write = what;
+    if (memory)
+        ee_request.memory = *memory;
+    else
+        ee_request.memory.count = data_length;
     transfers[0].src = &ee_request;
     transfers[0].dest = ee_memory;
     transfers[0].size = sizeof(ee_request);
@@ -655,17 +666,28 @@ static int ee_access(const struct p2mc_memory *memory, void *data, int data_leng
     if (i == 1000)
         return P2MC_TIMEOUT;
     sceSifSetSMFlag(FLAG_REQUEST);
-    for (i = 0; i < 2000 && ee_done[0] != sequence; i++)
+    for (i = 0; i < seconds * 2000 && ee_done[0] != sequence; i++)
         DelayThread(500);
     if (ee_done[0] != sequence || ee_reply.sequence != sequence)
         return P2MC_TIMEOUT; // nothing on the EE is answering: interrupts are off, or it's between programs
-    if (ee_reply.status != P2MC_OK)
-        return ee_reply.status;
-    if (ee_reply.length > MAX_PAYLOAD)
+    if (ee_reply.length > MAX_PAYLOAD - 4)
         return P2MC_IO;
     if (out)
         memcpy(out, ee_reply.data, ee_reply.length);
+    if (ee_reply.status != P2MC_OK) {
+        if (what == EE_SEQUENCE)
+            failed_body = ee_reply.length;
+        return ee_reply.status;
+    }
     return ee_reply.length;
+}
+
+static int ee_access(const struct p2mc_memory *memory, void *data, int data_length, unsigned char *out) {
+    if (memory->space != P2MC_SPACE_EE)
+        return P2MC_UNSUPPORTED;
+    if (memory->count > MAX_PAYLOAD)
+        return P2MC_BAD_REQUEST;
+    return ee_ask(data ? EE_WRITE : EE_READ, memory, data, data_length, out, 1);
 }
 
 static int answer(int type, int length) {
@@ -676,7 +698,7 @@ static int answer(int type, int length) {
             return P2MC_BAD_REQUEST;
         words[0] = P2MC_VERSION_MAJOR | P2MC_VERSION_MINOR << 16;
         words[1] = P2MC_KIND_CONSOLE;
-        words[2] = (ee_memory ? P2MC_CAP_MEMORY_EE : 0) | P2MC_CAP_MEMORY_IOP | P2MC_CAP_LIVE | P2MC_CAP_RUN_IOP | P2MC_CAP_RUN_EE |
+        words[2] = (ee_memory ? P2MC_CAP_MEMORY_EE | P2MC_CAP_SEQUENCE | P2MC_CAP_CALL : 0) | P2MC_CAP_MEMORY_IOP | P2MC_CAP_LIVE | P2MC_CAP_RUN_IOP | P2MC_CAP_RUN_EE |
                    P2MC_CAP_HOST_FILES | P2MC_CAP_RESET;
         words[3] = 0;
         return 16 + sprintf((char *)reply.body + 16,
@@ -702,6 +724,13 @@ static int answer(int type, int length) {
                              length - sizeof(struct p2mc_memory), NULL);
         return write_memory((struct p2mc_memory *)request, request + sizeof(struct p2mc_memory),
                             length - sizeof(struct p2mc_memory));
+    case P2MC_SEQUENCE:
+        // The EE's, run by the resident there. A sequence gives up after 25 seconds itself.
+        if (length < 8)
+            return P2MC_BAD_REQUEST;
+        if (request[0] != P2MC_SPACE_EE)
+            return P2MC_UNSUPPORTED;
+        return ee_ask(EE_SEQUENCE, NULL, request, length, reply.body, 30);
     case P2MC_STOP:
         return stop_program();
     case P2MC_RESET:
@@ -752,7 +781,16 @@ static void serve(int sock) {
                     continue;
                 }
             } else {
+                failed_body = 0;
                 result = answer(header.type, header.length);
+                if (result < 0 && failed_body) {
+                    // A sequence that failed part way: its status, and what it got to.
+                    reply.status = result;
+                    if (send_frame(header.type, P2MC_FLAG_REPLY, header.id, &reply, 4 + failed_body,
+                                   NULL, 0))
+                        return;
+                    continue;
+                }
             }
         }
         reply.status = result < 0 ? result : P2MC_OK;
