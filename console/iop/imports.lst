@@ -1,11 +1,14 @@
 stdio_IMPORTS_start
 I_printf
-I_sprintf
 stdio_IMPORTS_end
 
 sysclib_IMPORTS_start
+I_setjmp
+I_longjmp
 I_memcpy
 I_memset
+I_sprintf
+I_strtoul
 I_strlen
 sysclib_IMPORTS_end
 
@@ -32,3 +35,7 @@ I_ps2ip_getconfig
 I_ps2ip_setconfig
 I_inet_addr
 ps2ip_IMPORTS_end
+
+ioptrap_IMPORTS_start
+I_set_exception_handler
+ioptrap_IMPORTS_end

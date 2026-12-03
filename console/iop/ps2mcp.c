@@ -2,14 +2,22 @@
 // answers the wire protocol (docs/protocol.md), one host at a time.
 //
 // So far it answers HELLO, PING, and READ and WRITE in the IOP's address space. Everything
-// else gets UNSUPPORTED. An access to an address nothing answers at isn't caught yet: it takes
-// the IOP down, as it would in any module.
+// else gets UNSUPPORTED.
 //
-// Its arguments are the console's address, netmask and gateway, as dotted numbers.
+// An access that raises an exception (an address error, a bus error) is caught and answered
+// with FAULT. PS2SDK's ioptrap.irx, loaded before this, hands the exception to on_fault, which
+// sends the thread to a landing that jumps back to where the access was started from.
+//
+// Its arguments are the console's address, netmask and gateway, as dotted numbers, and then
+// the address of a word of the IOP's memory, in hexadecimal, which it adds one to ten times a
+// second for as long as its threads are running. The loader watches that word from the EE, and
+// starts the IOP again if it stops: a fault here needn't mean a walk to the console.
 
+#include <ioptrap.h>
 #include <irx.h>
 #include <loadcore.h>
 #include <ps2ip.h>
+#include <setjmp.h>
 #include <stdio.h>
 #include <sysclib.h>
 #include <sysmem.h>
@@ -34,11 +42,31 @@ static struct {
 } reply __attribute__((aligned(4)));
 
 static char addresses[3][16];
+static volatile unsigned int *heartbeat;
 
 static unsigned int processor_id(void) {
     unsigned int value;
     __asm__ volatile("mfc0 %0, $15" : "=r"(value));
     return value;
+}
+
+// Set while an access to memory is under way, with where to go back to if it faults.
+static volatile int guarded;
+static jmp_buf guard;
+
+static void fault_landing(void) {
+    longjmp(guard, 1);
+}
+
+// Called by ioptrap in the exception's own context. After it returns, ioptrap steps the
+// program counter past the instruction that faulted, unless that was in a branch's delay
+// slot, and goes back to the thread: so the landing's address is given less that step.
+static void on_fault(exception_type_t type, exception_frame_t *frame) {
+    (void)type;
+    if (!guarded)
+        return;
+    guarded = 0;
+    frame->epc = (u32)fault_landing - (frame->cause & 0x80000000 ? 0 : 4);
 }
 
 static int receive(int sock, void *to, int size) {
@@ -88,6 +116,9 @@ static int read_memory(const struct p2mc_memory *memory, unsigned char *out) {
     int length = access_length(memory);
     if (length < 0)
         return length;
+    if (setjmp(guard))
+        return P2MC_FAULT;
+    guarded = 1;
     switch (memory->width) {
     case 0:
         memcpy(out, (void *)memory->address, length);
@@ -104,6 +135,7 @@ static int read_memory(const struct p2mc_memory *memory, unsigned char *out) {
         for (i = 0; i < memory->count; i++)
             ((unsigned int *)out)[i] = ((volatile unsigned int *)memory->address)[i];
     }
+    guarded = 0;
     return length;
 }
 
@@ -114,6 +146,9 @@ static int write_memory(const struct p2mc_memory *memory, const unsigned char *d
         return length;
     if (length != size)
         return P2MC_BAD_REQUEST;
+    if (setjmp(guard))
+        return P2MC_FAULT;
+    guarded = 1;
     switch (memory->width) {
     case 0:
         memcpy((void *)memory->address, data, length);
@@ -130,6 +165,7 @@ static int write_memory(const struct p2mc_memory *memory, const unsigned char *d
         for (i = 0; i < memory->count; i++)
             ((volatile unsigned int *)memory->address)[i] = ((const unsigned int *)data)[i];
     }
+    guarded = 0;
     return 0;
 }
 
@@ -243,9 +279,29 @@ static void listener(void *unused) {
     }
 }
 
-int _start(int argc, char *argv[]) {
+// Runs below the listener, so a listener that never lets go of the processor stops it too.
+static void beat(void *unused) {
+    (void)unused;
+    for (;;) {
+        ++*heartbeat;
+        DelayThread(100 * 1000);
+    }
+}
+
+static int start_thread(void (*entry)(void *), int priority) {
     iop_thread_t thread;
-    int i, id;
+    int id;
+    thread.attr = TH_C;
+    thread.option = 0;
+    thread.thread = entry;
+    thread.stacksize = 0x2000;
+    thread.priority = priority;
+    id = CreateThread(&thread);
+    return id < 0 || StartThread(id, NULL) < 0 ? -1 : 0;
+}
+
+int _start(int argc, char *argv[]) {
+    int i;
 
     for (i = 0; i < 3 && i + 1 < argc; i++) {
         unsigned int length = strlen(argv[i + 1]);
@@ -255,13 +311,17 @@ int _start(int argc, char *argv[]) {
     if (argc < 4)
         addresses[0][0] = 0;
 
-    thread.attr = TH_C;
-    thread.option = 0;
-    thread.thread = listener;
-    thread.stacksize = 0x1000;
-    thread.priority = 0x40;
-    id = CreateThread(&thread);
-    if (id < 0 || StartThread(id, NULL) < 0)
+    if (argc >= 5)
+        heartbeat = (volatile unsigned int *)strtoul(argv[4], NULL, 16);
+
+    set_exception_handler(EXCEPTION_AdEL, on_fault);
+    set_exception_handler(EXCEPTION_AdES, on_fault);
+    set_exception_handler(EXCEPTION_IBE, on_fault);
+    set_exception_handler(EXCEPTION_DBE, on_fault);
+
+    if (start_thread(listener, 0x40) < 0)
         return MODULE_NO_RESIDENT_END;
+    if (heartbeat)
+        start_thread(beat, 0x60);
     return MODULE_RESIDENT_END;
 }

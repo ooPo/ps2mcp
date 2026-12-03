@@ -23,11 +23,12 @@ bin2c $PS2SDK/iop/irx/ps2dev9.irx $out/dev9_irx.c dev9_irx
 bin2c $PS2SDK/iop/irx/netman.irx $out/netman_irx.c netman_irx
 bin2c $PS2SDK/iop/irx/smap.irx $out/smap_irx.c smap_irx
 bin2c $PS2SDK/iop/irx/ps2ip-nm.irx $out/ps2ip_irx.c ps2ip_irx
+bin2c $PS2SDK/iop/irx/ioptrap.irx $out/ioptrap_irx.c ioptrap_irx
 bin2c $out/ps2mcp.irx $out/ps2mcp_irx.c ps2mcp_irx
 mips64r5900el-ps2-elf-gcc -O2 -G0 -Wall -Werror -D_EE -I$PS2SDK/ee/include \
     -I$PS2SDK/common/include -Iconsole -T$PS2SDK/ee/startup/linkfile -L$PS2SDK/ee/lib \
     -Wl,-zmax-page-size=128 console/ee/loader.c $out/dev9_irx.c $out/netman_irx.c \
-    $out/smap_irx.c $out/ps2ip_irx.c $out/ps2mcp_irx.c -o $out/ps2mcp.elf \
+    $out/smap_irx.c $out/ps2ip_irx.c $out/ioptrap_irx.c $out/ps2mcp_irx.c -o $out/ps2mcp.elf \
     -lpatches -ldebug -lkernel
 ls -l $out/ps2mcp.irx $out/ps2mcp.elf
 '

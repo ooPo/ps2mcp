@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""Starts ps2mcp on a console that's running ps2link, which ps2mcp then takes the place of.
+
+usage: start-from-ps2link <console's address> [--netmask <mask>] [--gateway <address>]
+                          [--elf <path>] [--reset]
+
+Sends build/console/ps2mcp.elf to ps2link and starts it with the console's address, netmask
+and gateway as its arguments, so the console comes back at the address it had, whatever its
+memory card says. The gateway is the address's network's .1 unless given. --reset resets
+ps2link first, as after another program has run.
+
+This speaks just enough of ps2link's protocol to do that: an EXECEE command over UDP port
+0x4712, and the file requests that follow over TCP port 0x4711, big-endian.
+"""
+
+import argparse
+import pathlib
+import select
+import socket
+import struct
+import sys
+import time
+
+COMMANDS, FILES = 0x4712, 0x4711
+RESET, EXECEE = 0xBABE0201, 0xBABE0203
+OPEN, CLOSE, READ, LSEEK = 0xBABE0111, 0xBABE0121, 0xBABE0131, 0xBABE0151
+
+
+def receive(connection, size):
+    data = b""
+    while len(data) < size:
+        more = connection.recv(size - len(data))
+        if not more:
+            raise ConnectionError
+        data += more
+    return data
+
+
+def serve(connection, image):
+    """Answers ps2link's requests for the one file, until it has all of it. Returns once the
+    file is closed or ps2link hangs up, which it does when ps2mcp restarts the IOP."""
+    position = 0
+    while True:
+        ready, _, _ = select.select([connection], [], [], 10)
+        if not ready:
+            return False
+        try:
+            command, length = struct.unpack(">IH", receive(connection, 6))
+            body = receive(connection, length - 6)
+        except ConnectionError:
+            return True
+        if command == OPEN:
+            connection.sendall(struct.pack(">IHi", OPEN + 1, 10, 3))
+        elif command == LSEEK:
+            _, offset, whence = struct.unpack(">iii", body[:12])
+            position = (0, position, len(image))[whence] + offset
+            connection.sendall(struct.pack(">IHi", LSEEK + 1, 10, position))
+        elif command == READ:
+            _, size = struct.unpack(">ii", body[:8])
+            data = image[position : position + size]
+            position += len(data)
+            connection.sendall(struct.pack(">IHii", READ + 1, 14, len(data), len(data)) + data)
+        elif command == CLOSE:
+            connection.sendall(struct.pack(">IHi", CLOSE + 1, 10, 0))
+            return True
+        else:
+            connection.sendall(struct.pack(">IHi", command + 1, 10, -1))
+
+
+def main():
+    root = pathlib.Path(__file__).resolve().parent.parent
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("address")
+    parser.add_argument("--netmask", default="255.255.255.0")
+    parser.add_argument("--gateway")
+    parser.add_argument("--elf", default=root / "build/console/ps2mcp.elf", type=pathlib.Path)
+    parser.add_argument("--reset", action="store_true")
+    options = parser.parse_args()
+    gateway = options.gateway or options.address.rsplit(".", 1)[0] + ".1"
+    image = options.elf.read_bytes()
+
+    commands = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    if options.reset:
+        commands.sendto(struct.pack(">IH", RESET, 6), (options.address, COMMANDS))
+        time.sleep(4)
+    try:
+        connection = socket.create_connection((options.address, FILES), timeout=10)
+    except OSError as error:
+        sys.exit(f"start-from-ps2link: ps2link doesn't answer at {options.address} ({error})")
+    arguments = ["host:ps2mcp.elf", options.address, options.netmask, gateway]
+    packed = b"".join(a.encode() + b"\0" for a in arguments)
+    commands.sendto(struct.pack(">IHi", EXECEE, 266, len(arguments)) + packed.ljust(256, b"\0"),
+                    (options.address, COMMANDS))
+    if not serve(connection, image):
+        sys.exit("start-from-ps2link: ps2link stopped asking for the program part way")
+    print(f"start-from-ps2link: ps2mcp.elf sent; it should be listening at {options.address} shortly")
+
+
+if __name__ == "__main__":
+    main()

@@ -27,14 +27,23 @@ Early. What exists is the host's side and the protocol:
 - The MCP server, with the tools below.
 - A mock target, which answers the protocol with no console behind it.
 
-The console's side has begun, and **hasn't been run on a console yet**: it compiles, and that's
-all that's known of it.
+The console's side has begun, and its first part has run on a PlayStation 2 (an early
+SCPH-30000-series console, over its network adapter):
 
 - `ps2mcp.irx`, a module resident on the IOP that answers the protocol over TCP: so far HELLO,
-  PING, and memory in the IOP's address space.
+  PING, and memory in the IOP's address space, a megabyte a second. Run on the console. An
+  access that faults is meant to be caught and answered with FAULT; that part is built and not
+  yet run.
 - `ps2mcp.elf`, the loader: it restarts the IOP, loads the network's modules and `ps2mcp.irx`
-  from inside itself, and shows the address it's listening on. The address comes from
-  `mc0:/SYS-CONF/IPCONFIG.DAT`, where ps2link keeps it.
+  from inside itself, and shows the address it's listening on. The address is its arguments,
+  or `IPCONFIG.DAT`'s, looked for beside the loader and then in `mc0:/SYS-CONF` as ps2link
+  does (reading the file isn't yet run).
+- `scripts/start-from-ps2link <address>` sends the loader to a console running ps2link and
+  starts it at the address the console already has.
+
+The loader also watches a heartbeat the module keeps, to start the IOP again if it stops. That
+doesn't work for an IOP that has died of an exception: the one time it was needed, the console
+didn't come back.
 
 Running programs, the EE's side, sequences and the picture are to come. See
 [the plan](#the-plan).
