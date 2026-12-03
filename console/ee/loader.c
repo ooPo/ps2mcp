@@ -7,9 +7,11 @@
 // programs it starts, which load from 0x00100000 as PS2 programs do.
 //
 // The console's address, netmask and gateway are its three arguments if it has them. Otherwise
-// they come from IPCONFIG.DAT, three dotted numbers with spaces between, looked for where
-// ps2link looks: beside this program, then in mc0:/SYS-CONF. Without either they're
-// 192.168.0.10, 255.255.255.0 and 192.168.0.1, as ps2link's are.
+// they come from IPCONFIG.DAT, three dotted numbers with spaces between, as ps2link's is. It's
+// looked for beside this program first, wherever that is (a memory card, a USB drive), and
+// that's done before the IOP is started afresh, with the modules of whatever started the
+// loader. Then in mc0:/SYS-CONF, where ps2link's is kept. Without either they're 192.168.0.10,
+// 255.255.255.0 and 192.168.0.1, as ps2link's are. The screen says which it was.
 //
 // A program to start comes from ps2mcp.irx as a SIF command, SIF_EXEC, with RUN's payload sent
 // along into exec_buffer. The loader loads the program, tells the module how that went by
@@ -150,6 +152,7 @@ static struct {
 
 static const char *source = "the defaults";
 static char folder[64];
+static char address_source[64] KEPT = ""; // where the addresses came from, for the screen
 
 // Where the IOP puts a RUN's payload. It's only ever read through the uncached segment, since
 // the IOP writes it behind the cache's back.
@@ -1306,20 +1309,32 @@ static int read_file(const char *path) {
     return 1;
 }
 
-// Looks for IPCONFIG.DAT where ps2link does: beside the program, then in mc0:/SYS-CONF.
-static int read_addresses(void) {
+// IPCONFIG.DAT beside the loader, wherever that is: a memory card, a USB drive, the host.
+// It's read before the IOP is started afresh, while whatever started the loader still has
+// the modules there that it read the loader with.
+static int read_beside(void) {
     static const char *names[] = {"IPCONFIG.DAT", "ipconfig.dat"};
     char path[96];
     int i;
 
-    SifLoadModule("rom0:SIO2MAN", 0, NULL);
-    SifLoadModule("rom0:MCMAN", 0, NULL);
     for (i = 0; i < 2 && folder[0]; i++) {
         sprintf(path, "%s%s", folder, names[i]);
-        if (read_file(path))
+        if (read_file(path)) {
+            sprintf(address_source, "from %.40s", path);
             return 1;
+        }
     }
-    return read_file("mc0:/SYS-CONF/IPCONFIG.DAT");
+    return 0;
+}
+
+// And where ps2link keeps it, on the card in the first slot, once the IOP is afresh.
+static int read_card(void) {
+    SifLoadModule("rom0:SIO2MAN", 0, NULL);
+    SifLoadModule("rom0:MCMAN", 0, NULL);
+    if (!read_file("mc0:/SYS-CONF/IPCONFIG.DAT"))
+        return 0;
+    strcpy(address_source, "from mc0:/SYS-CONF/IPCONFIG.DAT");
+    return 1;
 }
 
 #ifndef SELFTEST
@@ -1378,6 +1393,8 @@ static void cold_start(int argc, char *argv[]) {
     }
 
     SifInitRpc(0);
+    if (!source && read_beside())
+        source = "IPCONFIG.DAT";
     while (!SifIopReset("", 0)) {
     }
     while (!SifIopSync()) {
@@ -1388,8 +1405,8 @@ static void cold_start(int argc, char *argv[]) {
     sbv_patch_enable_lmb();
     sbv_patch_disable_prefix_check();
 
-    if (!source)
-        source = read_addresses() ? "IPCONFIG.DAT" : "the defaults";
+    if (!source && !read_card())
+        strcpy(address_source, "no IPCONFIG.DAT: the defaults");
     addresses_known = 1;
 }
 
@@ -1644,6 +1661,7 @@ static void selftest(int was_warm) {
         {"host:hang_test.elf", "spin", NULL},
         {"host:display_test.elf", "", NULL},
         {"host:hang_test.elf", "sleep", NULL},
+        {"host:file_test.elf", NULL, NULL},
         {"host:exit_test.elf", "0", NULL},
     };
     char text[400];
@@ -1672,11 +1690,14 @@ static void selftest(int was_warm) {
     }
     if (step < (int)(sizeof(programs) / sizeof(programs[0]))) {
         char **argv = programs[step++];
-        sprintf(text, "selftest: starting %s %s", argv[0], argv[1]);
+        int count = 0;
+        while (argv[count])
+            count++;
+        sprintf(text, "selftest: starting %s %s", count > 0 ? argv[0] : "?", count > 1 ? argv[1] : "");
         note(text);
         if (!strcmp(argv[0], "host:hang_test.elf"))
             selftest_countdown = 180; // the resident stops it three seconds in
-        sprintf(text, "selftest: couldn't start it (%d)", start_program(2, argv, -1));
+        sprintf(text, "selftest: couldn't start it (%d)", start_program(count, argv, -1));
         note(text);
     }
     note("selftest finished");
@@ -1705,6 +1726,9 @@ int main(int argc, char *argv[]) {
     program_running = 0;
     sprintf(text, "%s, port %d", addresses[0], P2MC_PORT);
     screen_row(ROW_ADDRESS, "Address", COLOUR_TITLE, text);
+    if (COLUMN_VALUE + strlen(text) + 2 + strlen(address_source) > 78) // it's the path's end that says most
+        strcpy(address_source, "from IPCONFIG.DAT");
+    screen_text(ROW_ADDRESS, COLUMN_VALUE + strlen(text) + 2, COLOUR_DIM, address_source);
     screen_text(ROW_NETWORK, COLUMN_LABEL, COLOUR_DIM, "Network");
 
     sema.init_count = 0;

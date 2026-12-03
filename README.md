@@ -29,7 +29,7 @@ the hardware does** so that it can be written down.
 
 It works on a PlayStation 2: everything below has run on a SCPH-30001 over its network adapter.
 It's early all the same. [The wire protocol](docs/protocol.md) is a draft at version 0.1, an
-emulator can't be a target yet, and the console has to be started from ps2link.
+emulator can't be a target yet.
 
 - **Programs.** An ELF for the EE or a module for the IOP is loaded from the host and started,
   a small one printing in a quarter of a second. Its `host:` files come from the host, and
@@ -59,8 +59,9 @@ What it can't do yet:
   exception outside a caught access.
 - Memory, sequences and pictures on the EE are answered at a vertical blank: 17 ms a request,
   half a megabyte a second for a block.
-- Reading the console's address from `IPCONFIG.DAT` is written and hasn't been run on a
-  console: the address has always been given.
+- Starting from a memory card or a USB drive, with the address read from `IPCONFIG.DAT`, is
+  written and hasn't been run on a console yet: it has always been started from ps2link, with
+  the address given.
 
 ## Getting started
 
@@ -81,22 +82,42 @@ claude mcp add ps2mcp -- "$PWD/.venv/bin/ps2mcp" --target mock --root "$PWD"
 
 ### With a console
 
-A PlayStation 2 with a network adapter, running ps2link:
+A PlayStation 2 with a network adapter, and some way of starting homebrew on it.
 
 ```sh
-scripts/build-console                        # needs Docker
-scripts/start-from-ps2link 192.168.0.10      # the console's address
+scripts/build-console        # needs Docker
+```
+
+builds two files into `build/console`, which are all the console needs:
+
+| File | |
+|---|---|
+| `ps2mcp.elf` | ps2mcp, with the network's modules inside it |
+| `IPCONFIG.DAT` | The console's address, netmask and gateway, as one line of text: `192.168.0.10 255.255.255.0 192.168.0.1`. Change it to the console's own |
+
+Put the two together where the console's programs are kept (a folder on a memory card, a USB
+drive) and start `ps2mcp.elf` as any other program is started there. The television shows the
+picture above, with the address the console is listening on and where it had it from. An
+`IPCONFIG.DAT` that ps2link already uses, in `mc0:/SYS-CONF`, is found too if there's none
+beside the program, and it's the same format.
+
+Then give the console to an MCP client:
+
+```sh
 claude mcp add ps2mcp -- "$PWD/.venv/bin/ps2mcp" --target 192.168.0.10 --root "$PWD/build/console/tests"
 ```
 
-`scripts/build-console` builds `build/console/ps2mcp.elf` with PS2SDK, in the pinned
-`ps2dev/ps2dev` Docker image (`scripts/ps2dev` runs a command in it), and the test programs
-into `build/console/tests`. `scripts/start-from-ps2link` sends it to ps2link, which it takes
-the place of, at the address the console already has. The television then shows the picture
-above, and the agent can be asked to run `hello_ee.elf`.
+and the agent can be asked to run `hello_ee.elf`, one of the test programs built into
+`build/console/tests`.
 
-After that, `scripts/update-console <address>` puts a new build on the console without a
-reset.
+A console that's running ps2link can be given ps2mcp over the network instead, with nothing
+copied to it: `scripts/start-from-ps2link <address>` sends `ps2mcp.elf` to ps2link, which it
+takes the place of, at the address the console already has. And `scripts/update-console
+<address>` puts a new build on a console that's already running ps2mcp, without a reset; that
+one lasts until the console is next switched off.
+
+The build uses PS2SDK in the pinned `ps2dev/ps2dev` Docker image (`scripts/ps2dev` runs a
+command in it).
 
 ### The server's arguments
 
@@ -132,7 +153,7 @@ answers the protocol over TCP and serves the IOP's side itself. The comments at 
 `console/ee/loader.c` and `console/iop/ps2mcp.c` say how each part works.
 
 The console's address is the loader's arguments, or `IPCONFIG.DAT`'s, looked for beside the
-loader and then in `mc0:/SYS-CONF` as ps2link does.
+loader and then in `mc0:/SYS-CONF`, where ps2link keeps its own.
 
 The loader can be tried in an emulator before a console. One found a write through a null
 pointer that a PS2 showed only as an exception on its screen. `build/console/tests/preview.elf`
@@ -166,7 +187,7 @@ of them:
 | `console/ee/loader.c`, `entry.S` | The loader, and what of it stays with a running program |
 | `console/ee/screen.h`, `icon.h` | What the loader shows on the television |
 | `console/ee/update.c` | Replaces a running ps2mcp with a new build |
-| `console/tests/` | Small programs that exit, crash, hang and write to the display, to try the tools with |
+| `console/tests/` | Small programs that exit, crash, hang, read a file and write to the display, to try the tools with |
 | `scripts/build-console`, `scripts/ps2dev` | Build the console's side in the pinned toolchain image |
 | `scripts/start-from-ps2link` | Starts ps2mcp on a console running ps2link |
 | `scripts/update-console` | Puts a new build on a console already running ps2mcp |
@@ -186,7 +207,7 @@ Done:
 To come:
 
 4. **An emulator as a target**, so the tools work end to end on PS2 code with no hardware.
-5. **Starting without ps2link**, from a memory card or USB.
+5. **Starting without ps2link** seen to work on a console, from a memory card and from USB.
 6. **A debugger**: halting, stepping, breakpoints.
 7. **The controller** pressed from the host, memory cards and discs behind a switch that's off
    by default, and hardware notes served beside the tools.

@@ -48,12 +48,16 @@ mips64r5900el-ps2-elf-gcc $ee -DPREVIEW -T$out/linkfile console/ee/loader.c cons
     $out/ps2mcp_irx.c -o $out/tests/preview.elf -lpatches -ldebug -lkernel
 mips64r5900el-ps2-elf-gcc $ee -DSELFTEST -T$out/linkfile console/ee/loader.c console/ee/entry.S \
     -o $out/tests/selftest.elf -lpatches -ldebug -lkernel
-for test in hello_ee exit_test crash_test hang_test tlb_dump display_test; do
+for test in hello_ee exit_test crash_test hang_test tlb_dump display_test file_test; do
     mips64r5900el-ps2-elf-gcc $ee -T$PS2SDK/ee/startup/linkfile console/tests/$test.c \
         -o $out/tests/$test.elf -lkernel
 done
 mips64r5900el-ps2-elf-readelf -l $out/ps2mcp.elf | grep LOAD
 mips64r5900el-ps2-elf-gcc $ee -T$PS2SDK/ee/startup/linkfile console/ee/update.c \
     -o $out/update.elf -lkernel
+# What goes on a memory card is without its debugging sections, a quarter of the size.
+mips64r5900el-ps2-elf-strip --strip-debug $out/ps2mcp.elf
+# And an IPCONFIG.DAT to go with it, to be changed: the address, netmask and gateway to use.
+[ -f $out/IPCONFIG.DAT ] || printf "192.168.0.10 255.255.255.0 192.168.0.1" > $out/IPCONFIG.DAT
 ls -l $out/ps2mcp.irx $out/ps2mcp.elf $out/tests/
 '
