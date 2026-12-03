@@ -98,12 +98,13 @@ A PlayStation 2 with a network adapter, and some way of starting homebrew on it.
 scripts/build-console        # needs Docker
 ```
 
-builds two files into `build/console`, which are all the console needs:
+builds these into `build/console`. The first two are all the console needs:
 
 | File | |
 |---|---|
 | `ps2mcp.elf` | ps2mcp, with the network's modules inside it |
 | `IPCONFIG.DAT` | The console's address, netmask and gateway, as one line of text: `192.168.0.10 255.255.255.0 192.168.0.1`. Change it to the console's own |
+| `icon.sys`, `ps2mcp.icn` | Only for a folder of ps2mcp's own at the top of a memory card: with these beside the other two, the console's browser shows the folder as ps2mcp, with its icon, where it would say the data is corrupted |
 
 Put the two together where the console's programs are kept (a folder on a memory card, a USB
 drive) and start `ps2mcp.elf` as any other program is started there. The television shows the
@@ -205,7 +206,8 @@ of them:
 | `scripts/build-console`, `scripts/ps2dev` | Build the console's side in the pinned toolchain image |
 | `scripts/start-from-ps2link` | Starts ps2mcp on a console running ps2link |
 | `scripts/update-console` | Puts a new build on a console already running ps2mcp |
-| `scripts/make-icon` | Draws the icon, for this page and for the television |
+| `console/card/` | What the console's browser shows for ps2mcp's folder on a memory card |
+| `scripts/make-icon` | Draws the icon, for this page, for the television and for a memory card |
 
 ## The plan
 

@@ -3,11 +3,13 @@
 
 The icon is sixteen pixels square: a console with a spark above it, the two joined. This
 writes it as docs/icon.svg, for the README, and as console/ee/icon.h, which the loader draws
-on the television from. Run it after changing the picture below; both files are kept in the
-repository.
+on the television from; and as console/card/icon.sys and ps2mcp.icn, which the console's own
+browser shows for ps2mcp's folder on a memory card. Run it after changing the picture below;
+the files are kept in the repository.
 """
 
 import pathlib
+import struct
 
 ROWS = [
     "................",
@@ -50,6 +52,91 @@ def runs():
             x = end
 
 
+# What the console's own browser shows for a folder on a memory card: icon.sys, which names
+# the folder and an icon, and the icon, a model with a texture. The sizes and the values
+# nothing documents are those of icons a console shows: the model stands on y = 0 and rises
+# towards negative y, some three units high, a unit being 4096.
+
+
+def card_icon():
+    """The icon as a tile standing upright, the picture on both of its faces."""
+    wide, high, deep = 6700, 13400, 500
+    tile = 64  # a texel in the tile's own colour, for its edges
+    corners = {}
+    for x in (0, 1):
+        for y in (0, 1):
+            for z in (0, 1):
+                corners[x, y, z] = ((2 * x - 1) * wide, -50 - (1 - y) * high, (2 * z - 1) * deep)
+
+    def face(a, b, c, d, normal, texels):
+        """Two triangles for a face with corners in order round it, and their other sides too:
+        which side a console draws isn't known."""
+        quad = [(corners[a], texels[0]), (corners[b], texels[1]), (corners[c], texels[2]), (corners[d], texels[3])]
+        order = (0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2)
+        return [(quad[i][0], normal, quad[i][1]) for i in order]
+
+    low, top = 96, 4000  # the picture's texels, kept off the texture's edges
+    plain = [(tile, tile)] * 4
+    vertices = (
+        face((0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, -4096), [(low, low), (top, low), (top, top), (low, top)])
+        + face((1, 0, 1), (0, 0, 1), (0, 1, 1), (1, 1, 1), (0, 0, 4096), [(low, low), (top, low), (top, top), (low, top)])
+        + face((0, 0, 0), (0, 0, 1), (1, 0, 1), (1, 0, 0), (0, -4096, 0), plain)
+        + face((0, 1, 0), (1, 1, 0), (1, 1, 1), (0, 1, 1), (0, 4096, 0), plain)
+        + face((0, 0, 0), (0, 1, 0), (0, 1, 1), (0, 0, 1), (-4096, 0, 0), plain)
+        + face((1, 0, 0), (1, 0, 1), (1, 1, 1), (1, 1, 0), (4096, 0, 0), plain)
+    )
+    data = struct.pack("<5I", 0x010000, 1, 0x0E, 0x3F800000, len(vertices))
+    for position, normal, texel in vertices:
+        data += struct.pack("<4h4h2h4B", *position, 1024, *normal, 1024, *texel, 0x7F, 0x7F, 0x7F, 0x80)
+    # One shape, shown in one frame.
+    data += struct.pack("<IIfII", 1, 1, 0.0, 0, 1) + struct.pack("<II", 0, 1) + struct.pack("<ff", 0.0, 1.0)
+
+    # The texture: 128 pixels square, the sixteen by sixteen picture eight times over, five
+    # bits a colour, in runs.
+    pixels = []
+    for y in range(128):
+        for x in range(128):
+            red, green, blue = COLOURS[ROWS[y // 8][x // 8]]
+            pixels.append(red >> 3 | green >> 3 << 5 | blue >> 3 << 10)
+    runs_of = b""
+    at = 0
+    while at < len(pixels):
+        length = 1
+        while at + length < len(pixels) and pixels[at + length] == pixels[at] and length < 0x7FFF:
+            length += 1
+        if length > 1:
+            runs_of += struct.pack("<HH", length, pixels[at])
+        else:  # pixels that aren't a run, as they are
+            while at + length < len(pixels) and length < 255 and (
+                at + length + 1 >= len(pixels) or pixels[at + length] != pixels[at + length + 1]
+            ):
+                length += 1
+            runs_of += struct.pack("<H", 0x10000 - length) + struct.pack("<%dH" % length, *pixels[at : at + length])
+        at += length
+    return data + struct.pack("<I", len(runs_of)) + runs_of
+
+
+def card_title(title, icon):
+    """icon.sys: 964 bytes."""
+    wide = b"".join(
+        bytes((0x82, 0x4F + ord(c) - ord("0"))) if c.isdigit()
+        else bytes((0x82, 0x60 + ord(c) - ord("A"))) if c.isupper()
+        else bytes((0x82, 0x81 + ord(c) - ord("a")))
+        for c in title
+    )  # the title in the double-width letters of Shift JIS
+    assert title.isalnum() and title.isascii() and len(wide) <= 66
+    behind = [COLOURS["."], COLOURS["."], COLOURS["k"], COLOURS["k"]]  # the top's corners, then the bottom's
+    data = b"PS2D" + struct.pack("<HHII", 0, len(wide), 0, 96)
+    data += b"".join(struct.pack("<4I", *colour, 0) for colour in behind)
+    data += struct.pack("<12f", 0.5, 0.5, 0.5, 0, 0, -0.4, -0.1, 0, -0.5, -0.5, 0.5, 0)  # where three lights are
+    data += struct.pack("<16f", *([1.0, 1.0, 1.0, 0.0] * 4))  # their colours, and the light all round
+    data += wide.ljust(68, b"\0")
+    name = icon.encode().ljust(64, b"\0")
+    data += name * 3 + bytes(512)  # the icon shown, and when it's copied and deleted
+    assert len(data) == 964
+    return data
+
+
 def main():
     assert len(ROWS) == 16 and all(len(row) == 16 for row in ROWS)
     root = pathlib.Path(__file__).resolve().parent.parent
@@ -70,6 +157,10 @@ def main():
         header.append("    {%d, %d, %d, 0x%02x%02x%02x}," % (x, y, length, *colour[::-1]))
     header.append("};")
     (root / "console/ee/icon.h").write_text("\n".join(header) + "\n")
+
+    (root / "console/card").mkdir(exist_ok=True)
+    (root / "console/card/ps2mcp.icn").write_bytes(card_icon())
+    (root / "console/card/icon.sys").write_bytes(card_title("ps2mcp", "ps2mcp.icn"))
 
 
 main()

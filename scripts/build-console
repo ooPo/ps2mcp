@@ -61,5 +61,7 @@ mips64r5900el-ps2-elf-gcc $ee -T$PS2SDK/ee/startup/linkfile console/ee/update.c 
 mips64r5900el-ps2-elf-strip --strip-debug $out/ps2mcp.elf
 # And an IPCONFIG.DAT to go with it, to be changed: the address, netmask and gateway to use.
 [ -f $out/IPCONFIG.DAT ] || printf "192.168.0.10 255.255.255.0 192.168.0.1" > $out/IPCONFIG.DAT
+# And what the browser of the console shows for a folder of its own on a memory card.
+cp console/card/icon.sys console/card/ps2mcp.icn $out/
 ls -l $out/ps2mcp.irx $out/ps2mcp.elf $out/tests/
 '
