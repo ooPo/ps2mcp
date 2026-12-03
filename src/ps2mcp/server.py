@@ -67,6 +67,8 @@ def explained(what):
             p.Status.TIMEOUT: "the target gave up waiting",
             p.Status.FAULT: "the access raised an exception on the target",
         }
+        if error.status == p.Status.TIMEOUT and what in ("stop", "run"):
+            reasons[error.status] = "the target's EE isn't answering; `reset` starts it afresh"
         if error.status == p.Status.BAD_REQUEST and what in ("resume", "step", "registers", "set_register", "halt"):
             reasons[error.status] = "no program is held (or, for `halt`, running): `run` one with a breakpoint set, or with `hold`"
         raise ValueError(f"{what}: {reasons.get(error.status, error)}") from None

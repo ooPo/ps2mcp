@@ -39,7 +39,8 @@ emulator can't be a target yet.
   console is ready for the next program 0.4 s after the last was asked for: 300 were run one
   after another.
 - **Recovery.** `stop` takes the EE back from a program that's spinning or asleep in 0.1 s.
-  `reset` starts the console's side afresh, IOP and all, in 6 s.
+  `reset` starts the console's side afresh, IOP and all, in 6 s, wherever the loader is: a
+  loader left waiting on the IOP between programs is brought back too.
 - **Memory.** The EE's address space and the IOP's, the kernel's addresses and the hardware's
   registers included, in accesses of exactly the width asked for, while a program runs or
   none does. An access that faults is answered with FAULT.

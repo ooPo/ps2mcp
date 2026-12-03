@@ -2134,6 +2134,10 @@ int main(int argc, char *argv[]) {
     FlushCache(0); // nothing of exec_buffer is left in the cache to be written over the IOP's
 #ifndef SELFTEST
     SMFLG = FLAG_STOP | FLAG_RESET | FLAG_REQUEST; // nothing asked of an earlier program is meant for this one
+    // The resident is there before anything is asked of the IOP, which may not answer: a
+    // padman asked to close a port, a module that doesn't load. Its thread comes before this
+    // one, so RESET starts the loader afresh wherever this one is waiting.
+    resident_install();
 #endif
 
 #ifdef SELFTEST
@@ -2171,7 +2175,6 @@ int main(int argc, char *argv[]) {
         ended.kind = 0;
     }
     screen_row(ROW_NOW, "Now", COLOUR_GOOD, "Waiting for a program");
-    resident_install();
 
     for (;;) {
         WaitSema(exec_sema);
