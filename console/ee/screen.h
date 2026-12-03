@@ -35,10 +35,9 @@
 #define ROW_NETWORK 20
 #define ROW_LAST 22
 #define ROW_NOW 24
-#define ROW_NOTE 26 // in the foot's place, until the screen is next drawn
+#define ROW_NOTE 26 // a word about the program that's running, when there is one
 #define COLUMN_SECOND 46 // the console's second column: its labels, and what they say
 #define COLUMN_SECOND_VALUE 53
-#define ROW_FOOT 26
 #define COLUMN_LABEL 3
 #define COLUMN_VALUE 14
 
@@ -128,5 +127,4 @@ static void screen_start(const char *version) {
     screen_text(4, 24, COLOUR_TITLE, "ps2mcp");
     screen_text(4, 31, COLOUR_DIM, version);
     screen_text(6, 24, COLOUR_TEXT, "A PlayStation 2 that an AI agent can work with.");
-    screen_text(ROW_FOOT, COLUMN_LABEL, COLOUR_DIM, "ps2mcp is to an agent what ps2link is to a developer.");
 }
