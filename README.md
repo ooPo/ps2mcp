@@ -48,6 +48,8 @@ emulator can't be a target yet.
 - **The picture.** `screenshot` reads back what's being shown, or any rectangle of the GS's
   memory, as it was at one moment: 640 by 448 in 2.4 s. `display` gives the GS's display
   registers, which can't be read from the GS: the loader follows each write to them.
+- **Starting by itself.** From a memory card, with no ps2link and no host: `ps2mcp.elf` and
+  an `IPCONFIG.DAT` beside it are all the console needs.
 - **New builds.** `scripts/update-console` puts one on a running console over the link in
   about five seconds.
 
@@ -59,9 +61,8 @@ What it can't do yet:
   exception outside a caught access.
 - Memory, sequences and pictures on the EE are answered at a vertical blank: 17 ms a request,
   half a megabyte a second for a block.
-- Starting from a memory card or a USB drive, with the address read from `IPCONFIG.DAT`, is
-  written and hasn't been run on a console yet: it has always been started from ps2link, with
-  the address given.
+- Starting from a USB drive hasn't been tried. From a memory card it works, the address read
+  from the `IPCONFIG.DAT` beside the program.
 
 ## Getting started
 
@@ -207,7 +208,7 @@ Done:
 To come:
 
 4. **An emulator as a target**, so the tools work end to end on PS2 code with no hardware.
-5. **Starting without ps2link** seen to work on a console, from a memory card and from USB.
+5. **Starting from a USB drive** seen to work on a console, as it does from a memory card.
 6. **A debugger**: halting, stepping, breakpoints.
 7. **The controller** pressed from the host, memory cards and discs behind a switch that's off
    by default, and hardware notes served beside the tools.
