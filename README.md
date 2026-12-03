@@ -150,7 +150,7 @@ command in it).
 | `stop`, `reset` | Ends the program; puts the target back as it starts |
 | `breakpoint`, `halt`, `resume`, `step` | Holds a program at an instruction, or wherever it is; sends it on; steps it an instruction at a time |
 | `watchpoint` | Holds a program when it loads from or stores to an address: what touches a variable, or a hardware register |
-| `registers`, `set_register` | A held program's registers, read and changed |
+| `registers`, `set_register` | A held program's registers, read and changed: the general ones, the FPU's, COP0's |
 | `controller` | Presses buttons and moves sticks on a controller the program finds in a port, whatever is plugged in |
 | `screenshot` | The picture being shown, or a rectangle of the GS's memory |
 | `display` | The GS's display registers as the program has written them |
@@ -201,7 +201,7 @@ of them:
 | `console/ee/loader.c`, `entry.S` | The loader, and what of it stays with a running program |
 | `console/ee/screen.h`, `icon.h` | What the loader shows on the television |
 | `console/ee/update.c` | Replaces a running ps2mcp with a new build |
-| `console/tests/` | Small programs that exit, crash, hang, read a file, write to the display, read the controller and wait to be debugged, to try the tools with |
+| `console/tests/` | Small programs that exit, crash, hang, read a file, write to the display, read the controller, use the FPU and wait to be debugged, to try the tools with |
 | `scripts/build-console`, `scripts/ps2dev` | Build the console's side in the pinned toolchain image |
 | `scripts/start-from-ps2link` | Starts ps2mcp on a console running ps2link |
 | `scripts/update-console` | Puts a new build on a console already running ps2mcp |

@@ -95,6 +95,8 @@ class Debug(enum.IntEnum):
     STEP = 4
     HALT = 5
     WATCH = 6
+    EXTRA = 7
+    EXTRA_SET = 8
 
 
 DEBUG_HOLD = 1  # an exception holds the program, and doesn't end it
@@ -109,6 +111,9 @@ BUTTONS = ("select", "l3", "r3", "start", "up", "right", "down", "left",
            "l2", "r2", "l1", "r1", "triangle", "circle", "cross", "square")  # fmt: skip
 DEBUG_HEADER = struct.Struct("<II")  # what to do, an argument
 DEBUG_REPLY = struct.Struct("<IIII")  # held, holds so far, flags, a program is running
+# The registers a frame hasn't: 32 of the FPU's, FCR31, its accumulator, FCR0, the shift
+# amount, HI1, LO1, and COP0's 32.
+DEBUG_EXTRA = struct.Struct("<32IIIIIQQ32I")
 DEBUG_FRAME = struct.Struct("<512sIIIIQQ")  # 32 registers of 16 bytes, Status, Cause, EPC, BadVAddr, HI, LO
 BREAK = 0x0000000D  # the instruction a breakpoint is
 

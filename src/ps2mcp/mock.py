@@ -105,6 +105,7 @@ class MockTarget:
         self.watch = None
         self.accesses = []
         self.pads = [None, None]
+        self.extra = bytearray(p.DEBUG_EXTRA.size)
         self.polls = 0
         self.pc = self.end = self.cause = 0
         self.registers = {}
@@ -308,6 +309,12 @@ class Connection:
         what, argument = p.DEBUG_HEADER.unpack_from(payload)
         if what == p.Debug.FLAGS:
             target.debug_flags = argument & (p.DEBUG_HOLD | p.DEBUG_ENTRY)
+        elif what in (p.Debug.EXTRA, p.Debug.EXTRA_SET):
+            if not target.held:
+                raise Fail(p.Status.BAD_REQUEST)
+            if what == p.Debug.EXTRA_SET:  # all of it but COP0
+                target.extra[:160] = payload[p.DEBUG_HEADER.size :][:160]
+            return p.DEBUG_REPLY.pack(1, 0, target.debug_flags, target.running) + bytes(target.extra)
         elif what == p.Debug.WATCH:
             address, mask = struct.unpack_from("<II", payload, p.DEBUG_HEADER.size)
             target.watch = (address & mask, argument) if argument else None

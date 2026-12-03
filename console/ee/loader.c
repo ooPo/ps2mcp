@@ -1244,6 +1244,8 @@ static void stopper(void *unused) {
 #define DEBUG_CONTINUE 3
 #define DEBUG_STEP 4
 #define DEBUG_HALT 5 // the program that's running is held at the next instruction a thread of its does
+#define DEBUG_EXTRA 7     // the answer has the registers a frame hasn't in the frame's place
+#define DEBUG_EXTRA_SET 8 // the data is those registers, as DEBUG_EXTRA gave them and changed
 #define DEBUG_WATCH 6 // `count` is what to catch (1 loads, 2 stores, 0 nothing); the data an address and a mask
 
 static volatile int debug_go; // what the host has said to do: DEBUG_CONTINUE or DEBUG_STEP
@@ -1361,8 +1363,86 @@ static void halt_install(void) {
     FlushCache(2);
 }
 
+// The registers a frame hasn't: the FPU's, the halves of HI and LO that the R5900 added, and
+// the shift amount. Nothing of the loader's uses them, but they're a thread's, so they're
+// kept from the held program's own thread as it lands and put back as it leaves, changed if
+// the host changed them. COP0's are read when they're asked for, and aren't to be set.
+struct extra {
+    unsigned int fpr[32];
+    unsigned int fcr31, acc, fcr0, sa;
+    unsigned long long hi1, lo1;
+    unsigned int cop0[32];
+};
+#define EXTRA_SET 160 // what of it the host can set: all but COP0
+
+static struct extra debug_extra KEPT;
+
+static void extra_keep(struct extra *extra) {
+    __asm__ volatile(".set push\n .set noreorder\n .set noat\n"
+                     ".irp n,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31\n"
+                     "swc1 $f\\n, (\\n*4)(%0)\n .endr\n"
+                     "cfc1 $t0, $31\n sw $t0, 128(%0)\n"
+                     "cfc1 $t0, $0\n sw $t0, 136(%0)\n"
+                     // The accumulator can't be read but as the sum of itself and a product.
+                     "mtc1 $0, $f0\n madd.s $f1, $f0, $f0\n swc1 $f1, 132(%0)\n"
+                     "lwc1 $f0, 0(%0)\n lwc1 $f1, 4(%0)\n"
+                     "lw $t0, 128(%0)\n ctc1 $t0, $31\n"
+                     "mfsa $t0\n sw $t0, 140(%0)\n"
+                     "mfhi1 $t0\n sd $t0, 144(%0)\n mflo1 $t0\n sd $t0, 152(%0)\n"
+                     ".set pop"
+                     : : "r"(extra) : "$8", "memory");
+}
+
+static void extra_put(const struct extra *extra) {
+    __asm__ volatile(".set push\n .set noreorder\n .set noat\n"
+                     "lwc1 $f0, 132(%0)\n mtc1 $0, $f1\n adda.s $f0, $f1\n"
+                     ".irp n,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31\n"
+                     "lwc1 $f\\n, (\\n*4)(%0)\n .endr\n"
+                     "lw $t0, 128(%0)\n ctc1 $t0, $31\n"
+                     "lw $t0, 140(%0)\n mtsa $t0\n"
+                     "ld $t0, 144(%0)\n mthi1 $t0\n ld $t0, 152(%0)\n mtlo1 $t0\n"
+                     ".set pop"
+                     : : "r"(extra) : "$8");
+}
+
+// COP0 as it is now, but for what the exception left, which is the held program's.
+static void extra_cop0(unsigned int *into) {
+    memset(into, 0, 32 * sizeof(*into));
+    DIntr();
+    ee_kmode_enter();
+    __asm__ volatile("mfc0 %0, $0" : "=r"(into[0]));
+    __asm__ volatile("mfc0 %0, $1" : "=r"(into[1]));
+    __asm__ volatile("mfc0 %0, $2" : "=r"(into[2]));
+    __asm__ volatile("mfc0 %0, $3" : "=r"(into[3]));
+    __asm__ volatile("mfc0 %0, $4" : "=r"(into[4]));
+    __asm__ volatile("mfc0 %0, $5" : "=r"(into[5]));
+    __asm__ volatile("mfc0 %0, $6" : "=r"(into[6]));
+    __asm__ volatile("mfc0 %0, $8" : "=r"(into[8]));
+    __asm__ volatile("mfc0 %0, $9" : "=r"(into[9]));
+    __asm__ volatile("mfc0 %0, $10" : "=r"(into[10]));
+    __asm__ volatile("mfc0 %0, $11" : "=r"(into[11]));
+    __asm__ volatile("mfc0 %0, $12" : "=r"(into[12]));
+    __asm__ volatile("mfc0 %0, $13" : "=r"(into[13]));
+    __asm__ volatile("mfc0 %0, $14" : "=r"(into[14]));
+    __asm__ volatile("mfc0 %0, $15" : "=r"(into[15]));
+    __asm__ volatile("mfc0 %0, $16" : "=r"(into[16]));
+    __asm__ volatile("mfc0 %0, $23" : "=r"(into[23]));
+    __asm__ volatile("mfc0 %0, $24" : "=r"(into[24]));
+    __asm__ volatile("mfc0 %0, $25" : "=r"(into[25]));
+    __asm__ volatile("mfc0 %0, $28" : "=r"(into[28]));
+    __asm__ volatile("mfc0 %0, $29" : "=r"(into[29]));
+    __asm__ volatile("mfc0 %0, $30" : "=r"(into[30]));
+    ee_kmode_exit();
+    EIntr();
+    into[8] = debug_frame.bad_address;
+    into[12] = debug_frame.status;
+    into[13] = debug_frame.cause;
+    into[14] = debug_frame.epc;
+}
+
 static void serve_debug(struct memory_request *request, struct memory_reply *reply) {
     unsigned int *words = (unsigned int *)reply->data;
+    int extra = 0;
     reply->status = P2MC_OK;
     switch (request->address) {
     case DEBUG_STATE:
@@ -1375,6 +1455,16 @@ static void serve_debug(struct memory_request *request, struct memory_reply *rep
             reply->status = P2MC_BAD_REQUEST;
         else
             memcpy(&debug_frame, request->data, sizeof(debug_frame));
+        break;
+    case DEBUG_EXTRA:
+    case DEBUG_EXTRA_SET:
+        if (!debug_held || debug_go) {
+            reply->status = P2MC_BAD_REQUEST;
+            break;
+        }
+        if (request->address == DEBUG_EXTRA_SET)
+            memcpy(&debug_extra, request->data, EXTRA_SET);
+        extra = 1;
         break;
     case DEBUG_WATCH: {
         unsigned int where[2];
@@ -1402,6 +1492,12 @@ static void serve_debug(struct memory_request *request, struct memory_reply *rep
     words[1] = debug_stops;
     words[2] = debug_flags;
     words[3] = program_running | watch_hit << 8 | (watch_bits ? 1 << 16 : 0);
+    if (extra) {
+        extra_cop0(debug_extra.cop0);
+        memcpy(words + 4, &debug_extra, sizeof(debug_extra));
+        reply->length = 16 + sizeof(debug_extra);
+        return;
+    }
     memcpy(words + 4, &debug_frame, sizeof(debug_frame));
     reply->length = 16 + sizeof(debug_frame);
 }
@@ -1445,6 +1541,7 @@ static void debug_landing(void) {
     ee_thread_status_t status;
     int self = GetThreadId(), priority = 64;
 
+    extra_keep(&debug_extra);
     debug_break_take();
     if (ReferThreadStatus(self, &status) >= 0)
         priority = status.current_priority;
@@ -1470,6 +1567,7 @@ static void debug_landing(void) {
     if (debug_go == DEBUG_STEP)
         debug_break_put(debug_next());
     ChangeThreadPriority(self, priority);
+    extra_put(&debug_extra);
     DIntr();
     debug_held = 0;
     ee_kmode_enter();

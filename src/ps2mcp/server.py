@@ -359,10 +359,32 @@ async def step(count: int = 1) -> dict[str, Any]:
 
 
 @tool
-async def registers(wide: bool = False) -> dict[str, Any]:
-    """A held program's registers: the 32 general ones, pc, hi and lo, and the exception's
-    status, cause and bad_address. The general registers are given as their low 64 bits, or
-    as all 128 with `wide`."""
+async def registers(wide: bool = False, group: str = "general") -> dict[str, Any]:
+    """A held program's registers. `group` chooses which:
+
+    - "general", the default: the 32 general ones, pc, hi and lo, and the exception's
+      status, cause and bad_address. The general registers are given as their low 64 bits,
+      or as all 128 with `wide`.
+    - "fpu": f0 to f31, each as its bits and the single-precision number they are; the
+      accumulator, acc; fcr31, the control and status register; and fcr0.
+    - "cop0": the system control registers by name. status, cause, epc and badvaddr are the
+      held program's; the rest are as they are now, count running on.
+    - "other": hi1 and lo1, the halves of HI and LO the R5900 added, and sa, the shift
+      amount."""
+    if group not in ("general", "fpu", "cop0", "other"):
+        raise ValueError('registers: group is "general", "fpu", "cop0" or "other"')
+    if group != "general":
+        with explained("registers"):
+            extra, cop0 = await session.extra()
+        if group == "cop0":
+            return {name: hexadecimal(value, 4) for name, value in cop0.items()}
+        if group == "other":
+            return {"hi1": hexadecimal(extra["hi1"], 8), "lo1": hexadecimal(extra["lo1"], 8), "sa": extra["sa"]}
+        result = {}
+        for name in [f"f{i}" for i in range(32)] + ["acc"]:
+            (value,) = struct.unpack("<f", struct.pack("<I", extra[name]))
+            result[name] = {"bits": hexadecimal(extra[name], 4), "value": repr(value)}
+        return result | {"fcr31": hexadecimal(extra["fcr31"], 4), "fcr0": hexadecimal(extra["fcr0"], 4)}
     with explained("registers"):
         frame = await session.frame()
     size = 16 if wide else 8
@@ -378,15 +400,24 @@ async def registers(wide: bool = False) -> dict[str, Any]:
 
 
 @tool
-async def set_register(register: str, value: int | str) -> str:
+async def set_register(register: str, value: int | float | str) -> str:
     """Gives a register of a held program a value: a general register by its name (v0, a0,
-    sp, ra...), pc, hi, lo or status. Setting pc is how a program is sent on from somewhere
-    else, past a break instruction of its own, say. A general register takes up to 128
-    bits; a negative value is sign-extended."""
+    sp, ra...), pc, hi, lo or status; f0 to f31 or acc of the FPU, fcr31; hi1, lo1 or sa.
+    Setting pc is how a program is sent on from somewhere else, past a break instruction of
+    its own, say. A general register takes up to 128 bits; a negative value is
+    sign-extended. An FPU register takes a number with a point in it, 1.5 or "1.5", as that
+    number in single precision, and anything else as its bits."""
     name = register.lower()
+    floating = name in ("acc", *(f"f{i}" for i in range(32)))
+    if floating and (isinstance(value, float) or isinstance(value, str) and "." in value):
+        (bits,) = struct.unpack("<I", struct.pack("<f", float(value)))
+    elif isinstance(value, float):
+        raise ValueError(f"set_register: {name} takes a whole number")
+    else:
+        bits = number(value)
     with explained("set_register"):
-        await session.set_register(name, number(value))
-    session.record("set_register", {"register": name, "value": hexadecimal(number(value) & (1 << 128) - 1, 8)}, "ok")
+        await session.set_register(name, bits)
+    session.record("set_register", {"register": name, "value": hexadecimal(bits & (1 << 128) - 1, 8)}, "ok")
     return f"{name} set"
 
 

@@ -358,6 +358,8 @@ sends the program on past it with a step.
 | 4 | STEP | The held program does the instruction it's at, and is held again. A branch and the instruction in its delay slot are done together |
 | 5 | HALT | The program that's running is held where it is, as soon as it can be: HELD says when. Nothing happens if one is held already |
 | 6 | WATCH | Sets the watch: the argument is what's caught, 1 for loads, 2 for stores, 3 for both, 0 for nothing; the data is an address and a mask, 4 bytes each. A program is held when it makes such an access to an address that's the same as the watch's in the mask's bits. There is one watch, and it's kept until it's set again |
+| 7 | EXTRA | The reply has the registers a frame hasn't, below, in the frame's place |
+| 8 | EXTRA_SET | The data is those registers, as EXTRA gave them and changed: the held program has them when it goes on. COP0's are left as they are |
 
 REGISTERS, CONTINUE and STEP are answered BAD_REQUEST if no program is held, and HALT if
 none is running. The reply's body
@@ -390,6 +392,19 @@ instruction that's about to make the access, before it's made, so the host takes
 off for the step that passes it, as it does a breakpoint. It doesn't catch what the kernel
 or an interrupt handler does, or an access to the GS's registers at 0x12000000 to
 0x12000fff, which a console keeps for DISPLAY by another means.
+
+The registers a frame hasn't, 288 bytes, for a program that's held:
+
+| Size | Field | |
+|---|---|---|
+| 32 × 4 | f0 to f31 | The FPU's registers, as their bits |
+| 4, 4, 4 | FCR31, the accumulator, FCR0 | The FPU's control and status, its accumulator, and what it is |
+| 4 | SA | The shift amount |
+| 8, 8 | HI1, LO1 | The halves of HI and LO the R5900 added |
+| 32 × 4 | COP0 | Its registers by number, 0 for those not given. Status, Cause, EPC and BadVAddr are the held program's, as in the frame; the others are read as the request is answered |
+
+A console reads the accumulator as its sum with a product of zeroes, and sets it as a sum
+with zero: a negative zero there comes back positive.
 
 ## The controller
 
@@ -424,5 +439,4 @@ doesn't see it.
 ## What's to come
 
 Not described yet, each waiting on the console's side to say what's possible: a watch for a
-value as well as an address, registers beyond the general ones (COP0,
-the FPU, the VUs), saved states for the targets that have them, sound captured, and memory cards and discs.
+value as well as an address, the VUs' registers, saved states for the targets that have them, sound captured, and memory cards and discs.

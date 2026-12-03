@@ -319,7 +319,24 @@ class Session:
         frame.update(pc=epc, hi=hi, lo=lo, status=status, cause=cause, bad_address=bad_address)
         return frame
 
+    async def extra(self):
+        """The held program's other registers: f0 to f31, fcr31, acc, fcr0, sa, hi1, lo1 as a
+        dict, and COP0's as another, by name. Raises if none is held."""
+        *_, data = await self.debug(p.Debug.EXTRA)
+        values = p.DEBUG_EXTRA.unpack_from(data)
+        extra = {f"f{i}": values[i] for i in range(32)}
+        extra.update(zip(("fcr31", "acc", "fcr0", "sa", "hi1", "lo1"), values[32:38]))
+        return extra, {name: values[38 + number] for number, name in COP0.items()}
+
     async def set_register(self, name, value):
+        if name in EXTRA_SET:
+            extra, cop0 = await self.extra()
+            extra[name] = value & ((1 << 64) - 1 if name in ("hi1", "lo1") else 0xFFFFFFFF)
+            by_number = {number: cop0[name] for number, name in COP0.items()}
+            await self.debug(p.Debug.EXTRA_SET, 0, p.DEBUG_EXTRA.pack(
+                *(extra[f"f{i}"] for i in range(32)), extra["fcr31"], extra["acc"], extra["fcr0"], extra["sa"],
+                extra["hi1"], extra["lo1"], *(by_number.get(i, 0) for i in range(32))))  # fmt: skip
+            return
         frame = await self.frame()
         if name not in frame or name in ("zero", "cause", "bad_address"):
             raise ValueError(f"no register {name} to set")
@@ -546,6 +563,14 @@ def exception(payload):
 
 
 # The GS's privileged registers from 0x12000000, 16 bytes apart: the ones that can't be read.
+# The COP0 registers a console gives, by number.
+COP0 = {0: "index", 1: "random", 2: "entrylo0", 3: "entrylo1", 4: "context", 5: "pagemask", 6: "wired",
+        8: "badvaddr", 9: "count", 10: "entryhi", 11: "compare", 12: "status", 13: "cause", 14: "epc",
+        15: "prid", 16: "config", 23: "badpaddr", 24: "bpc", 25: "perf", 28: "taglo", 29: "taghi",
+        30: "errorepc"}  # fmt: skip
+# The registers beyond a frame's that can be set.
+EXTRA_SET = {f"f{i}" for i in range(32)} | {"fcr31", "acc", "sa", "hi1", "lo1"}
+
 GS_DISPLAY = ("PMODE", "SMODE1", "SMODE2", "SRFSH", "SYNCH1", "SYNCH2", "SYNCV", "DISPFB1",
               "DISPLAY1", "DISPFB2", "DISPLAY2", "EXTBUF", "EXTDATA", "EXTWRITE", "BGCOLOR", "0x120000f0")  # fmt: skip
 

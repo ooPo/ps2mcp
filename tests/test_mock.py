@@ -262,6 +262,20 @@ async def test_a_watch_holds_a_program(session, tmp_path):
     assert "power of two" in await refused("watchpoint", address=0, length=3)
 
 
+async def test_other_registers(session, tmp_path):
+    (tmp_path / "demo.elf").write_bytes(elf())
+    assert "no program is held" in await refused("registers", group="fpu")
+    assert (await structured("run", path="demo.elf", timeout=5, hold="entry"))["state"] == "held"
+    await call("set_register", register="f2", value=1.5)
+    await call("set_register", register="f3", value="0x40100000")
+    await call("set_register", register="hi1", value=0x1234)
+    await call("set_register", register="sa", value=5)
+    fpu = await structured("registers", group="fpu")
+    assert fpu["f2"] == {"bits": "0x3fc00000", "value": "1.5"} and fpu["f3"]["value"] == "2.25"
+    assert await structured("registers", group="other") == {"hi1": "0x0000000000001234", "lo1": "0x0000000000000000", "sa": 5}
+    assert "status" in await structured("registers", group="cop0")
+
+
 async def test_controller(session):
     held = await structured("controller", buttons=["cross", "Up"], left_stick=[1, -1])
     assert held["held"] == ["up", "cross"] and held["plugged"]
