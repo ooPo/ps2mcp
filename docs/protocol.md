@@ -279,8 +279,30 @@ An EXCEPTION is a program dying of an exception it didn't handle:
 ### SCREENSHOT (0x0601)
 
 The payload is which picture, 32 bits: 0 for what's being shown. The reply's body is a width
-and a height, 16 bits each, a format, 32 bits (0: four bytes a pixel, red, green, blue, alpha),
-and the pixels, row by row from the top.
+and a height, 16 bits each, a format, 32 bits, and the pixels, row by row from the top. The
+reply may be far more than the target's `max_payload`: it's the one that is.
+
+| Format | Pixels |
+|---|---|
+| 0 | Four bytes each: red, green, blue, alpha |
+| 0x100 + a PSM | As the GS reads them back in that pixel storage mode: 0x00 and 0x30 four bytes, 0x01 and 0x31 three, 0x02, 0x0A, 0x32 and 0x3A two |
+
+A console can't tell what it's showing: the GS's registers that say are write-only. So the
+payload may go on to say which rectangle of the GS's memory is wanted, and a console with none
+given reads 640 by 448 pixels of PSMCT32 from the start of it:
+
+| Size | Field | |
+|---|---|---|
+| 4 | base | The buffer's address in units of 64 words, as in BITBLTBUF: a frame buffer's FBP times 32 |
+| 2 | buffer width | In units of 64 pixels |
+| 2 | format | The PSM to read it as |
+| 2, 2 | x, y | The rectangle's corner |
+| 2, 2 | width, height | |
+
+A target that knows what's shown ignores it. A console reads the rectangle in one go with
+interrupts off, so the picture is of one moment, and answers BUSY if the program's DMA to the
+GS never rests, IO if the GS didn't give the pixels up, and BAD_REQUEST for more than it has
+room for (1.3 MB of pixels).
 
 ## What's to come
 

@@ -280,10 +280,33 @@ async def reset() -> str:
 
 
 @tool
-async def screenshot() -> Image:
-    """The picture the target is showing, as an image."""
+async def screenshot(
+    base: int | str = 0, buffer_width: int = 640, format: str = "ct32",
+    x: int = 0, y: int = 0, width: int = 640, height: int = 448,
+) -> Image:  # fmt: skip
+    """A picture from the target, as an image.
+
+    An emulator or the mock sends what's being shown, and the arguments don't matter. A
+    console can't be asked what it's showing (the GS's display registers are write-only), so
+    there the arguments say which rectangle of the GS's memory to read back: with none, the
+    640 by 448 at the start of it, where ps2mcp's own screen and most programs' first
+    framebuffer are. `base` is the buffer's address in the GS's units of 64 words (a frame
+    buffer's FBP times 32, or a texture's TBP as it is), `buffer_width` its width in pixels, a
+    multiple of 64, and `format` one of ct32, ct24, ct16, ct16s, z32, z24, z16, z16s. The
+    most at once is 1.3 MB of pixels: 640 by 512 at ct32. All of the GS's memory is 1024 by
+    1024 at ct32 from base 0, in pieces.
+
+    The picture is of one moment, read with the console's interrupts off: a program drawing
+    at that moment may show a frame half drawn."""
+    formats = {"ct32": 0x00, "ct24": 0x01, "ct16": 0x02, "ct16s": 0x0A,
+               "z32": 0x30, "z24": 0x31, "z16": 0x32, "z16s": 0x3A}  # fmt: skip
+    if format.lower() not in formats:
+        raise ValueError(f"screenshot: format is one of {', '.join(formats)}")
+    if buffer_width % 64 or not 64 <= buffer_width <= 2048:
+        raise ValueError("screenshot: buffer_width is a multiple of 64, up to 2048")
+    rectangle = (number(base), buffer_width // 64, formats[format.lower()], x, y, width, height)
     with explained("screenshot"):
-        width, height, pixels = await session.screenshot()
+        width, height, pixels = await session.screenshot(rectangle)
     return Image(data=png(width, height, pixels), format="png")
 
 

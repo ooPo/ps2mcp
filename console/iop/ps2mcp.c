@@ -40,8 +40,8 @@
 #include "protocol.h"
 
 #define MODNAME "ps2mcp"
-#define VERSION "0.5.0"
-IRX_ID(MODNAME, 0, 5);
+#define VERSION "0.6.0"
+IRX_ID(MODNAME, 0, 6);
 
 // The most payload a frame carries either way. The host is told, and asks for no more.
 #define MAX_PAYLOAD 16384
@@ -622,6 +622,7 @@ static volatile unsigned int ee_done[4] __attribute__((aligned(16)));
 
 #define EE_READ 0
 #define EE_WRITE 1
+#define EE_CAPTURE 3 // the data is the rectangle of the GS's memory wanted; the answer is where it was put
 #define EE_SEQUENCE 2 // the data is a SEQUENCE's payload, and the answer's a body whatever the status
 
 static int failed_body; // how much of reply.body goes with a status that isn't OK
@@ -690,6 +691,60 @@ static int ee_access(const struct p2mc_memory *memory, void *data, int data_leng
     return ee_ask(data ? EE_WRITE : EE_READ, memory, data, data_length, out, 1);
 }
 
+// SCREENSHOT. The resident reads the rectangle out of the GS in one go, into memory of its
+// own, and the pixels are then fetched from there a piece at a time and sent on as one reply,
+// which is far more than this module holds. Returns nonzero if the link failed.
+static int screenshot(int sock, unsigned int id, int length) {
+    static struct {
+        unsigned int base;
+        unsigned short buffer_width, format, x, y, width, height;
+    } capture;
+    static struct {
+        int status;
+        unsigned short width, height;
+        unsigned int format;
+    } head;
+    struct p2mc_header header;
+    struct p2mc_memory memory;
+    unsigned int where[2], sent;
+    int result, failed;
+
+    capture.base = 0, capture.buffer_width = 10, capture.format = 0;
+    capture.x = capture.y = 0, capture.width = 640, capture.height = 448;
+    if (length >= 4 + (int)sizeof(capture))
+        memcpy(&capture, request + 4, sizeof(capture));
+    result = length < 4 ? P2MC_BAD_REQUEST : ee_ask(EE_CAPTURE, NULL, &capture, sizeof(capture), (void *)where, 2);
+    if (result < 0) {
+        head.status = result;
+        return send_frame(P2MC_SCREENSHOT, P2MC_FLAG_REPLY, id, &head, 4, NULL, 0);
+    }
+    head.status = P2MC_OK;
+    head.width = capture.width;
+    head.height = capture.height;
+    head.format = capture.format ? 0x100 | capture.format : 0;
+    header.magic = P2MC_MAGIC;
+    header.type = P2MC_SCREENSHOT;
+    header.flags = P2MC_FLAG_REPLY;
+    header.id = id;
+    header.length = sizeof(head) + where[1];
+
+    WaitSema(send_lock);
+    failed = transmit(sock, &header, sizeof(header)) || transmit(sock, &head, sizeof(head));
+    for (sent = 0; !failed && sent < where[1];) {
+        unsigned int some = where[1] - sent < 8192 ? where[1] - sent : 8192;
+        memory.space = P2MC_SPACE_EE;
+        memory.width = 0;
+        memory.address = where[0] + sent;
+        memory.count = some;
+        // A piece that can't be had is sent as it lies: the reply's length is already promised.
+        ee_ask(EE_READ, &memory, NULL, 0, reply.body, 1);
+        failed = transmit(sock, reply.body, some);
+        sent += some;
+    }
+    SignalSema(send_lock);
+    return failed;
+}
+
 static int answer(int type, int length) {
     switch (type) {
     case P2MC_HELLO: {
@@ -698,7 +753,7 @@ static int answer(int type, int length) {
             return P2MC_BAD_REQUEST;
         words[0] = P2MC_VERSION_MAJOR | P2MC_VERSION_MINOR << 16;
         words[1] = P2MC_KIND_CONSOLE;
-        words[2] = (ee_memory ? P2MC_CAP_MEMORY_EE | P2MC_CAP_SEQUENCE | P2MC_CAP_CALL : 0) | P2MC_CAP_MEMORY_IOP | P2MC_CAP_LIVE | P2MC_CAP_RUN_IOP | P2MC_CAP_RUN_EE |
+        words[2] = (ee_memory ? P2MC_CAP_MEMORY_EE | P2MC_CAP_SEQUENCE | P2MC_CAP_CALL | P2MC_CAP_SCREENSHOT : 0) | P2MC_CAP_MEMORY_IOP | P2MC_CAP_LIVE | P2MC_CAP_RUN_IOP | P2MC_CAP_RUN_EE |
                    P2MC_CAP_HOST_FILES | P2MC_CAP_RESET;
         words[3] = 0;
         return 16 + sprintf((char *)reply.body + 16,
@@ -780,6 +835,10 @@ static void serve(int sock) {
                     SignalSema(run_sema);
                     continue;
                 }
+            } else if (header.type == P2MC_SCREENSHOT && ee_memory) {
+                if (screenshot(sock, header.id, header.length))
+                    return;
+                continue;
             } else {
                 failed_body = 0;
                 result = answer(header.type, header.length);

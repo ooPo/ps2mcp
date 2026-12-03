@@ -50,6 +50,12 @@
 // kernel mode, back to back, with the EE's Count register for a clock. With interrupts off
 // if it was asked for, nothing else runs until the last step is done.
 //
+// Pictures. The GS's memory is read back as the GS allows it, a rectangle sent out through
+// VIF1's FIFO, into capture_buffer, which ps2mcp.irx then reads as memory. It's done with
+// interrupts off and when neither VIF1's nor the GIF's DMA is under way, in one go, so a
+// picture is of one moment. What the GS is showing can't be asked of it (the registers that
+// say are write-only), so the rectangle is the host's to give.
+//
 // A RESET clears `warm` first, so the loader starts as it did the first time: the IOP afresh,
 // the modules loaded again.
 //
@@ -218,7 +224,7 @@ struct memory_request {
     unsigned int sequence;      // repeated in the answer
     unsigned int reply_address; // where on the IOP the answer goes
     unsigned int done_address;  // and the word that says it's all there
-    unsigned int write; // 0 a READ, 1 a WRITE, 2 a SEQUENCE, its payload the data and `count` its size
+    unsigned int write; // 0 a READ, 1 a WRITE, 2 a SEQUENCE (its payload the data, `count` its size), 3 a picture (a struct capture the data)
     unsigned char space, width;
     unsigned short reserved;
     unsigned int address, count;
@@ -535,6 +541,206 @@ static void serve_sequence(struct memory_request *request, struct memory_reply *
     reply->length = 8 + sequence_length;
 }
 
+// ---------------------------------------------------------------------------------------
+// Pictures: the GS's memory read back.
+
+#define CAPTURE_MAX 0x140000 // 640 by 512 at four bytes a pixel
+
+#define REG32(address) (*(volatile unsigned int *)(address))
+#define GS_CSR 0x12001000
+#define GS_BUSDIR 0x12001040
+#define VIF1_STAT 0x10003c00
+#define VIF1_FIFO 0x10005000
+#define D1_CHCR 0x10009000
+#define D1_MADR 0x10009010
+#define D1_QWC 0x10009020
+#define D2_CHCR 0x1000a000
+#define D_CTRL 0x1000e000
+#define D_ENABLER 0x1000f520
+#define VIF1_FBRST 0x10003c10
+#define GIF_STAT 0x10003020
+#define GIF_CTRL 0x10003000
+#define CSR_FINISH 2
+#define SPIN_MAX 3000000 // of a loop of a few instructions: some tens of milliseconds
+
+struct capture {
+    unsigned int base; // where in the GS's memory, in units of 64 pixels of 32 bits
+    unsigned short buffer_width, format; // the buffer's width in units of 64 pixels; the GS's PSM
+    unsigned short x, y, width, height;
+};
+
+#ifdef SELFTEST
+static volatile int selftest_capture_status KEPT = 99;
+#endif
+
+// What the registers held when a capture last went wrong, and at which wait: for finding
+// out why, by reading this as memory.
+unsigned int capture_trouble[8] KEPT = {0};
+unsigned int capture_rows KEPT = 0; // the most rows read at once, if not 0: for trying things
+
+static unsigned char capture_buffer[CAPTURE_MAX] __attribute__((aligned(64)));
+
+static int pixel_bytes(int format) {
+    switch (format) {
+    case 0x00: // PSMCT32
+    case 0x30: // PSMZ32
+        return 4;
+    case 0x01: // PSMCT24
+    case 0x31: // PSMZ24
+        return 3;
+    case 0x02: // PSMCT16
+    case 0x0a: // PSMCT16S
+    case 0x32: // PSMZ16
+    case 0x3a: // PSMZ16S
+        return 2;
+    }
+    return 0;
+}
+
+// Reads `rows` rows from `y` into `to`, 65535 quadwords at most. Interrupts are off.
+static int capture_band(const struct capture *capture, unsigned int y, unsigned int rows, void *to) {
+    static unsigned int chain[28] __attribute__((aligned(64)));
+    unsigned int *words = (unsigned int *)UNCACHED_SEG(chain);
+    unsigned int quads = (capture->width * rows * pixel_bytes(capture->format) + 15) / 16;
+    unsigned int spins, stage = 0, before = REG32(GIF_STAT);
+
+    words[0] = 0;          // NOP
+    words[1] = 0x06008000; // MSKPATH3: nothing else reaches the GS meanwhile
+    words[2] = 0x13000000; // FLUSHA
+    words[3] = 0x50000006; // DIRECT, six quadwords
+    words[4] = 0x00008005; // a GIF tag: five registers, the last of the packet
+    words[5] = 0x10000000;
+    words[6] = 0x0000000e; // each an address and its data
+    words[7] = 0;
+    words[8] = capture->base | capture->buffer_width << 16 | capture->format << 24;
+    words[9] = 0, words[10] = 0x50, words[11] = 0; // BITBLTBUF
+    words[12] = capture->x | y << 16;
+    words[13] = 0, words[14] = 0x51, words[15] = 0; // TRXPOS
+    words[16] = capture->width;
+    words[17] = rows, words[18] = 0x52, words[19] = 0; // TRXREG
+    words[20] = 0, words[21] = 0, words[22] = 0x61, words[23] = 0; // FINISH
+    words[24] = 1, words[25] = 0, words[26] = 0x53, words[27] = 0; // TRXDIR: out of the GS
+
+    // The GIF can be left part way through a packet on PATH3 with nothing coming to finish
+    // it: it is after the kernel has started a program that draws nothing. VIF1's packet
+    // would wait behind it for ever, so the GIF is reset, which ends that packet. Neither
+    // DMA is under way, so it's nobody's packet in flight.
+    if ((before >> 10 & 3) == 3 && !(before >> 24 & 31))
+        REG32(GIF_CTRL) = 1;
+    REG32(GS_CSR) = CSR_FINISH;
+    REG32(D1_QWC) = 7;
+    REG32(D1_MADR) = (unsigned int)chain;
+    REG32(D1_CHCR) = 0x101;
+    for (spins = 0; !stage && REG32(D1_CHCR) & 0x100; spins++)
+        if (spins > SPIN_MAX)
+            stage = 1;
+    for (spins = 0; !stage && !(REG32(GS_CSR) & CSR_FINISH); spins++)
+        if (spins > SPIN_MAX)
+            stage = 2;
+    for (spins = 0; !stage && REG32(VIF1_STAT) & 0x1f000000; spins++)
+        if (spins > SPIN_MAX)
+            stage = 3;
+    if (!stage) {
+        REG32(VIF1_STAT) = 0x00800000; // the FIFO runs from the GS
+        REG32(GS_BUSDIR) = 1;
+        REG32(D1_QWC) = quads;
+        REG32(D1_MADR) = (unsigned int)to;
+        REG32(D1_CHCR) = 0x100;
+        for (spins = 0; !stage && REG32(D1_CHCR) & 0x100; spins++)
+            if (spins > 20 * SPIN_MAX)
+                stage = 4;
+    }
+    if (stage) {
+        capture_trouble[0] = stage;
+        capture_trouble[1] = REG32(D_CTRL);
+        capture_trouble[2] = y << 16 | rows; // which band
+        capture_trouble[3] = REG32(D1_CHCR);
+        capture_trouble[4] = before; // GIF_STAT, before anything was sent
+        capture_trouble[5] = REG32(VIF1_STAT);
+        capture_trouble[6] = REG32(GS_CSR);
+        capture_trouble[7] = REG32(GIF_STAT);
+    }
+    // Everything is put back however far it got: a GS left facing outward, or PATH3 left
+    // masked, stops whatever draws next, the loader's own screen included.
+    REG32(D1_CHCR) = 0;
+    REG32(GS_BUSDIR) = 0;
+    if (stage)
+        REG32(VIF1_FBRST) = 1; // VIF1 as it starts, with nothing of the chain left in it
+    REG32(VIF1_STAT) = 0;
+    REG32(GS_CSR) = CSR_FINISH;
+    return stage ? P2MC_IO : P2MC_OK;
+}
+
+// Lets PATH3 through again, which each band's packet masked, and waits until it is. Done once
+// after the last band: VIF1 takes a moment over it, and a third band sent straight after two
+// unmaskings was never taken.
+static void capture_unmask(void) {
+    static unsigned int unmask[4] __attribute__((aligned(16))) = {0x06000000, 0, 0, 0}; // MSKPATH3(0)
+    unsigned int spins;
+    __asm__ volatile("lq $8, 0(%0)\n sq $8, 0(%1)" : : "r"(unmask), "r"(VIF1_FIFO) : "$8", "memory");
+    for (spins = 0; REG32(GIF_STAT) & 2 && spins < SPIN_MAX; spins++) {
+    }
+}
+
+// Answers a request for a picture: the rectangle is read into capture_buffer, and the answer
+// says where that is and how much.
+static void serve_capture(struct memory_request *request, struct memory_reply *reply) {
+    struct capture capture;
+    unsigned int bytes, row_bytes, band, y, tries, masked, *answer = (unsigned int *)reply->data;
+    unsigned long long mask;
+    int status = P2MC_OK;
+
+    memcpy(&capture, request->data, sizeof(capture));
+    bytes = pixel_bytes(capture.format);
+    row_bytes = capture.width * bytes;
+    reply->length = 0;
+    if (!bytes || !capture.width || !capture.height || capture.x + capture.width > 2048 ||
+        capture.y + capture.height > 2048 || !capture.buffer_width || capture.buffer_width > 32 ||
+        ((row_bytes * capture.height + 15) & ~15u) > CAPTURE_MAX) {
+        reply->status = P2MC_BAD_REQUEST;
+        return;
+    }
+    band = 0xffff * 16 / row_bytes; // the most rows a DMA's count of quadwords takes
+    if (capture_rows && capture_rows < band)
+        band = capture_rows;
+    // A band must be whole quadwords, for the next to start where it ended.
+    while (band > 1 && (band * row_bytes) % 16)
+        band--;
+    if ((band * row_bytes) % 16 && band < capture.height) {
+        reply->status = P2MC_BAD_REQUEST;
+        return;
+    }
+
+    FlushCache(0);
+    for (tries = 0;; tries++) {
+        DIntr();
+        if (!((REG32(D1_CHCR) | REG32(D2_CHCR)) & 0x100))
+            break;
+        EIntr();
+        if (tries > 100000) {
+            reply->status = P2MC_BUSY; // the program's DMA to the GS never rests
+            return;
+        }
+    }
+    masked = REG32(GIF_STAT) & 2; // PATH3 masked already: the program's doing, and left so
+    mask = GsPutIMR(GsGetIMR() | 0x0200); // FINISH interrupts nobody
+    for (y = 0; y < capture.height && status == P2MC_OK; y += band) {
+        unsigned int rows = capture.height - y < band ? capture.height - y : band;
+        status = capture_band(&capture, capture.y + y, rows, capture_buffer + y * row_bytes);
+    }
+    if (!masked)
+        capture_unmask();
+    GsPutIMR(mask);
+    EIntr();
+
+    reply->status = status;
+    if (status == P2MC_OK) {
+        answer[0] = (unsigned int)UNCACHED_SEG(capture_buffer); // DMA went behind the cache
+        answer[1] = row_bytes * capture.height;
+        reply->length = 8;
+    }
+}
+
 // Answers the request ps2mcp.irx has put in memory_request.
 static void serve_memory(void) {
     struct memory_request *request = (struct memory_request *)UNCACHED_SEG(&memory_request);
@@ -549,6 +755,12 @@ static void serve_memory(void) {
     reply->length = 0;
     if (request->write == 2)
         serve_sequence(request, reply);
+    else if (request->write == 3) {
+        serve_capture(request, reply);
+#ifdef SELFTEST
+        selftest_capture_status = reply->status;
+#endif
+    }
     else if (width != 0 && width != 1 && width != 2 && width != 4 && width != 8 && width != 16)
         reply->status = P2MC_BAD_REQUEST;
     else if (request->count > MEMORY_MAX || length > MEMORY_MAX)
@@ -601,10 +813,17 @@ static int on_vertical_blank(int cause) {
     unsigned int flags = SMFLG & (FLAG_STOP | FLAG_RESET | FLAG_REQUEST);
     (void)cause;
 #ifdef SELFTEST
+    flags = 0;
     if (selftest_countdown && !--selftest_countdown)
         flags = FLAG_STOP;
-    else
-        flags = 0;
+    else if (selftest_countdown == 90)
+        flags = FLAG_REQUEST; // a picture, beside the program
+    if (flags == FLAG_REQUEST) {
+        struct memory_request *request = (struct memory_request *)UNCACHED_SEG(&memory_request);
+        static const struct capture whole = {0, 10, 0, 0, 0, 640, 448};
+        request->write = 3;
+        memcpy(request->data, &whole, sizeof(whole));
+    }
 #else
     if (flags)
         SMFLG = flags; // the EE's writes clear bits
@@ -1011,6 +1230,28 @@ static void selftest_sequences(void) {
     }
 }
 
+static void selftest_capture(void) {
+    struct memory_request *request = (struct memory_request *)UNCACHED_SEG(&memory_request);
+    struct memory_reply *reply = (struct memory_reply *)UNCACHED_SEG(&memory_reply);
+    struct capture capture = {0, 10, 0, 0, 0, 640, 448};
+    unsigned int answer[2] = {0, 0};
+    char text[160];
+    int fd;
+
+    request->sequence++;
+    request->write = 3;
+    memcpy(request->data, &capture, sizeof(capture));
+    serve_memory();
+    memcpy(answer, reply->data, 8);
+    sprintf(text, "capture: status %d, %u bytes at 0x%08x", reply->status, answer[1], answer[0]);
+    note(text);
+    if (reply->status == P2MC_OK) {
+        fd = open("host:capture.bin", O_WRONLY | O_CREAT | O_TRUNC);
+        write(fd, (void *)answer[0], answer[1]);
+        close(fd);
+    }
+}
+
 static void selftest_memory(void) {
     static unsigned int target[4] __attribute__((aligned(16))) = {0x11111111, 0x22222222, 0x33333333, 0x44444444};
     try_memory("16 bytes of the loader's", (unsigned int)target, 0, 16, 0, 0);
@@ -1036,15 +1277,22 @@ static void selftest(int was_warm) {
         {"host:hang_test.elf", "sleep", NULL},
         {"host:exit_test.elf", "0", NULL},
     };
-    char text[160];
+    char text[400];
 
     if (was_warm) {
         describe_end(text);
         note(text);
+        sprintf(text, "capture beside it: status %d; trouble %u: D_CTRL %08x D_ENABLER %08x D1_CHCR %08x GIF_STAT before %08x VIF1_STAT %08x GS_CSR %08x GIF_STAT %08x",
+                selftest_capture_status, capture_trouble[0], capture_trouble[1], capture_trouble[2], capture_trouble[3],
+                capture_trouble[4], capture_trouble[5], capture_trouble[6], capture_trouble[7]);
+        note(text);
+        selftest_capture_status = 99;
+        memset(capture_trouble, 0, sizeof(capture_trouble));
     } else {
         note("selftest: started");
         selftest_memory();
         selftest_sequences();
+        selftest_capture();
     }
     if (step < (int)(sizeof(programs) / sizeof(programs[0]))) {
         char **argv = programs[step++];

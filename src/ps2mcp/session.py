@@ -256,13 +256,16 @@ class Session:
                 delay = min(delay * 2, 2)
         await self.ensure()
 
-    async def screenshot(self):
-        reply = await self.request(p.Type.SCREENSHOT, struct.pack("<I", 0), timeout=30)
+    async def screenshot(self, rectangle=None):
+        """The picture as (width, height, RGBA bytes). `rectangle`, for a target that can't
+        tell what's being shown, says where in the GS's memory to look: (base, buffer width in
+        units of 64 pixels, the GS's pixel format, x, y, width, height)."""
+        payload = struct.pack("<I", 0)
+        if rectangle:
+            payload += struct.pack("<IHHHHHH", *rectangle)
+        reply = await self.request(p.Type.SCREENSHOT, payload, timeout=30)
         width, height, form = struct.unpack_from("<HHI", reply)
-        pixels = reply[8:]
-        if form != 0 or len(pixels) != width * height * 4:
-            raise ConnectionError("the target sent a picture in a form this doesn't know")
-        return width, height, pixels
+        return width, height, rgba(form, reply[8:], width * height)
 
     def record(self, kind, request, result, note=""):
         """Adds what was asked and answered to the journal, with what it was asked of."""
@@ -302,3 +305,27 @@ def exception(payload):
         "status": sequence.hexadecimal(status, 4),
         "registers": registers,
     }
+
+
+# The GS's pixel formats as a target sends them, 0x100 and the PSM: bytes a pixel.
+GS_FORMATS = {0x00: 4, 0x30: 4, 0x01: 3, 0x31: 3, 0x02: 2, 0x0A: 2, 0x32: 2, 0x3A: 2}
+
+
+def rgba(form, pixels, count):
+    """A picture's pixels as four bytes each, opaque, from the form a target sent them in."""
+    size = 4 if form == 0 else GS_FORMATS.get(form & 0xFF) if form & 0x100 else None
+    if size is None or len(pixels) < count * size:
+        raise ConnectionError("the target sent a picture in a form this doesn't know")
+    out = bytearray(count * 4)
+    if size == 4:
+        out[:] = pixels[: count * 4]
+    elif size == 3:
+        for channel in range(3):
+            out[channel::4] = pixels[channel : count * 3 : 3]
+    else:
+        for i, (value,) in enumerate(struct.iter_unpack("<H", pixels[: count * 2])):
+            out[4 * i] = (value & 31) * 255 // 31
+            out[4 * i + 1] = (value >> 5 & 31) * 255 // 31
+            out[4 * i + 2] = (value >> 10 & 31) * 255 // 31
+    out[3::4] = b"\xff" * count  # the GS's alpha is its own business: 0x80 is opaque there
+    return bytes(out)
