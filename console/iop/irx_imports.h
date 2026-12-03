@@ -7,6 +7,7 @@
 #include <modload.h>
 #include <ps2ip.h>
 #include <sifcmd.h>
+#include <sifman.h>
 #include <stdio.h>
 #include <sysclib.h>
 #include <sysmem.h>

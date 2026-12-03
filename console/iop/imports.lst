@@ -46,6 +46,10 @@ modload_IMPORTS_start
 I_LoadStartModule
 modload_IMPORTS_end
 
+sifman_IMPORTS_start
+I_sceSifSetSMFlag
+sifman_IMPORTS_end
+
 sifcmd_IMPORTS_start
 I_sceSifSendCmd
 sifcmd_IMPORTS_end

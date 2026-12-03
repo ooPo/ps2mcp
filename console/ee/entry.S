@@ -1,0 +1,118 @@
+# The loader's pieces that can't be C.
+#
+# crash_vector: where the EE's kernel sends an exception a program dies of, once the loader
+# has asked it to (SetVCommonHandler, SetVTLBRefillHandler). It's entered in kernel mode with
+# the exception level set and every register the program's but k0, which the kernel's own
+# vector used to get here.
+#
+# It keeps the registers and what the exception was in crash_frame, calls on_crash on a stack
+# of its own, and returns from the exception to wherever on_crash says, on the landing's
+# stack: never to the program.
+#
+# crash_frame: the 32 general registers, 16 bytes each, then Status, Cause, EPC and BadVAddr.
+
+    .set noreorder
+    .set noat
+    .text
+    .align 4
+    .globl crash_vector
+    .ent crash_vector
+crash_vector:
+    nop
+    nop
+    lui   $k0, %hi(crash_frame)
+    addiu $k0, $k0, %lo(crash_frame)
+    sq    $0, 0x000($k0)
+    sq    $1, 0x010($k0)
+    sq    $2, 0x020($k0)
+    sq    $3, 0x030($k0)
+    sq    $4, 0x040($k0)
+    sq    $5, 0x050($k0)
+    sq    $6, 0x060($k0)
+    sq    $7, 0x070($k0)
+    sq    $8, 0x080($k0)
+    sq    $9, 0x090($k0)
+    sq    $10, 0x0a0($k0)
+    sq    $11, 0x0b0($k0)
+    sq    $12, 0x0c0($k0)
+    sq    $13, 0x0d0($k0)
+    sq    $14, 0x0e0($k0)
+    sq    $15, 0x0f0($k0)
+    sq    $16, 0x100($k0)
+    sq    $17, 0x110($k0)
+    sq    $18, 0x120($k0)
+    sq    $19, 0x130($k0)
+    sq    $20, 0x140($k0)
+    sq    $21, 0x150($k0)
+    sq    $22, 0x160($k0)
+    sq    $23, 0x170($k0)
+    sq    $24, 0x180($k0)
+    sq    $25, 0x190($k0)
+    sq    $26, 0x1a0($k0)
+    sq    $27, 0x1b0($k0)
+    sq    $28, 0x1c0($k0)
+    sq    $29, 0x1d0($k0)
+    sq    $30, 0x1e0($k0)
+    sq    $31, 0x1f0($k0)
+    mfc0  $t0, $12
+    sw    $t0, 0x200($k0)
+    mfc0  $t0, $13
+    sw    $t0, 0x204($k0)
+    mfc0  $t0, $14
+    sw    $t0, 0x208($k0)
+    mfc0  $t0, $8
+    sw    $t0, 0x20c($k0)
+    lui   $sp, %hi(crash_stack_top)
+    addiu $sp, $sp, %lo(crash_stack_top)
+    jal   on_crash
+    move  $a0, $k0
+    mtc0  $v0, $14
+    sync.p
+    lui   $sp, %hi(landing_stack_top)
+    addiu $sp, $sp, %lo(landing_stack_top)
+    sync.p
+    eret
+    nop
+    .end crash_vector
+
+# program_shim: what a program is started through. ExecPS2 starts it as the new main thread,
+# with no stack; it calls resident_install on one of its own and then goes to the program's
+# entry, with the registers the kernel gave it.
+
+    .globl program_shim
+    .ent program_shim
+program_shim:
+    move  $s0, $a0
+    move  $s1, $a1
+    move  $s2, $a2
+    move  $s3, $a3
+    lui   $gp, %hi(_gp)
+    addiu $gp, $gp, %lo(_gp)
+    lui   $sp, %hi(landing_stack_top)
+    addiu $sp, $sp, %lo(landing_stack_top)
+    jal   resident_install
+    nop
+    move  $a0, $s0
+    move  $a1, $s1
+    move  $a2, $s2
+    move  $a3, $s3
+    lui   $t0, %hi(program_entry)
+    lw    $t0, %lo(program_entry)($t0)
+    lui   $gp, %hi(program_gp)
+    lw    $gp, %lo(program_gp)($gp)
+    jr    $t0
+    nop
+    .end program_shim
+
+    .bss
+    .align 6
+    .globl crash_frame
+crash_frame:
+    .space 0x240
+    .space 0x1000
+crash_stack_top:
+    .space 0x40
+    .space 0x2000
+    .globl landing_stack_top
+landing_stack_top:
+    .space 0x40

@@ -160,12 +160,16 @@ event to follow, and the reply's body is the module's number and what the start 
 bits each.
 
 A target that can't tell when a program has ended sends no EXIT or EXCEPTION, and answers the
-next RUN for that processor with BUSY. The console's stub is one, for now: once a program has
-the EE, only a reset gets it back.
+next RUN for that processor with BUSY. The console's stub can tell, for a program that ends by
+exiting or by an exception; one that resets the IOP takes the stub with it.
 
 ### STOP (0x0202)
 
 Ends the program that's running, with no EXIT event, and leaves the target idle.
+
+With no program running it's OK and does nothing. TIMEOUT means the program couldn't be made to
+stop: on a console, one that keeps interrupts off or has taken the vertical blank's interrupt,
+which is how the stub gets a word in. RESET is then worth trying, and after it the button.
 
 ## Measurement
 

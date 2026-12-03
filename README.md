@@ -36,20 +36,25 @@ PlayStation 2 (a SCPH-30001, over its network adapter):
   - `host:` files for any program on the console, fetched from the host over the link;
   - everything printed to the console, sent to the host;
   - modules for the IOP loaded from the host and started: 20 ms for a small one;
-  - programs for the EE: a small ELF loaded from the host and printing in a quarter of a second.
+  - programs for the EE: a small ELF loaded from the host and printing in a quarter of a second;
+  - a program's end: its exit code, or the exception it died of with its registers, and the
+    console ready for the next program 0.4 s after the last was asked for. 300 were run one
+    after another;
+  - `stop`, which takes the EE back from a program that's spinning or asleep in 0.1 s, and
+    `reset`, which starts the console's side afresh, IOP and all, in 6 s.
 - `ps2mcp.elf`, the loader, restarts the IOP, loads the network's modules and `ps2mcp.irx` from
   inside itself, shows the address it's listening on, and then stays, high in memory, to load
-  the programs the module passes it. The address is its arguments, or `IPCONFIG.DAT`'s, looked
+  the programs the module passes it and to take the EE back when one ends, crashes or is
+  stopped (`console/ee/loader.c` says how). The address is its arguments, or `IPCONFIG.DAT`'s, looked
   for beside the loader and then in `mc0:/SYS-CONF` as ps2link does (reading the file isn't
   yet run on a console).
 - `scripts/start-from-ps2link <address>` sends the loader to a console running ps2link and
   starts it at the address the console already has.
 
-What it can't do yet is get the EE back. Once a program is started it has the EE for good:
-there's no word of its exit or its crash, and no `stop` or `reset`, so the console is reset by
-hand between programs, as it is with ps2link when a program hangs. A program says it's done
-by printing something `run` is told to wait for. An IOP that dies of an exception outside a
-caught access also needs the button: the EE can't restart an IOP in that state.
+What still needs the console's reset button: a program that resets the IOP, which takes
+`ps2mcp.irx` with it (as it takes ps2link); one that keeps interrupts off and never ends, or
+writes over the loader at the top of memory (0x01a00000 and up); and an IOP that dies of an
+exception outside a caught access, which the EE can't restart.
 
 The EE's memory, sequences and the picture are to come. See [the plan](#the-plan).
 

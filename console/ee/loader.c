@@ -1,6 +1,6 @@
 // ps2mcp.elf: the loader. It starts the IOP afresh, loads the network's modules and ps2mcp.irx
 // from inside itself, shows the address the console is listening on, and then waits to be
-// given programs to start.
+// given programs to start, and takes the EE back when one ends.
 //
 // It's linked high in memory (scripts/build-console says where), out of the way of the
 // programs it starts, which load from 0x00100000 as PS2 programs do.
@@ -12,8 +12,44 @@
 //
 // A program to start comes from ps2mcp.irx as a SIF command, SIF_EXEC, with RUN's payload sent
 // along into exec_buffer. The loader loads the program, tells the module how that went by
-// writing a record to its ps2mcp: device, and hands the EE to the program. From then on the
-// loader isn't running: nothing here gets the EE back from a program yet.
+// writing a record to its ps2mcp: device, and hands the EE to the program with ExecPS2, which
+// ends every thread of the loader's. Its code and data stay where they are.
+//
+// Getting the EE back. Two things send a program that ends to the loader:
+//
+// - Its own Exit, which a program calls when its main returns or it calls exit, and which
+//   would otherwise start the console's browser and take the IOP's modules with it. After a
+//   program is loaded and before it's started, the loader finds the Exit syscall in it (the
+//   two instructions `li v1, 4` and `syscall`) and puts a jump to exit_landing in its place,
+//   which keeps the exit code and calls ExecPS2 on the loader's entry. A program in which
+//   that isn't found is started all the same, and its exit is the console's.
+// - The exceptions a program dies of, which the kernel is told to send to crash_vector
+//   (crash.S). The registers are kept, and the program is sent to crash_landing, which calls
+//   ExecPS2 on the loader's entry too.
+//
+// - STOP and RESET from the host, which ps2mcp.irx passes on by setting a bit of the SIF's
+//   SMFLG register, the one thing the IOP can change that the EE can see without the EE's
+//   help. A program isn't started at its own entry but through program_shim (entry.S),
+//   which leaves two things of the loader's with it, the resident: a handler on the vertical
+//   blank's interrupt, which looks at SMFLG sixty times a second, and a thread of the highest
+//   priority, which the handler wakes and which calls ExecPS2 on the loader's entry. The
+//   loader has the same two while it waits, for a RESET.
+//
+// Either way the loader starts again from its first instruction, with its .bss cleared and
+// its .data as it was left, which is where what has to be remembered is kept. It finds `warm`
+// set, leaves the IOP alone, tells the module how the program ended, and waits for the next.
+//
+// A RESET clears `warm` first, so the loader starts as it did the first time: the IOP afresh,
+// the modules loaded again.
+//
+// What it can't do: stop a program that keeps interrupts off, takes the vertical blank's
+// interrupt away, or writes over the loader, which is at the top of memory where a heap of
+// 25 MB would reach it. A program that resets the IOP loses ps2mcp.irx with it, and the
+// console then needs its reset button.
+//
+// Built with -DSELFTEST, it loads no modules and takes no commands, but runs test programs
+// from host: one after another and writes what became of each to host:selftest.log: for
+// trying the way back in an emulator, with no network.
 
 #include <debug.h>
 #include <fcntl.h>
@@ -32,14 +68,46 @@
 
 #define SIF_EXEC 20
 #define RUN_MAX 512
-#define RECORD_STARTED 1
 #define MAX_ARGUMENTS 16
+
+// The records written to ps2mcp.irx's device.
+#define RECORD_STARTED 1
+#define RECORD_ENDED 2
+#define ENDED_EXITED 1
+#define ENDED_CRASHED 2
+#define ENDED_STOPPED 3
+
+// The bits of SMFLG that ps2mcp.irx sets. The SIF's own are 0x10000 and up. The register is
+// reached as a program reaches it: the kernel calls an interrupt's handler in user mode.
+#define SMFLG (*(volatile unsigned int *)0x1000f230)
+#define FLAG_STOP 0x100
+#define FLAG_RESET 0x200
+
 
 extern unsigned char dev9_irx[], netman_irx[], smap_irx[], ps2ip_irx[], ioptrap_irx[], ps2mcp_irx[];
 extern unsigned int size_dev9_irx, size_netman_irx, size_smap_irx, size_ps2ip_irx, size_ioptrap_irx,
     size_ps2mcp_irx;
+extern void __start(void);
 
-static char addresses[3][16] = {"192.168.0.10", "255.255.255.0", "192.168.0.1"};
+#define KEPT __attribute__((section(".data")))
+
+// What outlasts a program: in .data, which starting again doesn't clear.
+static int warm KEPT = 0;            // the loader has started before, and the IOP is set up
+static int program_running KEPT = 0; // the EE was handed to a program
+static int addresses_known KEPT = 0; // the addresses have been found, and aren't looked for again
+unsigned int program_entry KEPT = 0; // where program_shim goes on to
+unsigned int program_gp KEPT = 0;
+static char addresses[3][16] KEPT = {"192.168.0.10", "255.255.255.0", "192.168.0.1"};
+
+// How the last program ended: RECORD_ENDED as it's written to the module.
+static struct {
+    int record;
+    int kind;
+    int code;
+    unsigned int cause, epc, bad_address, status;
+    unsigned int registers[32][4];
+} ended KEPT = {RECORD_ENDED};
+
 static const char *source = "the defaults";
 static char folder[64];
 
@@ -48,6 +116,250 @@ static char folder[64];
 static unsigned char exec_buffer[RUN_MAX] __attribute__((aligned(64)));
 static int exec_sema;
 static SifCmdHandlerData_t command_handlers[32];
+
+// ---------------------------------------------------------------------------------------
+// The way back.
+
+// What the loader is started again with. With no arguments at all, the C library's start
+// reads ones that aren't there.
+static char restart_name[] KEPT = "ps2mcp";
+static char *restart_arguments[] KEPT = {restart_name};
+
+// crash.S's.
+extern void crash_vector(void);
+extern void program_shim(void);
+extern struct {
+    unsigned int registers[32][4];
+    unsigned int status, cause, epc, bad_address;
+} crash_frame;
+
+// Where a program's Exit is sent: in the program's own thread, with its exit code.
+static void exit_landing(int code) {
+    program_running = 0;
+    ended.kind = ENDED_EXITED;
+    ended.code = code;
+    _ExecPS2(__start, &_gp, 1, restart_arguments);
+    for (;;) {
+    }
+}
+
+// Where a program that crashed is sent, in place of the instruction it died at.
+static void crash_landing(void) {
+    _ExecPS2(__start, &_gp, 1, restart_arguments);
+    for (;;) {
+    }
+}
+
+// Where the loader is sent if it's the one that crashed.
+static void loader_landing(void) {
+    init_scr();
+    scr_printf("ps2mcp crashed: cause 0x%08x at 0x%08x,\naddress 0x%08x, ra 0x%08x, sp 0x%08x.\n",
+               ended.cause, ended.epc, ended.bad_address, ended.registers[31][0],
+               ended.registers[29][0]);
+    for (;;) {
+    }
+}
+
+// Called by crash_vector, in the kernel, with the registers of what crashed in crash_frame.
+// Returns where to go on from.
+void *on_crash(void) {
+    unsigned int i, j;
+    int loader = !program_running;
+    program_running = 0;
+    ended.kind = ENDED_CRASHED;
+    ended.cause = crash_frame.cause;
+    ended.epc = crash_frame.epc;
+    ended.bad_address = crash_frame.bad_address;
+    ended.status = crash_frame.status;
+    for (i = 0; i < 32; i++)
+        for (j = 0; j < 4; j++)
+            ended.registers[i][j] = crash_frame.registers[i][j];
+    // The loader itself has nothing to go back to, and says so on the screen.
+    return loader ? (void *)loader_landing : (void *)crash_landing;
+}
+
+// The resident: what watches for STOP and RESET, beside the loader or a program.
+static int stop_sema KEPT = -1;
+static volatile unsigned int stop_flags KEPT = 0;
+static unsigned char stopper_stack[4096] KEPT __attribute__((aligned(16))) = {1};
+#ifdef SELFTEST
+static volatile int selftest_countdown KEPT = 0;
+#endif
+
+static int on_vertical_blank(int cause) {
+    unsigned int flags = SMFLG & (FLAG_STOP | FLAG_RESET);
+    (void)cause;
+#ifdef SELFTEST
+    if (selftest_countdown && !--selftest_countdown)
+        flags = FLAG_STOP;
+    else
+        flags = 0;
+#else
+    if (flags)
+        SMFLG = flags; // the EE's writes clear bits
+#endif
+    if (flags) {
+        stop_flags = flags;
+        iSignalSema(stop_sema);
+    }
+    ExitHandler();
+    return 0;
+}
+
+static void stopper(void *unused) {
+    (void)unused;
+    WaitSema(stop_sema);
+    if (stop_flags & FLAG_RESET)
+        warm = 0;
+    if (program_running)
+        ended.kind = ENDED_STOPPED;
+    program_running = 0;
+    _ExecPS2(__start, &_gp, 1, restart_arguments);
+    for (;;) {
+    }
+}
+
+// Called by program_shim before a program's first instruction, and by the loader for itself.
+void resident_install(void) {
+    ee_sema_t sema;
+    ee_thread_t thread;
+
+    memset(&sema, 0, sizeof(sema));
+    sema.max_count = 1;
+    stop_sema = CreateSema(&sema);
+    memset(&thread, 0, sizeof(thread));
+    thread.func = stopper;
+    thread.stack = stopper_stack;
+    thread.stack_size = sizeof(stopper_stack);
+    thread.gp_reg = &_gp;
+    thread.initial_priority = 0;
+    StartThread(CreateThread(&thread), NULL);
+    AddIntcHandler(INTC_VBLANK_S, on_vertical_blank, 0);
+    EnableIntc(INTC_VBLANK_S);
+}
+
+static void install_hooks(void) {
+    // TLB modified and the TLB misses have a table of their own. Then address errors, bus
+    // errors, break, reserved instruction, coprocessor unusable, overflow and trap. Not
+    // interrupts or syscalls.
+    static const int causes[] = {4, 5, 6, 7, 9, 10, 11, 12, 13};
+    unsigned int i;
+
+    for (i = 1; i <= 3; i++)
+        SetVTLBRefillHandler(i, crash_vector);
+    for (i = 0; i < sizeof(causes) / sizeof(causes[0]); i++)
+        SetVCommonHandler(causes[i], crash_vector);
+    FlushCache(0);
+    FlushCache(2);
+}
+
+// Puts a jump to exit_landing where a loaded program makes its Exit syscall. Returns how many
+// places that was. The program's file says where its code is.
+static int patch_exit(const char *path) {
+    struct {
+        unsigned char ident[16];
+        unsigned short type, machine;
+        unsigned int version, entry, phoff, shoff, flags;
+        unsigned short ehsize, phentsize, phnum, shentsize, shnum, shstrndx;
+    } header;
+    struct {
+        unsigned int type, offset, vaddr, paddr, filesz, memsz, flags, align;
+    } segment;
+    int fd, i, patched = 0;
+
+    fd = open(path, O_RDONLY);
+    if (fd < 0)
+        return 0;
+    if (read(fd, &header, sizeof(header)) == sizeof(header) && header.phentsize == sizeof(segment)) {
+        for (i = 0; i < header.phnum && i < 8; i++) {
+            unsigned int *word, *end;
+            lseek(fd, header.phoff + i * sizeof(segment), SEEK_SET);
+            if (read(fd, &segment, sizeof(segment)) != sizeof(segment))
+                break;
+            if (segment.type != 1 || segment.vaddr < 0x00100000 ||
+                segment.vaddr + segment.filesz > 0x01a00000)
+                continue;
+            word = (unsigned int *)(segment.vaddr & ~3);
+            end = (unsigned int *)((segment.vaddr + segment.filesz) & ~3) - 1;
+            for (; word < end; word++) {
+                if (word[0] == 0x24030004 && word[1] == 0x0000000c) { // li v1, 4; syscall
+                    word[0] = 0x08000000 | (((unsigned int)exit_landing >> 2) & 0x03ffffff);
+                    word[1] = 0;
+                    patched++;
+                }
+            }
+        }
+    }
+    close(fd);
+    return patched;
+}
+
+// ---------------------------------------------------------------------------------------
+// Starting programs.
+
+// Loads a program and hands the EE to it. Returns a status only if it couldn't.
+static int start_program(int argc, char *argv[], int control) {
+    t_ExecData elf;
+    int record[2] = {RECORD_STARTED, P2MC_OK};
+    int fd;
+
+    memset(&elf, 0, sizeof(elf));
+    fd = argc ? open(argv[0], O_RDONLY) : -1;
+    if (fd < 0) {
+        record[1] = P2MC_NOT_FOUND;
+    } else {
+        close(fd);
+        if (SifLoadElf(argv[0], &elf) != 0 || elf.epc == 0)
+            record[1] = P2MC_BAD_REQUEST;
+    }
+    if (record[1] == P2MC_OK && !patch_exit(argv[0]))
+        scr_printf("%s: no Exit found in it: if it exits, the console is its own again\n", argv[0]);
+    scr_printf("%s: %s\n", argc ? argv[0] : "?", record[1] == P2MC_OK ? "starting" : "can't be run");
+    if (control >= 0)
+        write(control, record, sizeof(record));
+    if (record[1] != P2MC_OK)
+        return record[1];
+
+    if (control >= 0)
+        close(control);
+    ended.kind = 0;
+    program_running = 1;
+    FlushCache(0);
+    FlushCache(2);
+    program_entry = elf.epc;
+    program_gp = elf.gp;
+    ExecPS2(program_shim, &_gp, argc, argv);
+    return P2MC_IO;
+}
+
+// Called from the SIF's interrupt when ps2mcp.irx has a program to start.
+static void on_exec(void *data, void *unused) {
+    (void)data;
+    (void)unused;
+    iSignalSema(exec_sema);
+}
+
+// Starts the program a RUN asked for.
+static __attribute__((unused)) void run(int control) {
+    unsigned char payload[RUN_MAX];
+    char *argv[MAX_ARGUMENTS];
+    int argc, count = 0;
+    char *at, *end;
+
+    memcpy(payload, UNCACHED_SEG(exec_buffer), RUN_MAX);
+    payload[RUN_MAX - 1] = 0;
+    argc = payload[2] | payload[3] << 8;
+    at = (char *)payload + 4;
+    end = (char *)payload + RUN_MAX;
+    while (count < argc && count < MAX_ARGUMENTS && at < end) {
+        argv[count++] = at;
+        at += strlen(at) + 1;
+    }
+    start_program(count, argv, control);
+}
+
+// ---------------------------------------------------------------------------------------
+// Starting the console's side.
 
 static int read_file(const char *path) {
     char text[64], found[3][16];
@@ -83,6 +395,7 @@ static int read_addresses(void) {
     return read_file("mc0:/SYS-CONF/IPCONFIG.DAT");
 }
 
+#ifndef SELFTEST
 static int load(const char *name, void *module, unsigned int size, int length, const char *arguments) {
     int result = 0;
     int id = SifExecModuleBuffer(module, size, length, arguments, &result);
@@ -91,62 +404,35 @@ static int load(const char *name, void *module, unsigned int size, int length, c
     return failed;
 }
 
-// Called from the SIF's interrupt when ps2mcp.irx has a program to start.
-static void on_exec(void *data, void *unused) {
-    (void)data;
-    (void)unused;
-    iSignalSema(exec_sema);
-}
-
-// Loads the program RUN asked for and hands the EE to it. Returns only if it couldn't.
-static void run(int control) {
-    unsigned char payload[RUN_MAX];
-    char *argv[MAX_ARGUMENTS];
-    t_ExecData elf;
-    int record[2] = {RECORD_STARTED, P2MC_OK};
-    int argc, count = 0, fd;
-    char *at, *end;
-
-    memcpy(payload, UNCACHED_SEG(exec_buffer), RUN_MAX);
-    payload[RUN_MAX - 1] = 0;
-    argc = payload[2] | payload[3] << 8;
-    at = (char *)payload + 4;
-    end = (char *)payload + RUN_MAX;
-    while (count < argc && count < MAX_ARGUMENTS && at < end) {
-        argv[count++] = at;
-        at += strlen(at) + 1;
-    }
-
-    memset(&elf, 0, sizeof(elf));
-    fd = count ? open(argv[0], O_RDONLY) : -1;
-    if (fd < 0) {
-        record[1] = P2MC_NOT_FOUND;
-    } else {
-        close(fd);
-        if (SifLoadElf(argv[0], &elf) != 0 || elf.epc == 0)
-            record[1] = P2MC_BAD_REQUEST;
-    }
-    scr_printf("%s: %s\n", count ? argv[0] : "?", record[1] == P2MC_OK ? "starting" : "can't be run");
-    write(control, record, sizeof(record));
-    if (record[1] != P2MC_OK)
-        return;
-
-    close(control);
-    FlushCache(0);
-    FlushCache(2);
-    ExecPS2((void *)elf.epc, (void *)elf.gp, count, argv);
-}
-
-int main(int argc, char *argv[]) {
+static int load_modules(void) {
     char arguments[80];
-    ee_sema_t sema;
-    int length = 0, failed = 0, control, i;
+    int length = 0, failed = 0, i;
 
-    init_scr();
-    scr_printf("ps2mcp\n\n");
+    for (i = 0; i < 3; i++) {
+        strcpy(arguments + length, addresses[i]);
+        length += strlen(addresses[i]) + 1;
+    }
+    length += sprintf(arguments + length, "%x", (unsigned int)exec_buffer) + 1;
+
+    failed |= load("dev9", dev9_irx, size_dev9_irx, 0, NULL);
+    failed |= load("netman", netman_irx, size_netman_irx, 0, NULL);
+    failed |= load("smap", smap_irx, size_smap_irx, 0, NULL);
+    failed |= load("ps2ip", ps2ip_irx, size_ps2ip_irx, 0, NULL);
+    failed |= load("ioptrap", ioptrap_irx, size_ioptrap_irx, 0, NULL);
+    failed |= load("ps2mcp", ps2mcp_irx, size_ps2mcp_irx, length, arguments);
+    return failed;
+}
+#endif
+
+// The first start: the IOP afresh, and the console's addresses found.
+static void cold_start(int argc, char *argv[]) {
+    int i;
+
     // The addresses as arguments come first: scripts/start-from-ps2link gives the ones the
     // console already has. Then IPCONFIG.DAT's, then the defaults.
-    if (argc >= 4 && strlen(argv[1]) < 16 && strlen(argv[2]) < 16 && strlen(argv[3]) < 16) {
+    if (addresses_known) {
+        source = "before the reset";
+    } else if (argc >= 4 && strlen(argv[1]) < 16 && strlen(argv[2]) < 16 && strlen(argv[3]) < 16) {
         for (i = 0; i < 3; i++)
             strcpy(addresses[i], argv[i + 1]);
         source = "its arguments";
@@ -173,8 +459,86 @@ int main(int argc, char *argv[]) {
 
     if (!source)
         source = read_addresses() ? "IPCONFIG.DAT" : "the defaults";
+    addresses_known = 1;
     scr_printf("Address %s, netmask %s, gateway %s,\nfrom %s.\n\n", addresses[0], addresses[1],
                addresses[2], source);
+}
+
+static void describe_end(char *text) {
+    if (ended.kind == ENDED_EXITED)
+        sprintf(text, "exited with %d", ended.code);
+    else if (ended.kind == ENDED_CRASHED)
+        sprintf(text, "crashed: cause 0x%08x at 0x%08x, address 0x%08x, ra 0x%08x", ended.cause,
+                ended.epc, ended.bad_address, ended.registers[31][0]);
+    else if (ended.kind == ENDED_STOPPED)
+        sprintf(text, "was stopped");
+    else
+        sprintf(text, "ended, it isn't known how");
+}
+
+#ifdef SELFTEST
+static int step KEPT = 0;
+
+// The log is kept here and written whole each time: not every host: appends.
+static char log_text[2048] KEPT = "";
+
+static void note(const char *text) {
+    int fd;
+    scr_printf("%s\n", text);
+    if (strlen(log_text) + strlen(text) + 2 < sizeof(log_text)) {
+        strcat(log_text, text);
+        strcat(log_text, "\n");
+    }
+    fd = open("host:selftest.log", O_WRONLY | O_CREAT | O_TRUNC);
+    if (fd >= 0) {
+        write(fd, log_text, strlen(log_text));
+        close(fd);
+    }
+}
+
+static void selftest(int was_warm) {
+    static char *programs[][3] = {
+        {"host:exit_test.elf", "7", NULL},
+        {"host:crash_test.elf", "tlb", NULL},
+        {"host:crash_test.elf", "address", NULL},
+        {"host:hang_test.elf", "spin", NULL},
+        {"host:hang_test.elf", "sleep", NULL},
+        {"host:exit_test.elf", "0", NULL},
+    };
+    char text[160];
+
+    if (was_warm) {
+        describe_end(text);
+        note(text);
+    } else {
+        note("selftest: started");
+    }
+    if (step < (int)(sizeof(programs) / sizeof(programs[0]))) {
+        char **argv = programs[step++];
+        sprintf(text, "selftest: starting %s %s", argv[0], argv[1]);
+        note(text);
+        if (!strcmp(argv[0], "host:hang_test.elf"))
+            selftest_countdown = 180; // the resident stops it three seconds in
+        sprintf(text, "selftest: couldn't start it (%d)", start_program(2, argv, -1));
+        note(text);
+    }
+    note("selftest finished");
+    SleepThread();
+}
+#endif
+
+int main(int argc, char *argv[]) {
+    ee_sema_t sema;
+    int was_warm = warm, control = -1;
+    char text[160];
+
+    init_scr();
+    scr_printf("ps2mcp\n\n");
+    if (!was_warm)
+        cold_start(argc, argv);
+    else
+        SifInitRpc(0);
+    program_running = 0;
 
     sema.init_count = 0;
     sema.max_count = 1;
@@ -184,29 +548,38 @@ int main(int argc, char *argv[]) {
     SifSetCmdBuffer(command_handlers, 32);
     SifAddCmdHandler(SIF_EXEC, on_exec, NULL);
     FlushCache(0); // nothing of exec_buffer is left in the cache to be written over the IOP's
+    install_hooks();
+#ifndef SELFTEST
+    SMFLG = FLAG_STOP | FLAG_RESET; // nothing asked of an earlier program is meant for this one
+#endif
 
-    for (i = 0; i < 3; i++) {
-        strcpy(arguments + length, addresses[i]);
-        length += strlen(addresses[i]) + 1;
-    }
-    length += sprintf(arguments + length, "%x", (unsigned int)exec_buffer) + 1;
-
-    failed |= load("dev9", dev9_irx, size_dev9_irx, 0, NULL);
-    failed |= load("netman", netman_irx, size_netman_irx, 0, NULL);
-    failed |= load("smap", smap_irx, size_smap_irx, 0, NULL);
-    failed |= load("ps2ip", ps2ip_irx, size_ps2ip_irx, 0, NULL);
-    failed |= load("ioptrap", ioptrap_irx, size_ioptrap_irx, 0, NULL);
-    failed |= load("ps2mcp", ps2mcp_irx, size_ps2mcp_irx, length, arguments);
-    if (failed) {
-        scr_printf("\nA module didn't load. Is there a network adapter?\n");
-        SleepThread();
+#ifdef SELFTEST
+    (void)control;
+    (void)text;
+    warm = 1;
+    selftest(was_warm);
+#else
+    if (!was_warm) {
+        if (load_modules()) {
+            scr_printf("\nA module didn't load. Is there a network adapter?\n");
+            SleepThread();
+        }
+        warm = 1;
     }
     control = open("ps2mcp:", O_WRONLY);
+    if (was_warm) {
+        describe_end(text);
+        scr_printf("The last program %s.\n", text);
+        write(control, &ended, sizeof(ended));
+        ended.kind = 0;
+    }
     scr_printf("\nListening on %s, port %d.\n\n", addresses[0], P2MC_PORT);
+    resident_install();
 
     for (;;) {
         WaitSema(exec_sema);
         run(control);
     }
+#endif
     return 0;
 }

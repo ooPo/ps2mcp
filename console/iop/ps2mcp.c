@@ -30,6 +30,7 @@
 #include <ps2ip.h>
 #include <setjmp.h>
 #include <sifcmd.h>
+#include <sifman.h>
 #include <stdio.h>
 #include <sysclib.h>
 #include <sysmem.h>
@@ -39,8 +40,8 @@
 #include "protocol.h"
 
 #define MODNAME "ps2mcp"
-#define VERSION "0.2.0"
-IRX_ID(MODNAME, 0, 2);
+#define VERSION "0.3.0"
+IRX_ID(MODNAME, 0, 3);
 
 // The most payload a frame carries either way. The host is told, and asks for no more.
 #define MAX_PAYLOAD 16384
@@ -429,12 +430,52 @@ static iop_device_t host_device = {"host", IOP_DT_FS, 1, "the host's files", &ho
 // what it is, and then what it has to say.
 
 #define RECORD_STARTED 1 // a status: the program asked for was started, or why not
+#define RECORD_ENDED 2   // the loader is back from a program, and how the program ended
+#define ENDED_EXITED 1
+#define ENDED_CRASHED 2
+#define ENDED_STOPPED 3
+
+// The bits of the SIF's SMFLG register the loader's resident looks at, sixty times a second.
+#define FLAG_STOP 0x100
+#define FLAG_RESET 0x200
+
+struct ended {
+    int record, kind, code;
+    unsigned int cause, epc, bad_address, status;
+    unsigned int registers[32][4];
+};
 
 static int exec_done;
 static volatile int exec_status;
 static volatile int ee_idle; // the loader is there, waiting to be given a program
+static volatile int reset_wanted;
+
+// The loader is back. The host is told how the program ended, after the last of what it
+// printed, unless it was the host that stopped it.
+static void program_ended(const struct ended *ended, int size) {
+    static struct {
+        unsigned int processor, cause, epc, bad_address, status;
+    } exception;
+    int i;
+
+    for (i = 0; i < 50 && link >= 0 && tty_in != tty_out; i++)
+        DelayThread(10000);
+    if (ended->kind == ENDED_EXITED) {
+        send_frame(P2MC_EXIT, P2MC_FLAG_EVENT, 0, &ended->code, 4, NULL, 0);
+    } else if (ended->kind == ENDED_CRASHED && size >= (int)sizeof(*ended)) {
+        exception.processor = P2MC_SPACE_EE;
+        exception.cause = ended->cause;
+        exception.epc = ended->epc;
+        exception.bad_address = ended->bad_address;
+        exception.status = ended->status;
+        send_frame(P2MC_EXCEPTION, P2MC_FLAG_EVENT, 0, &exception, sizeof(exception),
+                   ended->registers, sizeof(ended->registers));
+    }
+    ee_idle = 1;
+}
 
 static int control_write(iop_file_t *file, void *data, int size) {
+    static struct ended ended;
     int words[2];
     (void)file;
     if (size >= 8) {
@@ -442,9 +483,25 @@ static int control_write(iop_file_t *file, void *data, int size) {
         if (words[0] == RECORD_STARTED) {
             exec_status = words[1];
             SignalSema(exec_done);
+        } else if (words[0] == RECORD_ENDED && size >= 12) {
+            memset(&ended, 0, sizeof(ended));
+            memcpy(&ended, data, size < (int)sizeof(ended) ? size : (int)sizeof(ended));
+            program_ended(&ended, size);
         }
     }
     return size;
+}
+
+// STOP: the resident beside the program is asked to bring the loader back, and the loader
+// says when it's there.
+static int stop_program(void) {
+    int i;
+    if (ee_idle)
+        return 0;
+    sceSifSetSMFlag(FLAG_STOP);
+    for (i = 0; i < 300 && !ee_idle; i++)
+        DelayThread(10000);
+    return ee_idle ? 0 : P2MC_TIMEOUT;
 }
 
 static iop_device_ops_t control_ops = {
@@ -545,7 +602,7 @@ static int answer(int type, int length) {
         words[0] = P2MC_VERSION_MAJOR | P2MC_VERSION_MINOR << 16;
         words[1] = P2MC_KIND_CONSOLE;
         words[2] = P2MC_CAP_MEMORY_IOP | P2MC_CAP_LIVE | P2MC_CAP_RUN_IOP | P2MC_CAP_RUN_EE |
-                   P2MC_CAP_HOST_FILES;
+                   P2MC_CAP_HOST_FILES | P2MC_CAP_RESET;
         words[3] = 0;
         return 16 + sprintf((char *)reply.body + 16,
                             "stub=ps2mcp " VERSION "\niop_prid=0x%08x\niop_ram=%u\nmax_payload=%u\n",
@@ -565,6 +622,13 @@ static int answer(int type, int length) {
             return P2MC_BAD_REQUEST;
         return write_memory((struct p2mc_memory *)request, request + sizeof(struct p2mc_memory),
                             length - sizeof(struct p2mc_memory));
+    case P2MC_STOP:
+        return stop_program();
+    case P2MC_RESET:
+        if (!ee_buffer)
+            return P2MC_UNSUPPORTED;
+        reset_wanted = 1; // once it's been answered
+        return 0;
     default:
         return P2MC_UNSUPPORTED;
     }
@@ -615,6 +679,12 @@ static void serve(int sock) {
         if (send_frame(header.type, P2MC_FLAG_REPLY, header.id, &reply, 4 + (result > 0 ? result : 0),
                        NULL, 0))
             return;
+        if (reset_wanted) {
+            // The resident on the EE starts the loader as it first started, which resets the
+            // IOP and this module with it.
+            reset_wanted = 0;
+            sceSifSetSMFlag(FLAG_RESET);
+        }
     }
 }
 
