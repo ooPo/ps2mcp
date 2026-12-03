@@ -44,7 +44,7 @@
 
 #define MODNAME "ps2mcp"
 #define VERSION P2MC_STUB_VERSION
-IRX_ID(MODNAME, 0, 15);
+IRX_ID(MODNAME, 0, 16);
 
 // The most payload a frame carries either way. The host is told, and asks for no more.
 #define MAX_PAYLOAD 16384
@@ -304,12 +304,28 @@ static int write_memory(const struct p2mc_memory *memory, const unsigned char *d
 static char tty_ring[TTY_RING];
 static volatile unsigned int tty_in, tty_out;
 static int tty_sema;
+// Set while the loader is loading a program for a RUN: what the console's own modules print
+// of that, the file opened and the ELF read, is nothing of the program's and isn't sent.
+static volatile int tty_muted;
 
 static int tty_write(iop_file_t *file, void *data, int size) {
     int state, i;
     (void)file;
-    if (guarded)
-        return size; // ioptrap's account of a fault that's being caught
+    if (guarded || tty_muted)
+        return size; // ioptrap's account of a fault that's being caught, or a program being loaded
+    // The loader, back from a program, opens the module's own device, and the console's
+    // file module says so in two lines: nothing of the program's either.
+    {
+        static int own_open;
+        if (size >= 17 && !memcmp(data, "open name ps2mcp:", 17)) {
+            own_open = 1;
+            return size;
+        }
+        if (own_open && size >= 10 && !memcmp(data, "open fd = ", 10)) {
+            own_open = 0;
+            return size;
+        }
+    }
     CpuSuspendIntr(&state);
     for (i = 0; i < size && tty_in - tty_out < TTY_RING; i++)
         tty_ring[tty_in++ % TTY_RING] = ((char *)data)[i];
@@ -632,8 +648,10 @@ static int run_program(void) {
     if (!ee_idle || !ee_buffer)
         return P2MC_BUSY;
     command.size = run_size;
+    tty_muted = 1;
     sceSifSendCmd(SIF_EXEC, &command, sizeof(command), run_request, ee_buffer, RUN_MAX);
     WaitSema(exec_done);
+    tty_muted = 0;
     return exec_status;
 }
 

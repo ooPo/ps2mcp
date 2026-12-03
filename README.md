@@ -34,7 +34,7 @@ emulator can't be a target yet.
 
 - **Programs.** An ELF for the EE or a module for the IOP is loaded from the host and started,
   a small one printing in a quarter of a second. Its `host:` files come from the host, and
-  what it prints goes there.
+  what it prints goes there, without what the console's own modules say of loading it.
 - **How a program ended.** Its exit code, or the exception it died of with its registers. The
   console is ready for the next program 0.4 s after the last was asked for: 300 were run one
   after another.

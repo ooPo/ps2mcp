@@ -439,4 +439,5 @@ doesn't see it.
 ## What's to come
 
 Not described yet, each waiting on the console's side to say what's possible: a watch for a
-value as well as an address, the VUs' registers, saved states for the targets that have them, sound captured, and memory cards and discs.
+value as well as an address, the VUs' registers, saved states for the targets that have them,
+sound captured, and memory cards and discs.
