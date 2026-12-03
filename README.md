@@ -201,7 +201,7 @@ of them:
 | `console/ee/loader.c`, `entry.S` | The loader, and what of it stays with a running program |
 | `console/ee/screen.h`, `icon.h` | What the loader shows on the television |
 | `console/ee/update.c` | Replaces a running ps2mcp with a new build |
-| `console/tests/` | Small programs that exit, crash, hang, read a file, write to the display, read the controller, use the FPU and wait to be debugged, to try the tools with |
+| `console/tests/` | Small programs that exit, crash, hang, read a file, write to the display, read the controller, use the FPU, touch hardware registers and wait to be debugged, to try the tools with |
 | `scripts/build-console`, `scripts/ps2dev` | Build the console's side in the pinned toolchain image |
 | `scripts/start-from-ps2link` | Starts ps2mcp on a console running ps2link |
 | `scripts/update-console` | Puts a new build on a console already running ps2mcp |
