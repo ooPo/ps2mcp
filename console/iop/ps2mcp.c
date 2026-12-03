@@ -44,7 +44,7 @@
 
 #define MODNAME "ps2mcp"
 #define VERSION P2MC_STUB_VERSION
-IRX_ID(MODNAME, 0, 17);
+IRX_ID(MODNAME, 1, 0);
 
 // The most payload a frame carries either way. The host is told, and asks for no more.
 #define MAX_PAYLOAD 16384

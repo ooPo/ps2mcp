@@ -28,9 +28,9 @@ the hardware does** so that it can be written down.
 
 ## Status
 
-It works on a PlayStation 2: everything below has run on a SCPH-30001 over its network adapter.
-It's early all the same. [The wire protocol](docs/protocol.md) is a draft at version 0.1, an
-emulator can't be a target yet.
+This is version 1.0.0. Everything below has run on a PlayStation 2, a SCPH-30001, over its
+network adapter, and on that one console only: another model, or another BIOS, may yet have
+something to say. [The wire protocol](docs/protocol.md) is at version 1.0.
 
 - **Programs.** An ELF for the EE or a module for the IOP is loaded from the host and started,
   a small one printing in a quarter of a second. Its `host:` files come from the host, and
@@ -62,16 +62,25 @@ emulator can't be a target yet.
 - **New builds.** `scripts/update-console` puts one on a running console over the link in
   about five seconds.
 
-What it can't do yet:
+### What it can't do
 
-- The reset button is still needed after a program that resets the IOP, which takes ps2mcp's
-  module with it (as it takes ps2link); one that keeps interrupts off and never ends; one that
-  writes over the loader at the top of memory (0x01a00000 and up); and an IOP that dies of an
-  exception outside a caught access.
-- Memory, sequences and pictures on the EE are answered at a vertical blank: 17 ms a request,
-  half a megabyte a second for a block.
-- Starting from a USB drive hasn't been tried. From a memory card it works, the address read
-  from the `IPCONFIG.DAT` beside the program.
+- **A program that resets the IOP** takes ps2mcp's module with it, as it takes ps2link: the
+  console's reset button is needed after. Most games do, so they're out of reach. So is the
+  button needed after a program that keeps interrupts off and never ends, one that writes over
+  the loader at the top of memory (0x01a00000 and up), and an IOP that dies of an exception
+  outside a caught access.
+- **The debugger is the EE's.** There's none for the IOP, and VU1's registers aren't given. A
+  breakpoint or a crash inside a program's own interrupt handler can't be held, and hangs
+  the console. `halt` holds code below 16 MiB, when one of the program's threads next runs.
+- **The controller** is found by a program that reads it through the IOP's sio2man, as the
+  console's padman and PS2SDK's do. There's no multitap, and the later XSIO2MAN and XPADMAN
+  haven't been tried.
+- **Speed.** Memory, sequences and pictures on the EE are answered at a vertical blank: 17 ms
+  a request, half a megabyte a second for a block.
+- **Starting from a USB drive hasn't been tried.** From a memory card it works, the address
+  read from the `IPCONFIG.DAT` beside the program.
+- **An emulator can't be a target yet**, and memory cards and discs aren't reached: see the
+  plan.
 
 ## Getting started
 
@@ -98,7 +107,8 @@ A PlayStation 2 with a network adapter, and some way of starting homebrew on it.
 scripts/build-console        # needs Docker
 ```
 
-builds these into `build/console`. The first two are all the console needs:
+builds these into `build/console`; a release has them already built, in one archive. The
+first two are all the console needs:
 
 | File | |
 |---|---|
@@ -208,10 +218,11 @@ of them:
 | `scripts/update-console` | Puts a new build on a console already running ps2mcp |
 | `console/card/` | What the console's browser shows for ps2mcp's folder on a memory card |
 | `scripts/make-icon` | Draws the icon, for this page, for the television and for a memory card |
+| `scripts/make-release` | Gathers what a console needs into one archive |
 
 ## The plan
 
-Done:
+In 1.0, and in [the changelog](CHANGELOG.md):
 
 1. **The protocol and the host's side**, against a mock.
 2. **The console's side**: a loader and a module resident on the IOP with the network, programs
@@ -219,17 +230,18 @@ Done:
    written for ps2link expect them.
 3. **A resident on the EE**: memory and registers reached while a program runs, sequences, code
    called, the picture read back from the GS.
-
 4. **A debugger**: breakpoints, steps, registers, a running program halted, a watch on an
-   address, and a crash held to be looked at.
+   address or a value, and a crash held to be looked at.
 5. **The controller** pressed from the host.
 
-To come:
+Not in 1.0:
 
-6. **An emulator as a target**, so the tools work end to end on PS2 code with no hardware.
-7. **Starting from a USB drive** seen to work on a console, as it does from a memory card.
-8. **Memory cards and discs** behind a switch that's off by default, and hardware notes
-   served beside the tools.
+- **An emulator as a target**, so the tools work end to end on PS2 code with no hardware, and
+  what a console does can be set beside what an emulator does. It wants designing with an
+  emulator's authors, not adding on.
+- **Memory cards and discs** behind a switch that's off by default, and hardware notes
+  served beside the tools.
+- **More consoles.** Reports of other models are welcome: `status` says what a console is.
 
 ## Licence
 

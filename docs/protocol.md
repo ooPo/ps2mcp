@@ -1,8 +1,10 @@
 # The wire protocol
 
-Version 0.1. **A draft**: the console's side (`console/`) answers what its capabilities say,
-and it will change as the rest is written. `src/ps2mcp/protocol.py` has its numbers, and `src/ps2mcp/mock.py`
-is a target that answers it.
+Version 1.0. The console's side (`console/`) answers it, `src/ps2mcp/protocol.py` has its
+numbers, and `src/ps2mcp/mock.py` is a target that answers it too. It grows by capabilities: a
+target says in HELLO which of the requests here it answers, and what's added later is added
+as another. Version 0.1 was this protocol while it was being written, and a host answers a
+target that says so.
 
 This is what passes between the **host** (the computer running the MCP server) and a **target**
 (a PlayStation 2 running the resident stubs, an emulator, or the mock). The MCP client never

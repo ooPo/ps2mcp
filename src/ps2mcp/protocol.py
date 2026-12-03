@@ -10,7 +10,10 @@ import struct
 from dataclasses import dataclass
 
 MAGIC = b"P2MC"
-VERSION = (0, 1)
+VERSION = (1, 0)
+# What's answered as well: version 0.1 was this protocol while it was being written, and the
+# console's sides of that time say which of it they have by their capabilities.
+VERSIONS_UNDERSTOOD = (1, 0)
 DEFAULT_PORT = 0x4D43  # "MC"
 MAX_PAYLOAD = 16 << 20
 

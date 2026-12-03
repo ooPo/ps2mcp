@@ -5,7 +5,7 @@
 
 #define P2MC_MAGIC 0x434D3250 // "P2MC", read as a little-endian word
 // The console's side's own version: the loader's and the module's, which are built together.
-#define P2MC_STUB_VERSION "0.17.0"
+#define P2MC_STUB_VERSION "1.0.0"
 
 // What the module knows of the console it's on, which the loader reads from its ps2mcp:
 // device to show, and HELLO's identity has too.
@@ -17,8 +17,8 @@ struct p2mc_console {
     char spare[23];
 };
 
-#define P2MC_VERSION_MAJOR 0
-#define P2MC_VERSION_MINOR 1
+#define P2MC_VERSION_MAJOR 1
+#define P2MC_VERSION_MINOR 0
 #define P2MC_PORT 0x4D43
 
 #define P2MC_FLAG_REPLY 1

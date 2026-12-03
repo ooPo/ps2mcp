@@ -77,7 +77,7 @@ class Session:
         self.task = asyncio.create_task(self.receive(self.reader, self.writer))
         reply = await self.request(p.Type.HELLO, struct.pack("<HH", *p.VERSION), connect=False)
         major, minor, kind, capabilities = p.HELLO_REPLY.unpack_from(reply)
-        if major != p.VERSION[0]:
+        if major not in p.VERSIONS_UNDERSTOOD:
             await self.close()
             raise ConnectionError(f"the target speaks version {major}.{minor} of the protocol")
         self.version = (major, minor)

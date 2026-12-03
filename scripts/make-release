@@ -1,0 +1,30 @@
+#!/bin/sh
+# make-release: gathers what a console needs into one archive, build/ps2mcp-<version>.zip, for
+# those who'd try ps2mcp without building it: ps2mcp.elf, an IPCONFIG.DAT to change, and what
+# the console's browser shows for a folder of ps2mcp's own on a memory card. Run it after
+# scripts/build-console.
+
+set -e
+cd "$(dirname "$0")/.."
+version=$(sed -n 's/^#define P2MC_STUB_VERSION "\(.*\)"/\1/p' console/protocol.h)
+name=ps2mcp-$version
+[ -f build/console/ps2mcp.elf ] || { echo "make-release: run scripts/build-console first" >&2; exit 1; }
+strings build/console/ps2mcp.elf | grep -qx "$version" || { echo "make-release: build/console/ps2mcp.elf isn't version $version: build it again" >&2; exit 1; }
+rm -rf "build/$name" "build/$name.zip"
+mkdir -p "build/$name"
+cp build/console/ps2mcp.elf console/card/icon.sys console/card/ps2mcp.icn LICENSE "build/$name/"
+printf "192.168.0.10 255.255.255.0 192.168.0.1" > "build/$name/IPCONFIG.DAT"
+cat > "build/$name/README.txt" <<EOF
+ps2mcp $version, for a PlayStation 2 with a network adapter.
+
+Put ps2mcp.elf and IPCONFIG.DAT together where the console's programs are kept (a folder on
+a memory card, say) and start ps2mcp.elf as any other program is started there. Change
+IPCONFIG.DAT first to the console's own address, netmask and gateway: it's one line of text.
+
+icon.sys and ps2mcp.icn are only for a folder of ps2mcp's own at the top of a memory card:
+with them beside the other two, the console's browser shows the folder by name, with an icon.
+
+The computer's side, and everything else: see the project's README.
+EOF
+(cd build && python3 -m zipfile -c "$name.zip" "$name")
+ls -l "build/$name.zip"

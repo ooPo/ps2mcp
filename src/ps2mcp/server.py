@@ -31,7 +31,8 @@ from .session import Session
 INSTRUCTIONS = """\
 ps2mcp gives you a PlayStation 2 (or an emulator of one, or a mock) to work with: its memory
 and hardware registers, programs run on it with their outcome returned, sequences of register
-accesses run back to back for measuring what the hardware does, and its picture.
+accesses run back to back for measuring what the hardware does, its picture, a debugger for
+the programs it runs, and a controller whose buttons you press.
 
 Call `status` first: it says what the target is and which abilities it has. Addresses and
 values may be given as numbers or as text such as "0x10003000". Programs and host: files are
