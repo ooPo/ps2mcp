@@ -46,6 +46,7 @@ class Type(enum.IntEnum):
     EXCEPTION = 0x0503
     # Video.
     SCREENSHOT = 0x0601
+    DISPLAY = 0x0602
 
 
 class Status(enum.IntEnum):
@@ -77,6 +78,7 @@ class Cap(enum.IntFlag):
     HOST_FILES = 1 << 11
     RESET = 1 << 12
     SEQUENCE_IOP = 1 << 13  # SEQUENCE for the IOP too
+    DISPLAY = 1 << 14  # DISPLAY: the GS's display registers as written
 
 
 class Kind(enum.IntEnum):

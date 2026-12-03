@@ -9,7 +9,8 @@
 # of its own, and returns from the exception to wherever on_crash says, on the landing's
 # stack: never to the program.
 #
-# crash_frame: the 32 general registers, 16 bytes each, then Status, Cause, EPC and BadVAddr.
+# crash_frame: the 32 general registers, 16 bytes each, then Status, Cause, EPC and BadVAddr,
+# 4 bytes each, and HI and LO, 8 each.
 
     .set noreorder
     .set noat
@@ -64,12 +65,63 @@ crash_vector:
     sw    $t0, 0x20c($k0)
     lui   $sp, %hi(crash_stack_top)
     addiu $sp, $sp, %lo(crash_stack_top)
+    mfhi  $t0
+    sd    $t0, 0x210($k0)
+    mflo  $t0
+    sd    $t0, 0x218($k0)
     jal   on_crash
     move  $a0, $k0
+    beqz  $v0, resume
+    nop
     mtc0  $v0, $14
     sync.p
     lui   $sp, %hi(landing_stack_top)
     addiu $sp, $sp, %lo(landing_stack_top)
+    sync.p
+    eret
+    nop
+
+# on_crash returned nothing: it wasn't a crash, and has been dealt with. Everything goes on
+# from crash_frame as on_crash left it, its EPC included.
+resume:
+    lui   $k0, %hi(crash_frame)
+    addiu $k0, $k0, %lo(crash_frame)
+    ld    $t0, 0x210($k0)
+    mthi  $t0
+    ld    $t0, 0x218($k0)
+    mtlo  $t0
+    lw    $t0, 0x208($k0)
+    mtc0  $t0, $14
+    sync.p
+    lq    $1, 0x010($k0)
+    lq    $2, 0x020($k0)
+    lq    $3, 0x030($k0)
+    lq    $4, 0x040($k0)
+    lq    $5, 0x050($k0)
+    lq    $6, 0x060($k0)
+    lq    $7, 0x070($k0)
+    lq    $8, 0x080($k0)
+    lq    $9, 0x090($k0)
+    lq    $10, 0x0a0($k0)
+    lq    $11, 0x0b0($k0)
+    lq    $12, 0x0c0($k0)
+    lq    $13, 0x0d0($k0)
+    lq    $14, 0x0e0($k0)
+    lq    $15, 0x0f0($k0)
+    lq    $16, 0x100($k0)
+    lq    $17, 0x110($k0)
+    lq    $18, 0x120($k0)
+    lq    $19, 0x130($k0)
+    lq    $20, 0x140($k0)
+    lq    $21, 0x150($k0)
+    lq    $22, 0x160($k0)
+    lq    $23, 0x170($k0)
+    lq    $24, 0x180($k0)
+    lq    $25, 0x190($k0)
+    lq    $28, 0x1c0($k0)
+    lq    $29, 0x1d0($k0)
+    lq    $30, 0x1e0($k0)
+    lq    $31, 0x1f0($k0)
     sync.p
     eret
     nop

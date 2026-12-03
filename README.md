@@ -46,8 +46,10 @@ PlayStation 2 (a SCPH-30001, over its network adapter):
   - `measure`: a sequence of reads, writes, delays, waits and calls run on the EE back to
     back, timed by its cycle counter, with interrupts off if asked, beside a running program
     or none, at a cost of 61 cycles a step; or on the IOP, timed by its system clock;
-  - `screenshot`: any rectangle of the GS's memory read back as a picture of one moment,
-    640 by 448 in 2.4 s;
+  - `screenshot`: what's being shown, or any rectangle of the GS's memory, read back as a
+    picture of one moment: 640 by 448 in 2.4 s;
+  - `display`: what the program has written to the GS's display registers, which can't be
+    read from the GS. The loader makes their page of memory trap and follows each write;
   - `stop`, which takes the EE back from a program that's spinning or asleep in 0.1 s, and
     `reset`, which starts the console's side afresh, IOP and all, in 6 s.
 - `ps2mcp.elf`, the loader, restarts the IOP, loads the network's modules and `ps2mcp.irx` from
@@ -112,7 +114,8 @@ pointer that a PS2 showed only as a TLB exception on its screen.
 | `run` | Runs an ELF on the EE or a module on the IOP, and waits for it to end or to print a given text: exited, crashed (with the exception), loaded, or still running |
 | `output` | What's been printed since last asked |
 | `stop`, `reset` | Ends the program; puts the target back as it starts |
-| `screenshot` | The picture being shown |
+| `screenshot` | The picture being shown, or a rectangle of the GS's memory |
+| `display` | The GS's display registers as the program has written them |
 
 A target says which of these it can do. A console can't save its state, and an emulator can; the
 mock can't call code. `status` lists them.

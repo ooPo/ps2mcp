@@ -288,33 +288,68 @@ async def reset() -> str:
 
 @tool
 async def screenshot(
-    base: int | str = 0, buffer_width: int = 640, format: str = "ct32",
-    x: int = 0, y: int = 0, width: int = 640, height: int = 448,
+    base: int | str | None = None, buffer_width: int | None = None, format: str | None = None,
+    x: int | None = None, y: int | None = None, width: int | None = None, height: int | None = None,
 ) -> Image:  # fmt: skip
-    """A picture from the target, as an image.
+    """A picture from the target, as an image. With no arguments, what's being shown.
 
-    An emulator or the mock sends what's being shown, and the arguments don't matter. A
-    console can't be asked what it's showing (the GS's display registers are write-only), so
-    there the arguments say which rectangle of the GS's memory to read back: with none, the
-    640 by 448 at the start of it, where ps2mcp's own screen and most programs' first
-    framebuffer are. `base` is the buffer's address in the GS's units of 64 words (a frame
-    buffer's FBP times 32, or a texture's TBP as it is), `buffer_width` its width in pixels, a
-    multiple of 64, and `format` one of ct32, ct24, ct16, ct16s, z32, z24, z16, z16s. The
-    most at once is 1.3 MB of pixels: 640 by 512 at ct32. All of the GS's memory is 1024 by
-    1024 at ct32 from base 0, in pieces.
+    An emulator or the mock knows what that is. A console can't ask the GS (its display
+    registers are write-only), so it watches what the program writes to them, and reads back
+    the frame buffer they describe: see `display`. A program that has written none of them
+    gets the 640 by 448 at the start of the GS's memory.
+
+    Any argument given makes it a rectangle of the GS's memory instead, the others taking
+    these defaults: `base` 0, the buffer's address in the GS's units of 64 words (a frame
+    buffer's FBP times 32, or a texture's TBP as it is); `buffer_width` 640, in pixels, a
+    multiple of 64; `format` ct32, or ct24, ct16, ct16s, z32, z24, z16, z16s; `x` and `y` 0;
+    `width` 640 and `height` 448. That's for textures, the buffer not being shown, the depth
+    buffer. The most at once is 1.3 MB of pixels: 640 by 512 at ct32. All of the GS's memory
+    is 1024 by 1024 at ct32 from base 0, in pieces.
 
     The picture is of one moment, read with the console's interrupts off: a program drawing
     at that moment may show a frame half drawn."""
     formats = {"ct32": 0x00, "ct24": 0x01, "ct16": 0x02, "ct16s": 0x0A,
                "z32": 0x30, "z24": 0x31, "z16": 0x32, "z16s": 0x3A}  # fmt: skip
-    if format.lower() not in formats:
-        raise ValueError(f"screenshot: format is one of {', '.join(formats)}")
-    if buffer_width % 64 or not 64 <= buffer_width <= 2048:
-        raise ValueError("screenshot: buffer_width is a multiple of 64, up to 2048")
-    rectangle = (number(base), buffer_width // 64, formats[format.lower()], x, y, width, height)
+    rectangle = None
+    if any(value is not None for value in (base, buffer_width, format, x, y, width, height)):
+        form = (format or "ct32").lower()
+        across = 640 if buffer_width is None else buffer_width
+        if form not in formats:
+            raise ValueError(f"screenshot: format is one of {', '.join(formats)}")
+        if across % 64 or not 64 <= across <= 2048:
+            raise ValueError("screenshot: buffer_width is a multiple of 64, up to 2048")
+        rectangle = (number(base or 0), across // 64, formats[form], x or 0, y or 0,
+                     640 if width is None else width, 448 if height is None else height)  # fmt: skip
     with explained("screenshot"):
         width, height, pixels = await session.screenshot(rectangle)
     return Image(data=png(width, height, pixels), format="png")
+
+
+@tool
+async def display() -> dict[str, Any]:
+    """What a console's program has written to the GS's display registers, which can't be
+    read from the GS itself: PMODE, SMODE2, DISPFB1 and 2, DISPLAY1 and 2, BGCOLOR and their
+    neighbours, each as it was last written, with `writes`, how many there have been since
+    the program started. DISPFB and DISPLAY are taken apart too, as `circuits`: where the
+    frame buffer is and what of it is shown. Only writes since the program started are
+    known; the kernel's own, made when it sets the video mode, are among them."""
+    with explained("display"):
+        registers, count = await session.display()
+    result: dict[str, Any] = {"writes": count, "registers": {k: hexadecimal(v, 8) for k, v in registers.items()}}
+    circuits = {}
+    for circuit in (1, 2):
+        buffer, area = registers.get(f"DISPFB{circuit}"), registers.get(f"DISPLAY{circuit}")
+        if buffer is None or area is None:
+            continue
+        circuits[str(circuit)] = {
+            "enabled": bool(registers["PMODE"] >> (circuit - 1) & 1) if "PMODE" in registers else None,
+            "base": (buffer & 0x1FF) * 32, "buffer_width": (buffer >> 9 & 63) * 64,
+            "format": buffer >> 15 & 31, "x": buffer >> 32 & 0x7FF, "y": buffer >> 43 & 0x7FF,
+            "width": ((area >> 32 & 0xFFF) + 1) // ((area >> 23 & 15) + 1),
+            "height": ((area >> 44 & 0x7FF) + 1) // ((area >> 27 & 3) + 1),
+        }  # fmt: skip
+    result["circuits"] = circuits
+    return result
 
 
 def main():

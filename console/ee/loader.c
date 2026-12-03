@@ -56,6 +56,17 @@
 // picture is of one moment. What the GS is showing can't be asked of it (the registers that
 // say are write-only), so the rectangle is the host's to give.
 //
+// What's being shown. The GS's registers that say (PMODE, DISPFB, DISPLAY and their
+// neighbours, at 0x12000000) can be written and not read, so they're watched instead. The
+// kernel maps them with one entry of the TLB, a pair of 64 KiB pages. The loader puts a
+// pair of 4 KiB pages in its place: the first, with those registers, marked invalid, and the
+// second, with CSR and the others that are read all the time, valid. An access to the first
+// then raises an exception, which comes to on_crash like any other; display_trap does what
+// the instruction was doing through the kernel's own address for the register, keeps what
+// was written in display_registers, and goes on after the instruction, taking the branch
+// itself if the instruction was in a branch's delay slot. If it meets an instruction it
+// doesn't know it puts the kernel's entry back, and the program goes on unwatched.
+//
 // A RESET clears `warm` first, so the loader starts as it did the first time: the IOP afresh,
 // the modules loaded again.
 //
@@ -156,7 +167,225 @@ extern void program_shim(void);
 extern struct {
     unsigned int registers[32][4];
     unsigned int status, cause, epc, bad_address;
+    unsigned long long hi, lo;
 } crash_frame;
+
+// ---------------------------------------------------------------------------------------
+// What's being shown: the GS's display registers, watched.
+
+#define GS_PAGE 0x12000000
+#define KERNEL_SEGMENT 0xa0000000 // where the kernel reaches the same registers, unmapped
+
+// What's been written to each register of the first page's first sixteen (PMODE is 0,
+// DISPFB1 7, DISPLAY1 8, DISPFB2 9, DISPLAY2 10), and which have been written at all.
+struct display {
+    unsigned int written, count;
+    unsigned long long registers[16];
+};
+static struct display display KEPT = {0};
+#ifdef SELFTEST
+static struct display display_before KEPT = {0};
+#endif
+static int trap_index KEPT = -1; // the TLB's entry that was replaced, or -1 if none is
+static unsigned int trap_original[4] KEPT = {0};
+unsigned int trap_gave_up KEPT = 0; // the instruction it didn't know, if it met one
+
+// Reads or writes an entry of the TLB. In kernel mode, with interrupts off.
+static void tlb_read(int index, unsigned int entry[4]) {
+    unsigned int mask, hi, lo0, lo1;
+    __asm__ volatile("mfc0 $9, $10\n mtc0 %4, $0\n sync.p\n tlbr\n sync.p\n"
+                     "mfc0 %0, $5\n mfc0 %1, $10\n mfc0 %2, $2\n mfc0 %3, $3\n mtc0 $9, $10\n sync.p"
+                     : "=&r"(mask), "=&r"(hi), "=&r"(lo0), "=&r"(lo1) : "r"(index) : "$9");
+    entry[0] = mask, entry[1] = hi, entry[2] = lo0, entry[3] = lo1;
+}
+
+static void tlb_write(int index, const unsigned int entry[4]) {
+    __asm__ volatile("mfc0 $9, $10\n mfc0 $10, $5\n mtc0 %0, $0\n mtc0 %1, $5\n mtc0 %2, $10\n"
+                     "mtc0 %3, $2\n mtc0 %4, $3\n sync.p\n tlbwi\n sync.p\n mtc0 $9, $10\n mtc0 $10, $5\n sync.p"
+                     : : "r"(index), "r"(entry[0]), "r"(entry[1]), "r"(entry[2]), "r"(entry[3]) : "$9", "$10");
+}
+
+// Starts watching, if the kernel's entry is as it's expected to be. From a thread.
+static void display_trap_install(void) {
+    unsigned int entry[4], watched[4];
+    int i, found = -1;
+
+    DIntr();
+    ee_kmode_enter();
+    for (i = 0; i < 48 && found < 0; i++) {
+        tlb_read(i, entry);
+        if ((entry[1] & 0xffffe000) == GS_PAGE)
+            found = i;
+    }
+    if (found >= 0 && entry[0] == 0x0001e000 && (entry[2] & 0xffffffc2) == (GS_PAGE >> 12 << 6 | 2)) {
+        // The kernel's: 64 KiB from 0x12000000, valid. Its flags are kept.
+        watched[0] = 0;
+        watched[1] = GS_PAGE;
+        watched[2] = entry[2] & ~2u;                                   // 0x12000000, invalid
+        watched[3] = ((GS_PAGE + 0x1000) >> 12 << 6) | (entry[2] & 0x3f); // 0x12001000
+        trap_original[0] = entry[0], trap_original[1] = entry[1];
+        trap_original[2] = entry[2], trap_original[3] = entry[3];
+        tlb_write(found, watched);
+        trap_index = found;
+    } else if (!(found >= 0 && entry[0] == 0 && !(entry[2] & 2) && trap_index == found)) {
+        trap_index = -1; // not as expected, and not this already: left alone
+    }
+    ee_kmode_exit();
+    EIntr();
+}
+
+// Stops watching. In the kernel.
+static void display_trap_remove(void) {
+    if (trap_index >= 0)
+        tlb_write(trap_index, trap_original);
+    trap_index = -1;
+}
+
+static long long register_of(int number) {
+    return (long long)(crash_frame.registers[number][0] | (unsigned long long)crash_frame.registers[number][1] << 32);
+}
+
+static void set_register(int number, long long value) {
+    if (number) {
+        crash_frame.registers[number][0] = (unsigned int)value;
+        crash_frame.registers[number][1] = (unsigned int)((unsigned long long)value >> 32);
+    }
+}
+
+// Where the branch at `at` goes, its link made, or 0 if it isn't a branch this knows.
+static unsigned int branch_target(unsigned int at) {
+    unsigned int instruction = *(unsigned int *)at;
+    unsigned int op = instruction >> 26, rs = instruction >> 21 & 31, rt = instruction >> 16 & 31;
+    unsigned int taken = at + 4 + ((int)(short)instruction << 2), fcr31;
+    long long a = register_of(rs), b = register_of(rt);
+    int condition;
+
+    switch (op) {
+    case 0:
+        if ((instruction & 0x3f) == 8) // jr
+            return (unsigned int)a;
+        if ((instruction & 0x3f) == 9) { // jalr
+            set_register(instruction >> 11 & 31, (int)(at + 8));
+            return (unsigned int)a;
+        }
+        return 0;
+    case 1:
+        if ((rt & 0x0c) || (rt & 0x10 && rt & 0x0c))
+            return 0;
+        condition = rt & 1 ? a >= 0 : a < 0; // bgez and bltz, likely or not, linking or not
+        if (rt & 0x10)
+            set_register(31, (int)(at + 8));
+        break;
+    case 2: // j
+    case 3: // jal
+        if (op == 3)
+            set_register(31, (int)(at + 8));
+        return ((at + 4) & 0xf0000000) | (instruction & 0x03ffffff) << 2;
+    case 4:
+    case 20:
+        condition = a == b;
+        break;
+    case 5:
+    case 21:
+        condition = a != b;
+        break;
+    case 6:
+    case 22:
+        condition = a <= 0;
+        break;
+    case 7:
+    case 23:
+        condition = a > 0;
+        break;
+    case 17:
+        if (rs != 8) // bc1f and bc1t, likely or not
+            return 0;
+        __asm__ volatile("cfc1 %0, $31" : "=r"(fcr31));
+        condition = (fcr31 >> 23 & 1) == (rt & 1);
+        break;
+    default:
+        return 0;
+    }
+    return condition ? taken : at + 8;
+}
+
+// An access to the watched page: done here, and noted. Returns 0 if it wasn't one. In the
+// kernel, at the exception.
+static int display_trap(void) {
+    unsigned int code = crash_frame.cause >> 2 & 31, address = crash_frame.bad_address;
+    unsigned int delayed = crash_frame.cause >> 31, at, instruction, op, rt, next;
+    volatile void *to;
+    unsigned int *value;
+    unsigned long long written = 0;
+    int store;
+
+    if (trap_index < 0 || (code != 2 && code != 3) || address < GS_PAGE || address >= GS_PAGE + 0x20000)
+        return 0;
+    at = crash_frame.epc + (delayed ? 4 : 0);
+    instruction = *(unsigned int *)at;
+    op = instruction >> 26;
+    rt = instruction >> 16 & 31;
+    store = op == 0x28 || op == 0x29 || op == 0x2b || op == 0x3f || op == 0x1f;
+    next = delayed ? branch_target(crash_frame.epc) : crash_frame.epc + 4;
+    if (!next || !(store || op == 0x20 || op == 0x21 || op == 0x23 || op == 0x24 || op == 0x25 ||
+                   op == 0x27 || op == 0x37 || op == 0x1e)) {
+        // Not known: the kernel's entry goes back and the instruction is run as it is.
+        trap_gave_up = instruction;
+        display_trap_remove();
+        return 1;
+    }
+    to = (volatile void *)(KERNEL_SEGMENT | address);
+    value = crash_frame.registers[rt];
+    switch (op) {
+    case 0x28: // sb
+        *(volatile unsigned char *)to = written = (unsigned char)value[0];
+        break;
+    case 0x29: // sh
+        *(volatile unsigned short *)to = written = (unsigned short)value[0];
+        break;
+    case 0x2b: // sw
+        *(volatile unsigned int *)to = written = value[0];
+        break;
+    case 0x3f: // sd
+        *(volatile unsigned long long *)to = written = (unsigned long long)register_of(rt);
+        break;
+    case 0x1f: // sq
+        written = (unsigned long long)register_of(rt);
+        __asm__ volatile("lq $8, 0(%0)\n sq $8, 0(%1)" : : "r"(value), "r"(to) : "$8", "memory");
+        break;
+    case 0x20: // lb
+        set_register(rt, *(volatile signed char *)to);
+        break;
+    case 0x24: // lbu
+        set_register(rt, *(volatile unsigned char *)to);
+        break;
+    case 0x21: // lh
+        set_register(rt, *(volatile short *)to);
+        break;
+    case 0x25: // lhu
+        set_register(rt, *(volatile unsigned short *)to);
+        break;
+    case 0x23: // lw
+        set_register(rt, *(volatile int *)to);
+        break;
+    case 0x27: // lwu
+        set_register(rt, *(volatile unsigned int *)to);
+        break;
+    case 0x37: // ld
+        set_register(rt, *(volatile long long *)to);
+        break;
+    default: // lq
+        if (rt)
+            __asm__ volatile("lq $8, 0(%0)\n sq $8, 0(%1)" : : "r"(to), "r"(value) : "$8", "memory");
+    }
+    if (store && address < GS_PAGE + 0x100) {
+        display.registers[(address & 0xff) >> 4] = written;
+        display.written |= 1u << ((address & 0xff) >> 4);
+        display.count++;
+    }
+    crash_frame.epc = next;
+    return 1;
+}
 
 // Where a program's Exit is sent: in the program's own thread, with its exit code.
 static void exit_landing(int code) {
@@ -199,6 +428,8 @@ static void memory_landing(void) {
 void *on_crash(void) {
     unsigned int i, j;
     int loader = !program_running;
+    if (display_trap())
+        return NULL; // on from crash_frame
     if (memory_guarded) {
         // Not a crash but an access the host asked for, which gets FAULT for an answer.
         memory_guarded = 0;
@@ -224,7 +455,7 @@ struct memory_request {
     unsigned int sequence;      // repeated in the answer
     unsigned int reply_address; // where on the IOP the answer goes
     unsigned int done_address;  // and the word that says it's all there
-    unsigned int write; // 0 a READ, 1 a WRITE, 2 a SEQUENCE (its payload the data, `count` its size), 3 a picture (a struct capture the data)
+    unsigned int write; // 0 a READ, 1 a WRITE, 2 a SEQUENCE (its payload the data, `count` its size), 3 a picture (a struct capture the data), 4 the display's registers
     unsigned char space, width;
     unsigned short reserved;
     unsigned int address, count;
@@ -681,6 +912,33 @@ static void capture_unmask(void) {
     }
 }
 
+// The rectangle that's being shown, from what the program has written to the display's
+// registers: the second read circuit's if PMODE has it on or nothing says, else the first's.
+// With nothing written, 640 by 448 at the start of the GS's memory.
+static void shown(struct capture *capture) {
+    unsigned int second = display.written & 1 ? display.registers[0] >> 1 & 1 : display.written >> 9 & 1;
+    unsigned long long buffer = display.registers[second ? 9 : 7], area = display.registers[second ? 10 : 8];
+    unsigned int width, height;
+
+    capture->base = 0, capture->buffer_width = 10, capture->format = 0;
+    capture->x = capture->y = 0, capture->width = 640, capture->height = 448;
+    if ((display.written >> (second ? 9 : 7) & 3) != 3)
+        return;
+    width = ((unsigned int)(area >> 32 & 0xfff) + 1) / ((unsigned int)(area >> 23 & 15) + 1);
+    height = ((unsigned int)(area >> 44 & 0x7ff) + 1) / ((unsigned int)(area >> 27 & 3) + 1);
+    if (!(buffer >> 9 & 63) || !pixel_bytes(buffer >> 15 & 31) || !width || !height)
+        return;
+    capture->base = (buffer & 0x1ff) * 32;
+    capture->buffer_width = buffer >> 9 & 63;
+    capture->format = buffer >> 15 & 31;
+    capture->x = buffer >> 32 & 0x7ff;
+    capture->y = buffer >> 43 & 0x7ff;
+    capture->width = width > capture->buffer_width * 64u ? capture->buffer_width * 64u : width;
+    capture->height = height;
+    while (capture->width * capture->height * pixel_bytes(capture->format) > CAPTURE_MAX)
+        capture->height--;
+}
+
 // Answers a request for a picture: the rectangle is read into capture_buffer, and the answer
 // says where that is and how much.
 static void serve_capture(struct memory_request *request, struct memory_reply *reply) {
@@ -690,6 +948,8 @@ static void serve_capture(struct memory_request *request, struct memory_reply *r
     int status = P2MC_OK;
 
     memcpy(&capture, request->data, sizeof(capture));
+    if (!capture.buffer_width)
+        shown(&capture);
     bytes = pixel_bytes(capture.format);
     row_bytes = capture.width * bytes;
     reply->length = 0;
@@ -734,7 +994,9 @@ static void serve_capture(struct memory_request *request, struct memory_reply *r
     if (status == P2MC_OK) {
         answer[0] = (unsigned int)UNCACHED_SEG(capture_buffer); // DMA went behind the cache
         answer[1] = row_bytes * capture.height;
-        reply->length = 8;
+        answer[2] = capture.width | capture.height << 16;
+        answer[3] = capture.format;
+        reply->length = 16;
     }
 }
 
@@ -752,7 +1014,12 @@ static void serve_memory(void) {
     reply->length = 0;
     if (request->write == 2)
         serve_sequence(request, reply);
-    else if (request->write == 3) {
+    else if (request->write == 4) {
+        // The display's registers as they've been written.
+        memcpy(reply->data, &display, sizeof(display));
+        reply->status = P2MC_OK;
+        reply->length = sizeof(display);
+    } else if (request->write == 3) {
         serve_capture(request, reply);
 #ifdef SELFTEST
         selftest_capture_status = reply->status;
@@ -862,6 +1129,8 @@ void resident_install(void) {
     ee_sema_t sema;
     ee_thread_t thread;
 
+    display_trap_install(); // again, in case the kernel made the TLB afresh for the program
+
     memset(&sema, 0, sizeof(sema));
     sema.max_count = 1;
     stop_sema = CreateSema(&sema);
@@ -883,8 +1152,12 @@ static void install_hooks(void) {
     static const int causes[] = {4, 5, 6, 7, 9, 10, 11, 12, 13};
     unsigned int i;
 
-    for (i = 1; i <= 3; i++)
+    // The first three both ways: an address with no entry at all, and one whose entry is
+    // marked invalid, as the watched page's is.
+    for (i = 1; i <= 3; i++) {
         SetVTLBRefillHandler(i, crash_vector);
+        SetVCommonHandler(i, crash_vector);
+    }
     for (i = 0; i < sizeof(causes) / sizeof(causes[0]); i++)
         SetVCommonHandler(causes[i], crash_vector);
     FlushCache(0);
@@ -966,6 +1239,7 @@ static int start_program(int argc, char *argv[], int control) {
     program_running = 1;
     FlushCache(0);
     FlushCache(2);
+    memset(&display, 0, sizeof(display)); // the kernel starts the GS afresh for a program
     program_entry = elf.epc;
     program_gp = elf.gp;
     ExecPS2(program_shim, &_gp, argc, argv);
@@ -1230,8 +1504,8 @@ static void selftest_sequences(void) {
 static void selftest_capture(void) {
     struct memory_request *request = (struct memory_request *)UNCACHED_SEG(&memory_request);
     struct memory_reply *reply = (struct memory_reply *)UNCACHED_SEG(&memory_reply);
-    struct capture capture = {0, 10, 0, 0, 0, 640, 448};
-    unsigned int answer[2] = {0, 0};
+    struct capture capture = {0, 0, 0, 0, 0, 0, 0}; // what's shown
+    unsigned int answer[4] = {0, 0, 0, 0};
     char text[160];
     int fd;
 
@@ -1239,14 +1513,26 @@ static void selftest_capture(void) {
     request->write = 3;
     memcpy(request->data, &capture, sizeof(capture));
     serve_memory();
-    memcpy(answer, reply->data, 8);
-    sprintf(text, "capture: status %d, %u bytes at 0x%08x", reply->status, answer[1], answer[0]);
+    memcpy(answer, reply->data, 16);
+    sprintf(text, "capture: status %d, %u bytes at 0x%08x, %u by %u, format %u", reply->status, answer[1],
+            answer[0], answer[2] & 0xffff, answer[2] >> 16, answer[3]);
     note(text);
     if (reply->status == P2MC_OK) {
         fd = open("host:capture.bin", O_WRONLY | O_CREAT | O_TRUNC);
         write(fd, (void *)answer[0], answer[1]);
         close(fd);
     }
+}
+
+static void selftest_display(const char *when) {
+    char text[300];
+    sprintf(text, "display %s: watching %d, gave up on %08x, %u writes, mask %04x: PMODE %08x DISPFB1 %08x%08x DISPLAY1 %08x%08x DISPFB2 %08x%08x DISPLAY2 %08x%08x",
+            when, trap_index, trap_gave_up, display.count, display.written, (unsigned int)display.registers[0],
+            (unsigned int)(display.registers[7] >> 32), (unsigned int)display.registers[7],
+            (unsigned int)(display.registers[8] >> 32), (unsigned int)display.registers[8],
+            (unsigned int)(display.registers[9] >> 32), (unsigned int)display.registers[9],
+            (unsigned int)(display.registers[10] >> 32), (unsigned int)display.registers[10]);
+    note(text);
 }
 
 static void selftest_memory(void) {
@@ -1271,6 +1557,7 @@ static void selftest(int was_warm) {
         {"host:crash_test.elf", "tlb", NULL},
         {"host:crash_test.elf", "address", NULL},
         {"host:hang_test.elf", "spin", NULL},
+        {"host:display_test.elf", "", NULL},
         {"host:hang_test.elf", "sleep", NULL},
         {"host:exit_test.elf", "0", NULL},
     };
@@ -1279,6 +1566,12 @@ static void selftest(int was_warm) {
     if (was_warm) {
         describe_end(text);
         note(text);
+        {
+            struct display now = display;
+            display = display_before;
+            selftest_display("of the program");
+            display = now;
+        }
         sprintf(text, "capture beside it: status %d; trouble %u: D_CTRL %08x D_ENABLER %08x D1_CHCR %08x GIF_STAT before %08x VIF1_STAT %08x GS_CSR %08x GIF_STAT %08x",
                 selftest_capture_status, capture_trouble[0], capture_trouble[1], capture_trouble[2], capture_trouble[3],
                 capture_trouble[4], capture_trouble[5], capture_trouble[6], capture_trouble[7]);
@@ -1287,6 +1580,7 @@ static void selftest(int was_warm) {
         memset(capture_trouble, 0, sizeof(capture_trouble));
     } else {
         note("selftest: started");
+        selftest_display("at the start");
         selftest_memory();
         selftest_sequences();
         selftest_capture();
@@ -1310,6 +1604,13 @@ int main(int argc, char *argv[]) {
     int was_warm = warm, control = -1;
     char text[160];
 
+    // Before anything is drawn: the loader's own screen is watched as a program's is.
+    install_hooks();
+#ifdef SELFTEST
+    display_before = display; // the program's, for the log
+#endif
+    memset(&display, 0, sizeof(display));
+    display_trap_install();
     init_scr();
     scr_printf("ps2mcp\n\n");
     if (!was_warm)
@@ -1326,7 +1627,6 @@ int main(int argc, char *argv[]) {
     SifSetCmdBuffer(command_handlers, 32);
     SifAddCmdHandler(SIF_EXEC, on_exec, NULL);
     FlushCache(0); // nothing of exec_buffer is left in the cache to be written over the IOP's
-    install_hooks();
 #ifndef SELFTEST
     SMFLG = FLAG_STOP | FLAG_RESET | FLAG_REQUEST; // nothing asked of an earlier program is meant for this one
 #endif

@@ -107,6 +107,7 @@ A target may add others, and the host keeps them all.
 | 11 | HOST_FILES | The target asks the host for `host:` files |
 | 12 | RESET | RESET |
 | 13 | SEQUENCE_IOP | SEQUENCE for the IOP as well as the EE |
+| 14 | DISPLAY | DISPLAY: the GS's display registers as they've been written |
 
 ### PING (0x0002)
 
@@ -291,9 +292,9 @@ reply may be far more than the target's `max_payload`: it's the one that is.
 | 0 | Four bytes each: red, green, blue, alpha |
 | 0x100 + a PSM | As the GS reads them back in that pixel storage mode: 0x00 and 0x30 four bytes, 0x01 and 0x31 three, 0x02, 0x0A, 0x32 and 0x3A two |
 
-A console can't tell what it's showing: the GS's registers that say are write-only. So the
-payload may go on to say which rectangle of the GS's memory is wanted, and a console with none
-given reads 640 by 448 pixels of PSMCT32 from the start of it:
+The payload may go on to say which rectangle of the GS's memory is wanted instead, for a
+target that reads the GS's memory back, as a console does: a texture, the buffer that isn't
+being shown, the depth buffer.
 
 | Size | Field | |
 |---|---|---|
@@ -303,10 +304,29 @@ given reads 640 by 448 pixels of PSMCT32 from the start of it:
 | 2, 2 | x, y | The rectangle's corner |
 | 2, 2 | width, height | |
 
-A target that knows what's shown ignores it. A console reads the rectangle in one go with
-interrupts off, so the picture is of one moment, and answers BUSY if the program's DMA to the
-GS never rests, IO if the GS didn't give the pixels up, and BAD_REQUEST for more than it has
-room for (1.3 MB of pixels).
+A console reads the rectangle in one go with interrupts off, so the picture is of one moment,
+and answers BUSY if the program's DMA to the GS never rests, IO if the GS didn't give the
+pixels up, and BAD_REQUEST for more than it has room for (1.3 MB of pixels).
+
+What a console is showing it can't ask the GS: the registers that say are write-only. It
+watches what's written to them instead (DISPLAY, below), and with no rectangle given reads
+the frame buffer they describe: the second read circuit's if PMODE has it on, else the
+first's, DISPLAY's width and height divided by its magnifications, from DISPFB's corner. With
+none of them written yet it reads 640 by 448 pixels of PSMCT32 from the start of memory.
+
+### DISPLAY (0x0602)
+
+For a target with the DISPLAY capability. No payload. The reply's body is what has been
+written to the GS's privileged registers that can't be read, since the program started:
+
+| Size | Field | |
+|---|---|---|
+| 4 | written | A bit for each register that has been written, bit 0 the first |
+| 4 | writes | How many writes there have been |
+| 16 x 8 | registers | Each as last written, from 0x12000000 every 16 bytes: PMODE, SMODE1, SMODE2, SRFSH, SYNCH1, SYNCH2, SYNCV, DISPFB1, DISPLAY1, DISPFB2, DISPLAY2, EXTBUF, EXTDATA, EXTWRITE, BGCOLOR, and the one after |
+
+A write narrower than the register is kept as it was written, no wider. The kernel's own
+writes are seen too, those of its SetGsCrt among them.
 
 ## What's to come
 

@@ -267,6 +267,14 @@ class Session:
         width, height, form = struct.unpack_from("<HHI", reply)
         return width, height, rgba(form, reply[8:], width * height)
 
+    async def display(self):
+        """The GS's display registers as the program has written them: a dict of name to
+        value for those written, and how many writes there have been."""
+        reply = await self.request(p.Type.DISPLAY, timeout=10)
+        written, count = struct.unpack_from("<II", reply)
+        values = struct.unpack_from("<16Q", reply, 8)
+        return {name: values[i] for i, name in enumerate(GS_DISPLAY) if written >> i & 1}, count
+
     def record(self, kind, request, result, note=""):
         """Adds what was asked and answered to the journal, with what it was asked of."""
         if self.journal is None:
@@ -306,6 +314,10 @@ def exception(payload):
         "registers": registers,
     }
 
+
+# The GS's privileged registers from 0x12000000, 16 bytes apart: the ones that can't be read.
+GS_DISPLAY = ("PMODE", "SMODE1", "SMODE2", "SRFSH", "SYNCH1", "SYNCH2", "SYNCV", "DISPFB1",
+              "DISPLAY1", "DISPFB2", "DISPLAY2", "EXTBUF", "EXTDATA", "EXTWRITE", "BGCOLOR", "0x120000f0")  # fmt: skip
 
 # The GS's pixel formats as a target sends them, 0x100 and the PSM: bytes a pixel.
 GS_FORMATS = {0x00: 4, 0x30: 4, 0x01: 3, 0x31: 3, 0x02: 2, 0x0A: 2, 0x32: 2, 0x3A: 2}

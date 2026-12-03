@@ -41,8 +41,8 @@
 #include "protocol.h"
 
 #define MODNAME "ps2mcp"
-#define VERSION "0.7.0"
-IRX_ID(MODNAME, 0, 7);
+#define VERSION "0.8.0"
+IRX_ID(MODNAME, 0, 8);
 
 // The most payload a frame carries either way. The host is told, and asks for no more.
 #define MAX_PAYLOAD 16384
@@ -623,6 +623,7 @@ static volatile unsigned int ee_done[4] __attribute__((aligned(16)));
 
 #define EE_READ 0
 #define EE_WRITE 1
+#define EE_DISPLAY 4 // the answer is the display's registers as the program has written them
 #define EE_CAPTURE 3 // the data is the rectangle of the GS's memory wanted; the answer is where it was put
 #define EE_SEQUENCE 2 // the data is a SEQUENCE's payload, and the answer's a body whatever the status
 
@@ -707,11 +708,12 @@ static int screenshot(int sock, unsigned int id, int length) {
     } head;
     struct p2mc_header header;
     struct p2mc_memory memory;
-    unsigned int where[2], sent;
+    unsigned int where[4], sent;
     int result, failed;
 
-    capture.base = 0, capture.buffer_width = 10, capture.format = 0;
-    capture.x = capture.y = 0, capture.width = 640, capture.height = 448;
+    // With no rectangle given the buffer's width is 0, and the resident reads what the
+    // program's display registers say is being shown.
+    memset(&capture, 0, sizeof(capture));
     if (length >= 4 + (int)sizeof(capture))
         memcpy(&capture, request + 4, sizeof(capture));
     result = length < 4 ? P2MC_BAD_REQUEST : ee_ask(EE_CAPTURE, NULL, &capture, sizeof(capture), (void *)where, 2);
@@ -720,9 +722,9 @@ static int screenshot(int sock, unsigned int id, int length) {
         return send_frame(P2MC_SCREENSHOT, P2MC_FLAG_REPLY, id, &head, 4, NULL, 0);
     }
     head.status = P2MC_OK;
-    head.width = capture.width;
-    head.height = capture.height;
-    head.format = capture.format ? 0x100 | capture.format : 0;
+    head.width = where[2] & 0xffff;
+    head.height = where[2] >> 16;
+    head.format = where[3] ? 0x100 | where[3] : 0;
     header.magic = P2MC_MAGIC;
     header.type = P2MC_SCREENSHOT;
     header.flags = P2MC_FLAG_REPLY;
@@ -947,7 +949,7 @@ static int answer(int type, int length) {
             return P2MC_BAD_REQUEST;
         words[0] = P2MC_VERSION_MAJOR | P2MC_VERSION_MINOR << 16;
         words[1] = P2MC_KIND_CONSOLE;
-        words[2] = (ee_memory ? P2MC_CAP_MEMORY_EE | P2MC_CAP_SEQUENCE | P2MC_CAP_CALL | P2MC_CAP_SCREENSHOT : 0) | P2MC_CAP_MEMORY_IOP | P2MC_CAP_LIVE | P2MC_CAP_RUN_IOP | P2MC_CAP_RUN_EE |
+        words[2] = (ee_memory ? P2MC_CAP_MEMORY_EE | P2MC_CAP_SEQUENCE | P2MC_CAP_CALL | P2MC_CAP_SCREENSHOT | P2MC_CAP_DISPLAY : 0) | P2MC_CAP_MEMORY_IOP | P2MC_CAP_LIVE | P2MC_CAP_RUN_IOP | P2MC_CAP_RUN_EE |
                    P2MC_CAP_HOST_FILES | P2MC_CAP_RESET | (sequence_clock ? P2MC_CAP_SEQUENCE_IOP : 0);
         words[3] = 0;
         return 16 + sprintf((char *)reply.body + 16,
@@ -982,6 +984,8 @@ static int answer(int type, int length) {
         if (request[0] != P2MC_SPACE_EE)
             return P2MC_UNSUPPORTED;
         return ee_ask(EE_SEQUENCE, NULL, request, length, reply.body, 30);
+    case P2MC_DISPLAY:
+        return ee_ask(EE_DISPLAY, NULL, NULL, 0, reply.body, 1);
     case P2MC_STOP:
         return stop_program();
     case P2MC_RESET:

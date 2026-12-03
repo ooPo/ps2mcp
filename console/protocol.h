@@ -26,6 +26,7 @@ enum {
     P2MC_FILE_WRITE = 0x0404,
     P2MC_FILE_SEEK = 0x0405,
     P2MC_TTY = 0x0501,
+    P2MC_DISPLAY = 0x0602,
     P2MC_EXIT = 0x0502,
     P2MC_EXCEPTION = 0x0503,
     P2MC_SCREENSHOT = 0x0601,
@@ -57,6 +58,7 @@ enum {
 #define P2MC_CAP_HOST_FILES (1 << 11)
 #define P2MC_CAP_RESET (1 << 12)
 #define P2MC_CAP_SEQUENCE_IOP (1 << 13)
+#define P2MC_CAP_DISPLAY (1 << 14)
 
 #define P2MC_KIND_CONSOLE 1
 #define P2MC_SPACE_EE 0
