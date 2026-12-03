@@ -61,7 +61,7 @@ def explained(what):
         reasons = {
             p.Status.UNSUPPORTED: "this target can't do that (see `status` for what it can)",
             p.Status.BAD_ADDRESS: "nothing answers at that address, or it's misaligned for the width",
-            p.Status.BUSY: "a program is running; `stop` it first",
+            p.Status.BUSY: "a program is running; `stop` it first, or `reset` if the target can't stop one",
             p.Status.NOT_FOUND: "no such file under the server's root",
             p.Status.TIMEOUT: "the target gave up waiting",
             p.Status.FAULT: "the access raised an exception on the target",
@@ -229,17 +229,25 @@ async def measure(
 
 
 @tool
-async def run(path: str, arguments: list[str] = [], timeout: float = 30) -> dict[str, Any]:
-    """Runs a program (an ELF under the server's root, served to the target as host:<path>)
-    and waits up to `timeout` seconds for it to end. Returns its `state`: "exited" with an
-    `exit_code`, "crashed" with the `exception` (what, where and the registers), or "running"
-    if it hasn't ended, in which case `output` and `stop` carry on from there. `output` is
-    everything it printed meanwhile."""
+async def run(
+    path: str, arguments: list[str] = [], timeout: float = 30, until: str | None = None
+) -> dict[str, Any]:
+    """Runs a program under the server's root, served to the target as host:<path>: an ELF on
+    the EE, or, if its name ends in .irx, a module on the IOP. Waits up to `timeout` seconds
+    for it to end, or returns as soon as it has printed the text `until`, if that's given.
+
+    Returns its `state` and everything it printed as `output`. For an ELF the state is
+    "exited" with an `exit_code`, "crashed" with the `exception` (what, where and the
+    registers), or "running" if it hasn't ended, in which case `output` and `stop` carry on
+    from there. Not every target can tell that a program has ended: one that can't leaves it
+    "running", and `until` is the way to know it's done. For a module the state is "loaded",
+    with its number and what its start returned."""
     name = path.split(":", 1)[-1]
     if not session.files.path(name).is_file():
         raise ValueError(f"run: no file {name} under {session.files.root}")
+    processor = p.Space.IOP if name.lower().endswith(".irx") else p.Space.EE
     with explained("run"):
-        outcome = await session.run(f"host:{name}", arguments, timeout)
+        outcome = await session.run(f"host:{name}", arguments, timeout, processor, until)
     session.record("run", {"path": name, "arguments": arguments},
                    {k: v for k, v in outcome.items() if k != "output"})  # fmt: skip
     return outcome

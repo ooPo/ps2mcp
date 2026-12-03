@@ -1,23 +1,36 @@
 #!/bin/sh
 # Builds what runs on a PlayStation 2 into build/console: ps2mcp.irx, the module resident on
 # the IOP, and ps2mcp.elf, the loader that starts the network and the module, with both and
-# PS2SDK's network modules inside it. Uses the pinned toolchain container (scripts/ps2dev).
+# PS2SDK's modules inside it; and into build/console/tests, two programs to try RUN with.
+# Uses the pinned toolchain container (scripts/ps2dev).
+#
+# The loader is linked at 0x01a00000, six megabytes below the top of the EE's memory, so
+# that a program loaded at 0x00100000 doesn't land on it.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
-mkdir -p "$root/build/console"
+mkdir -p "$root/build/console/tests"
 exec "$root/scripts/ps2dev" sh -euc '
 out=build/console
 iop="-D_IOP -fno-builtin -G0 -Os -Wall -Werror -msoft-float -mno-explicit-relocs \
-    -I$PS2SDK/iop/include -I$PS2SDK/common/include -Iconsole"
-mipsel-none-elf-gcc $iop -c console/iop/ps2mcp.c -o $out/ps2mcp.o
-{ echo "#include \"irx_imports.h\""; cat console/iop/imports.lst; } > $out/build-imports.c
-mipsel-none-elf-gcc $iop -Iconsole/iop -fno-toplevel-reorder -c $out/build-imports.c -o $out/imports.o
-mipsel-none-elf-gcc -T$PS2SDK/iop/startup/linkfile -Os -o $out/ps2mcp.iop.elf \
-    $out/ps2mcp.o $out/imports.o -nostdlib -dc -r
-mipsel-none-elf-strip --strip-unneeded --remove-section=.pdr --remove-section=.comment \
-    --remove-section=.mdebug.abi32 --remove-section=.gnu.attributes \
-    -o $out/ps2mcp.stripped.elf $out/ps2mcp.iop.elf
-iopfixup --rb --irx1 --allow-zero-text -o $out/ps2mcp.irx $out/ps2mcp.stripped.elf
+    -I$PS2SDK/iop/include -I$PS2SDK/common/include -Iconsole -Iconsole/iop"
+ee="-O2 -G0 -Wall -Werror -D_EE -I$PS2SDK/ee/include -I$PS2SDK/common/include -Iconsole \
+    -L$PS2SDK/ee/lib -Wl,-zmax-page-size=128"
+
+# irx <name> <source> <imports>: a module for the IOP, as PS2SDK builds one.
+irx() {
+    mipsel-none-elf-gcc $iop -c $2 -o $out/$1.o
+    { echo "#include \"irx_imports.h\""; cat $3; } > $out/$1-imports.c
+    mipsel-none-elf-gcc $iop -fno-toplevel-reorder -c $out/$1-imports.c -o $out/$1-imports.o
+    mipsel-none-elf-gcc -T$PS2SDK/iop/startup/linkfile -Os -o $out/$1.iop.elf \
+        $out/$1.o $out/$1-imports.o -nostdlib -dc -r
+    mipsel-none-elf-strip --strip-unneeded --remove-section=.pdr --remove-section=.comment \
+        --remove-section=.mdebug.abi32 --remove-section=.gnu.attributes \
+        -o $out/$1.stripped.elf $out/$1.iop.elf
+    iopfixup --rb --irx1 --allow-zero-text -o $4 $out/$1.stripped.elf
+}
+
+irx ps2mcp console/iop/ps2mcp.c console/iop/imports.lst $out/ps2mcp.irx
+irx hello_iop console/tests/hello_iop.c console/tests/hello_iop.lst $out/tests/hello_iop.irx
 
 bin2c $PS2SDK/iop/irx/ps2dev9.irx $out/dev9_irx.c dev9_irx
 bin2c $PS2SDK/iop/irx/netman.irx $out/netman_irx.c netman_irx
@@ -25,10 +38,13 @@ bin2c $PS2SDK/iop/irx/smap.irx $out/smap_irx.c smap_irx
 bin2c $PS2SDK/iop/irx/ps2ip-nm.irx $out/ps2ip_irx.c ps2ip_irx
 bin2c $PS2SDK/iop/irx/ioptrap.irx $out/ioptrap_irx.c ioptrap_irx
 bin2c $out/ps2mcp.irx $out/ps2mcp_irx.c ps2mcp_irx
-mips64r5900el-ps2-elf-gcc -O2 -G0 -Wall -Werror -D_EE -I$PS2SDK/ee/include \
-    -I$PS2SDK/common/include -Iconsole -T$PS2SDK/ee/startup/linkfile -L$PS2SDK/ee/lib \
-    -Wl,-zmax-page-size=128 console/ee/loader.c $out/dev9_irx.c $out/netman_irx.c \
-    $out/smap_irx.c $out/ps2ip_irx.c $out/ioptrap_irx.c $out/ps2mcp_irx.c -o $out/ps2mcp.elf \
-    -lpatches -ldebug -lkernel
-ls -l $out/ps2mcp.irx $out/ps2mcp.elf
+sed "s/\.text 0x00100000:/.text 0x01a00000:/" $PS2SDK/ee/startup/linkfile > $out/linkfile
+grep -q 0x01a00000 $out/linkfile
+mips64r5900el-ps2-elf-gcc $ee -T$out/linkfile console/ee/loader.c $out/dev9_irx.c \
+    $out/netman_irx.c $out/smap_irx.c $out/ps2ip_irx.c $out/ioptrap_irx.c $out/ps2mcp_irx.c \
+    -o $out/ps2mcp.elf -lpatches -ldebug -lkernel
+mips64r5900el-ps2-elf-gcc $ee -T$PS2SDK/ee/startup/linkfile console/tests/hello_ee.c \
+    -o $out/tests/hello_ee.elf -lkernel
+mips64r5900el-ps2-elf-readelf -l $out/ps2mcp.elf | grep LOAD
+ls -l $out/ps2mcp.irx $out/ps2mcp.elf $out/tests/hello_iop.irx $out/tests/hello_ee.elf
 '

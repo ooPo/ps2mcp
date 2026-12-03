@@ -1,7 +1,7 @@
 # The wire protocol
 
-Version 0.1. **A draft**: the console's side has only begun (`console/`, not yet run on a
-console), and this will change as that's written. `src/ps2mcp/protocol.py` has its numbers, and `src/ps2mcp/mock.py`
+Version 0.1. **A draft**: the console's side (`console/`) answers part of it, and it will
+change as the rest is written. `src/ps2mcp/protocol.py` has its numbers, and `src/ps2mcp/mock.py`
 is a target that answers it.
 
 This is what passes between the **host** (the computer running the MCP server) and a **target**
@@ -155,6 +155,14 @@ and replies once it has started: OK, or NOT_FOUND, BAD_REQUEST for a file that i
 or BUSY. What the program prints then comes as TTY events, and its end as one EXIT or EXCEPTION
 event.
 
+A module for the IOP is different: it's over when its start function returns, so there's no
+event to follow, and the reply's body is the module's number and what the start returned, 32
+bits each.
+
+A target that can't tell when a program has ended sends no EXIT or EXCEPTION, and answers the
+next RUN for that processor with BUSY. The console's stub is one, for now: once a program has
+the EE, only a reset gets it back.
+
 ### STOP (0x0202)
 
 Ends the program that's running, with no EXIT event, and leaves the target idle.
@@ -237,7 +245,7 @@ Frames from the target with the EVENT flag and an id of 0.
 
 | Type | | Payload |
 |---|---|---|
-| 0x0501 | TTY | The source, a byte (0 the EE, 1 the IOP), and three reserved; the text printed |
+| 0x0501 | TTY | The source, a byte (0 the EE, 1 the IOP), and three reserved; the text printed. A console sends 0 for both: the EE's printing reaches it through the IOP's console, where the two can't be told apart |
 | 0x0502 | EXIT | The program's exit code, signed |
 | 0x0503 | EXCEPTION | Below |
 

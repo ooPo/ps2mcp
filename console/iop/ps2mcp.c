@@ -1,55 +1,202 @@
 // ps2mcp.irx: the module resident on the IOP. It holds the network's end of the link and
 // answers the wire protocol (docs/protocol.md), one host at a time.
 //
-// So far it answers HELLO, PING, and READ and WRITE in the IOP's address space. Everything
-// else gets UNSUPPORTED.
+// It answers HELLO, PING, READ and WRITE in the IOP's address space, and RUN, for a module on
+// the IOP or a program on the EE. It gives the IOP two devices: host:, whose files are the
+// host's, asked for over the link, and tty:, whose writes go to the host as TTY events, so
+// what any program prints is seen there. A third, ps2mcp:, is how the loader on the EE tells
+// this module things.
 //
 // An access that raises an exception (an address error, a bus error) is caught and answered
 // with FAULT. PS2SDK's ioptrap.irx, loaded before this, hands the exception to on_fault, which
 // sends the thread to a landing that jumps back to where the access was started from.
 //
 // Its arguments are the console's address, netmask and gateway, as dotted numbers, and then
-// the address of a word of the IOP's memory, in hexadecimal, which it adds one to ten times a
-// second for as long as its threads are running. The loader watches that word from the EE, and
-// tries to start the IOP again if it stops. (An IOP that died of an exception didn't come back
-// that way on a console, so the watch is for threads that hang, if it's for anything.)
+// the address, in hexadecimal, of the buffer on the EE the loader takes a program's arguments
+// in.
+//
+// Threads: the listener reads every frame from the link, answers what's quick itself, and
+// hands a reply to a host: request to the thread waiting for it. The runner does RUN, which
+// can't be done on the listener: loading a program reads host: files, whose replies the
+// listener has to be free to read. The talker sends what tty: has been given.
 
+#include <intrman.h>
+#include <ioman.h>
 #include <ioptrap.h>
 #include <irx.h>
+#include <kerr.h>
 #include <loadcore.h>
+#include <modload.h>
 #include <ps2ip.h>
 #include <setjmp.h>
+#include <sifcmd.h>
 #include <stdio.h>
 #include <sysclib.h>
 #include <sysmem.h>
 #include <thbase.h>
+#include <thsemap.h>
 
 #include "protocol.h"
 
 #define MODNAME "ps2mcp"
-#define VERSION "0.1.0"
-IRX_ID(MODNAME, 0, 1);
+#define VERSION "0.2.0"
+IRX_ID(MODNAME, 0, 2);
 
 // The most payload a frame carries either way. The host is told, and asks for no more.
 #define MAX_PAYLOAD 16384
+#define FILE_CHUNK 8192
+#define RUN_MAX 512
+#define TTY_RING 4096
 
 static unsigned char request[MAX_PAYLOAD] __attribute__((aligned(4)));
 
-// A reply as it's sent: the header, the status, the body.
-static struct {
-    struct p2mc_header header;
+// A reply's payload: the status, then the body.
+struct reply {
     int status;
     unsigned char body[MAX_PAYLOAD - 4];
-} reply __attribute__((aligned(4)));
+};
+static struct reply reply __attribute__((aligned(4)));
 
 static char addresses[3][16];
-static volatile unsigned int *heartbeat;
+static int link = -1; // the socket a host is on, or -1
+static int send_lock;
+
+// ---------------------------------------------------------------------------------------
+// The link.
 
 static unsigned int processor_id(void) {
     unsigned int value;
     __asm__ volatile("mfc0 %0, $15" : "=r"(value));
     return value;
 }
+
+static int semaphore(int initial) {
+    iop_sema_t sema;
+    sema.attr = 0;
+    sema.option = 0;
+    sema.initial = initial;
+    sema.max = 1;
+    return CreateSema(&sema);
+}
+
+static int receive(int sock, void *to, int size) {
+    unsigned char *at = to;
+    while (size > 0) {
+        int got = lwip_recv(sock, at, size, 0);
+        if (got <= 0)
+            return -1;
+        at += got;
+        size -= got;
+    }
+    return 0;
+}
+
+// Takes bytes off the link that there's nowhere to put.
+static int discard(int sock, unsigned int size) {
+    static unsigned char waste[256];
+    while (size) {
+        unsigned int some = size < sizeof(waste) ? size : sizeof(waste);
+        if (receive(sock, waste, some))
+            return -1;
+        size -= some;
+    }
+    return 0;
+}
+
+static int transmit(int sock, const void *from, int size) {
+    const unsigned char *at = from;
+    while (size > 0) {
+        int sent = lwip_send(sock, (void *)at, size, 0);
+        if (sent <= 0)
+            return -1;
+        at += sent;
+        size -= sent;
+    }
+    return 0;
+}
+
+// Sends a frame whose payload is in up to two pieces. Any thread may; one at a time.
+static int send_frame(int type, int flags, unsigned int id, const void *first, int first_size,
+                      const void *second, int second_size) {
+    struct p2mc_header header;
+    int sock, failed;
+
+    WaitSema(send_lock);
+    sock = link;
+    header.magic = P2MC_MAGIC;
+    header.type = type;
+    header.flags = flags;
+    header.id = id;
+    header.length = first_size + second_size;
+    failed = sock < 0 || transmit(sock, &header, sizeof(header)) ||
+             (first_size && transmit(sock, first, first_size)) ||
+             (second_size && transmit(sock, second, second_size));
+    SignalSema(send_lock);
+    return failed ? -1 : 0;
+}
+
+// ---------------------------------------------------------------------------------------
+// Requests to the host, for its files. One at a time: the thread that asks waits for the
+// listener to read the reply, which it reads straight into the asker's buffer.
+
+static int call_lock, call_done;
+static volatile int call_waiting;
+static unsigned int call_id;
+static void *call_buffer;
+static int call_capacity, call_status, call_length;
+
+// Returns the length of the reply's body, of which up to `capacity` bytes are in `out`, or a
+// status below zero.
+static int host_call(int type, const void *head, int head_size, const void *data, int data_size,
+                     void *out, int capacity) {
+    int result;
+    if (link < 0)
+        return P2MC_IO;
+    WaitSema(call_lock);
+    call_buffer = out;
+    call_capacity = capacity;
+    call_id++;
+    call_waiting = 1;
+    if (send_frame(type, 0, call_id, head, head_size, data, data_size) < 0) {
+        call_waiting = 0;
+        SignalSema(call_lock);
+        return P2MC_IO;
+    }
+    WaitSema(call_done);
+    result = call_status < 0 ? call_status : call_length;
+    SignalSema(call_lock);
+    return result;
+}
+
+// The listener's part: a reply has come, with its header read.
+static int take_reply(int sock, const struct p2mc_header *header) {
+    int status, length, kept;
+    if (!call_waiting || header->id != call_id || header->length < 4)
+        return discard(sock, header->length);
+    if (receive(sock, &status, 4))
+        return -1;
+    length = header->length - 4;
+    kept = length < call_capacity ? length : call_capacity;
+    if ((kept && receive(sock, call_buffer, kept)) || discard(sock, length - kept))
+        return -1;
+    call_status = status;
+    call_length = kept;
+    call_waiting = 0;
+    SignalSema(call_done);
+    return 0;
+}
+
+// The link has dropped: whoever is waiting for the host is told it isn't coming.
+static void abandon_call(void) {
+    if (call_waiting) {
+        call_status = P2MC_IO;
+        call_waiting = 0;
+        SignalSema(call_done);
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// Memory, with faults caught.
 
 // Set while an access to memory is under way, with where to go back to if it faults.
 static volatile int guarded;
@@ -68,30 +215,6 @@ static void on_fault(exception_type_t type, exception_frame_t *frame) {
         return;
     guarded = 0;
     frame->epc = (u32)fault_landing - (frame->cause & 0x80000000 ? 0 : 4);
-}
-
-static int receive(int sock, void *to, int size) {
-    unsigned char *at = to;
-    while (size > 0) {
-        int got = lwip_recv(sock, at, size, 0);
-        if (got <= 0)
-            return -1;
-        at += got;
-        size -= got;
-    }
-    return 0;
-}
-
-static int transmit(int sock, const void *from, int size) {
-    const unsigned char *at = from;
-    while (size > 0) {
-        int sent = lwip_send(sock, (void *)at, size, 0);
-        if (sent <= 0)
-            return -1;
-        at += sent;
-        size -= sent;
-    }
-    return 0;
 }
 
 // The bytes an access to memory covers, or a status below zero if it isn't one this can make.
@@ -170,6 +293,248 @@ static int write_memory(const struct p2mc_memory *memory, const unsigned char *d
     return 0;
 }
 
+// ---------------------------------------------------------------------------------------
+// tty: what's written to the console goes to the host. A write only puts bytes in a ring, so
+// it can come from any thread, or from an interrupt; the talker sends them.
+
+static char tty_ring[TTY_RING];
+static volatile unsigned int tty_in, tty_out;
+static int tty_sema;
+
+static int tty_write(iop_file_t *file, void *data, int size) {
+    int state, i;
+    (void)file;
+    if (guarded)
+        return size; // ioptrap's account of a fault that's being caught
+    CpuSuspendIntr(&state);
+    for (i = 0; i < size && tty_in - tty_out < TTY_RING; i++)
+        tty_ring[tty_in++ % TTY_RING] = ((char *)data)[i];
+    CpuResumeIntr(state);
+    if (QueryIntrContext())
+        iSignalSema(tty_sema);
+    else
+        SignalSema(tty_sema);
+    return size;
+}
+
+static void talker(void *unused) {
+    static struct {
+        unsigned int source;
+        char text[1024];
+    } event;
+    (void)unused;
+    for (;;) {
+        WaitSema(tty_sema);
+        while (link >= 0 && tty_in != tty_out) {
+            int state, size = 0;
+            CpuSuspendIntr(&state);
+            while (tty_in != tty_out && size < (int)sizeof(event.text))
+                event.text[size++] = tty_ring[tty_out++ % TTY_RING];
+            CpuResumeIntr(state);
+            event.source = 0;
+            if (send_frame(P2MC_TTY, P2MC_FLAG_EVENT, 0, &event, 4 + size, NULL, 0) < 0)
+                break;
+        }
+    }
+}
+
+static int device_ok() {
+    return 0;
+}
+
+static int device_no() {
+    return -1;
+}
+
+static iop_device_ops_t tty_ops = {
+    (void *)device_ok, (void *)device_ok, (void *)device_no, (void *)device_ok, (void *)device_ok,
+    (void *)device_no, tty_write,         (void *)device_no, (void *)device_no, (void *)device_no,
+    (void *)device_no, (void *)device_no, (void *)device_no, (void *)device_no, (void *)device_no,
+    (void *)device_no, (void *)device_no,
+};
+
+static iop_device_t tty_device = {"tty", IOP_DT_CHAR | IOP_DT_CONS, 1, "ps2mcp's console", &tty_ops};
+
+// ---------------------------------------------------------------------------------------
+// host: the host's files.
+
+static int host_open(iop_file_t *file, const char *name, int flags) {
+    // The IOP's flags: 1 to read, 2 to write, 0x100 to append, 0x200 to create, 0x400 to empty.
+    unsigned int ours = (flags & 3) | (flags & 0x100 ? 4 : 0) | (flags & 0x200 ? 8 : 0) |
+                        (flags & 0x400 ? 16 : 0);
+    int fd;
+    int result = host_call(P2MC_FILE_OPEN, &ours, 4, name, strlen(name) + 1, &fd, 4);
+    if (result != 4)
+        return result == P2MC_NOT_FOUND ? -2 : -5; // ENOENT, EIO
+    file->privdata = (void *)fd;
+    return 0;
+}
+
+static int host_close(iop_file_t *file) {
+    int fd = (int)file->privdata;
+    return host_call(P2MC_FILE_CLOSE, &fd, 4, NULL, 0, NULL, 0) < 0 ? -5 : 0;
+}
+
+static int host_read(iop_file_t *file, void *to, int size) {
+    int done = 0;
+    while (done < size) {
+        int head[2], got;
+        head[0] = (int)file->privdata;
+        head[1] = size - done < FILE_CHUNK ? size - done : FILE_CHUNK;
+        got = host_call(P2MC_FILE_READ, head, 8, NULL, 0, (char *)to + done, head[1]);
+        if (got < 0)
+            return -5;
+        done += got;
+        if (got < head[1])
+            break;
+    }
+    return done;
+}
+
+static int host_write(iop_file_t *file, void *from, int size) {
+    int done = 0;
+    while (done < size) {
+        int fd = (int)file->privdata, written;
+        int some = size - done < FILE_CHUNK ? size - done : FILE_CHUNK;
+        if (host_call(P2MC_FILE_WRITE, &fd, 4, (char *)from + done, some, &written, 4) != 4)
+            return -5;
+        done += written;
+        if (written < some)
+            break;
+    }
+    return done;
+}
+
+static int host_lseek(iop_file_t *file, int offset, int whence) {
+    int head[3], position;
+    head[0] = (int)file->privdata;
+    head[1] = offset;
+    head[2] = whence;
+    if (host_call(P2MC_FILE_SEEK, head, 12, NULL, 0, &position, 4) != 4)
+        return -5;
+    return position;
+}
+
+static iop_device_ops_t host_ops = {
+    (void *)device_ok, (void *)device_ok, (void *)device_no, host_open,         host_close,
+    host_read,         host_write,        host_lseek,        (void *)device_no, (void *)device_no,
+    (void *)device_no, (void *)device_no, (void *)device_no, (void *)device_no, (void *)device_no,
+    (void *)device_no, (void *)device_no,
+};
+
+static iop_device_t host_device = {"host", IOP_DT_FS, 1, "the host's files", &host_ops};
+
+// ---------------------------------------------------------------------------------------
+// ps2mcp: what the loader on the EE writes to this module. A write is a record: a word saying
+// what it is, and then what it has to say.
+
+#define RECORD_STARTED 1 // a status: the program asked for was started, or why not
+
+static int exec_done;
+static volatile int exec_status;
+static volatile int ee_idle; // the loader is there, waiting to be given a program
+
+static int control_write(iop_file_t *file, void *data, int size) {
+    int words[2];
+    (void)file;
+    if (size >= 8) {
+        memcpy(words, data, 8);
+        if (words[0] == RECORD_STARTED) {
+            exec_status = words[1];
+            SignalSema(exec_done);
+        }
+    }
+    return size;
+}
+
+static iop_device_ops_t control_ops = {
+    (void *)device_ok, (void *)device_ok, (void *)device_no, (void *)device_ok, (void *)device_ok,
+    (void *)device_no, control_write,     (void *)device_no, (void *)device_no, (void *)device_no,
+    (void *)device_no, (void *)device_no, (void *)device_no, (void *)device_no, (void *)device_no,
+    (void *)device_no, (void *)device_no,
+};
+
+static iop_device_t control_device = {"ps2mcp", IOP_DT_CHAR, 1, "the loader's word", &control_ops};
+
+// ---------------------------------------------------------------------------------------
+// RUN.
+
+// The command the loader on the EE takes a program to start by, with the program's arguments
+// sent along to its buffer.
+#define SIF_EXEC 20
+
+static int run_sema;
+static volatile int run_busy;
+static unsigned int run_id;
+static int run_size;
+static unsigned char run_request[RUN_MAX] __attribute__((aligned(16)));
+static void *ee_buffer;
+
+// Loads and starts a module on the IOP. The body is its number and what its start returned.
+static int run_module(const char *arguments, int size, int *body) {
+    int path_size = strlen(arguments) + 1;
+    int result = 0;
+    int id = LoadStartModule(arguments, size - path_size, arguments + path_size, &result);
+    if (id == KE_NOFILE)
+        return P2MC_NOT_FOUND;
+    if (id == KE_ILLEGAL_OBJECT)
+        return P2MC_BAD_REQUEST;
+    if (id < 0)
+        return P2MC_IO;
+    body[0] = id;
+    body[1] = result;
+    return 8;
+}
+
+// Has the loader on the EE load and start a program, and waits to hear that it did.
+static int run_program(void) {
+    static struct {
+        SifCmdHeader_t header;
+        int size;
+        int unused[3];
+    } command __attribute__((aligned(16)));
+
+    if (!ee_idle || !ee_buffer)
+        return P2MC_BUSY;
+    command.size = run_size;
+    sceSifSendCmd(SIF_EXEC, &command, sizeof(command), run_request, ee_buffer, RUN_MAX);
+    WaitSema(exec_done);
+    if (exec_status == P2MC_OK)
+        ee_idle = 0; // the program has the EE now
+    return exec_status;
+}
+
+static void runner(void *unused) {
+    static struct {
+        int status;
+        int body[2];
+    } answer;
+    (void)unused;
+    for (;;) {
+        int result, argc, size;
+        const char *arguments;
+
+        WaitSema(run_sema);
+        argc = run_request[2] | run_request[3] << 8;
+        arguments = (const char *)run_request + 4;
+        size = run_size - 4;
+        if (size < 2 || argc < 1 || arguments[size - 1] != 0)
+            result = P2MC_BAD_REQUEST;
+        else if (run_request[0] == P2MC_SPACE_IOP)
+            result = run_module(arguments, size, answer.body);
+        else if (run_request[0] == P2MC_SPACE_EE)
+            result = run_program();
+        else
+            result = P2MC_BAD_REQUEST;
+        answer.status = result < 0 ? result : P2MC_OK;
+        send_frame(P2MC_RUN, P2MC_FLAG_REPLY, run_id, &answer, 4 + (result > 0 ? result : 0), NULL, 0);
+        run_busy = 0;
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// The listener.
+
 // Answers a request into reply.body. Returns the body's length, or a status below zero.
 static int answer(int type, int length) {
     switch (type) {
@@ -179,7 +544,8 @@ static int answer(int type, int length) {
             return P2MC_BAD_REQUEST;
         words[0] = P2MC_VERSION_MAJOR | P2MC_VERSION_MINOR << 16;
         words[1] = P2MC_KIND_CONSOLE;
-        words[2] = P2MC_CAP_MEMORY_IOP | P2MC_CAP_LIVE;
+        words[2] = P2MC_CAP_MEMORY_IOP | P2MC_CAP_LIVE | P2MC_CAP_RUN_IOP | P2MC_CAP_RUN_EE |
+                   P2MC_CAP_HOST_FILES;
         words[3] = 0;
         return 16 + sprintf((char *)reply.body + 16,
                             "stub=ps2mcp " VERSION "\niop_prid=0x%08x\niop_ram=%u\nmax_payload=%u\n",
@@ -211,30 +577,43 @@ static void serve(int sock) {
         int result;
         if (receive(sock, &header, sizeof(header)) || header.magic != P2MC_MAGIC)
             return;
+        if (header.flags & P2MC_FLAG_REPLY) {
+            if (take_reply(sock, &header))
+                return;
+            continue;
+        }
         if (header.length > MAX_PAYLOAD) {
             // Too much to hold: taken off the link and refused.
-            unsigned int left = header.length;
-            while (left) {
-                unsigned int some = left < MAX_PAYLOAD ? left : MAX_PAYLOAD;
-                if (receive(sock, request, some))
-                    return;
-                left -= some;
-            }
+            if (discard(sock, header.length))
+                return;
             result = P2MC_BAD_REQUEST;
         } else {
             if (receive(sock, request, header.length))
                 return;
-            if (header.flags & (P2MC_FLAG_REPLY | P2MC_FLAG_EVENT))
-                continue; // nothing here asks the host for anything yet
-            result = answer(header.type, header.length);
+            if (header.flags & P2MC_FLAG_EVENT)
+                continue;
+            if (header.type == P2MC_RUN) {
+                // The runner's, which answers it when it's done.
+                if (run_busy) {
+                    result = P2MC_BUSY;
+                } else if (header.length < 5 || header.length > RUN_MAX) {
+                    result = P2MC_BAD_REQUEST;
+                } else {
+                    run_busy = 1;
+                    run_id = header.id;
+                    run_size = header.length;
+                    memset(run_request, 0, RUN_MAX);
+                    memcpy(run_request, request, header.length);
+                    SignalSema(run_sema);
+                    continue;
+                }
+            } else {
+                result = answer(header.type, header.length);
+            }
         }
-        reply.header.magic = P2MC_MAGIC;
-        reply.header.type = header.type;
-        reply.header.flags = P2MC_FLAG_REPLY;
-        reply.header.id = header.id;
-        reply.header.length = 4 + (result > 0 ? result : 0);
         reply.status = result < 0 ? result : P2MC_OK;
-        if (transmit(sock, &reply, sizeof(reply.header) + reply.header.length))
+        if (send_frame(header.type, P2MC_FLAG_REPLY, header.id, &reply, 4 + (result > 0 ? result : 0),
+                       NULL, 0))
             return;
     }
 }
@@ -275,27 +654,25 @@ static void listener(void *unused) {
             continue;
         }
         lwip_setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+        link = sock;
+        SignalSema(tty_sema); // what was printed while nobody was listening
         serve(sock);
+        // Nothing is sent once the link is marked down, and nobody is mid-send when it closes.
+        WaitSema(send_lock);
+        link = -1;
+        SignalSema(send_lock);
+        abandon_call();
         lwip_close(sock);
     }
 }
 
-// Runs below the listener, so a listener that never lets go of the processor stops it too.
-static void beat(void *unused) {
-    (void)unused;
-    for (;;) {
-        ++*heartbeat;
-        DelayThread(100 * 1000);
-    }
-}
-
-static int start_thread(void (*entry)(void *), int priority) {
+static int start_thread(void (*entry)(void *), int priority, int stack) {
     iop_thread_t thread;
     int id;
     thread.attr = TH_C;
     thread.option = 0;
     thread.thread = entry;
-    thread.stacksize = 0x2000;
+    thread.stacksize = stack;
     thread.priority = priority;
     id = CreateThread(&thread);
     return id < 0 || StartThread(id, NULL) < 0 ? -1 : 0;
@@ -311,18 +688,36 @@ int _start(int argc, char *argv[]) {
     }
     if (argc < 4)
         addresses[0][0] = 0;
+    if (argc >= 5) {
+        ee_buffer = (void *)strtoul(argv[4], NULL, 16);
+        ee_idle = ee_buffer != NULL;
+    }
 
-    if (argc >= 5)
-        heartbeat = (volatile unsigned int *)strtoul(argv[4], NULL, 16);
+    send_lock = semaphore(1);
+    call_lock = semaphore(1);
+    call_done = semaphore(0);
+    tty_sema = semaphore(0);
+    run_sema = semaphore(0);
+    exec_done = semaphore(0);
 
     set_exception_handler(EXCEPTION_AdEL, on_fault);
     set_exception_handler(EXCEPTION_AdES, on_fault);
     set_exception_handler(EXCEPTION_IBE, on_fault);
     set_exception_handler(EXCEPTION_DBE, on_fault);
 
-    if (start_thread(listener, 0x40) < 0)
+    // The console: whatever had it lets go, and descriptors 0 and 1 are opened on ours.
+    close(0);
+    close(1);
+    DelDrv("tty");
+    AddDrv(&tty_device);
+    open("tty00:", O_RDONLY);
+    open("tty00:", O_WRONLY);
+    DelDrv("host");
+    AddDrv(&host_device);
+    AddDrv(&control_device);
+
+    if (start_thread(listener, 0x40, 0x2000) < 0 || start_thread(runner, 0x48, 0x4000) < 0 ||
+        start_thread(talker, 0x44, 0x1000) < 0)
         return MODULE_NO_RESIDENT_END;
-    if (heartbeat)
-        start_thread(beat, 0x60);
     return MODULE_RESIDENT_END;
 }

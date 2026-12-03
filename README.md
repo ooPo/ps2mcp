@@ -27,28 +27,31 @@ Early. What exists is the host's side and the protocol:
 - The MCP server, with the tools below.
 - A mock target, which answers the protocol with no console behind it.
 
-The console's side has begun, and its first part has run on a PlayStation 2 (a
-SCPH-30001, over its network adapter):
+The console's side replaces ps2link for the part that's written, and that part has run on a
+PlayStation 2 (a SCPH-30001, over its network adapter):
 
-- `ps2mcp.irx`, a module resident on the IOP that answers the protocol over TCP: so far HELLO,
-  PING, and memory in the IOP's address space, a megabyte a second. An access that faults (a
-  bus error, an address error) is caught and answered with FAULT in 3 ms, and the console
-  carries on. All run on the console.
-- `ps2mcp.elf`, the loader: it restarts the IOP, loads the network's modules and `ps2mcp.irx`
-  from inside itself, and shows the address it's listening on. The address is its arguments,
-  or `IPCONFIG.DAT`'s, looked for beside the loader and then in `mc0:/SYS-CONF` as ps2link
-  does (reading the file isn't yet run).
+- `ps2mcp.irx`, a module resident on the IOP, answers the protocol over TCP:
+  - memory in the IOP's address space, a megabyte a second, with an access that faults (a bus
+    error, an address error) caught and answered with FAULT in 3 ms;
+  - `host:` files for any program on the console, fetched from the host over the link;
+  - everything printed to the console, sent to the host;
+  - modules for the IOP loaded from the host and started: 20 ms for a small one;
+  - programs for the EE: a small ELF loaded from the host and printing in a quarter of a second.
+- `ps2mcp.elf`, the loader, restarts the IOP, loads the network's modules and `ps2mcp.irx` from
+  inside itself, shows the address it's listening on, and then stays, high in memory, to load
+  the programs the module passes it. The address is its arguments, or `IPCONFIG.DAT`'s, looked
+  for beside the loader and then in `mc0:/SYS-CONF` as ps2link does (reading the file isn't
+  yet run on a console).
 - `scripts/start-from-ps2link <address>` sends the loader to a console running ps2link and
   starts it at the address the console already has.
 
-The loader also watches a heartbeat the module keeps, to start the IOP again if it stops. That
-doesn't work for an IOP that has died of an exception: restarting the IOP is a message to the
-IOP, and the one time it was needed the loader got as far as saying it was starting the IOP
-again and no further. What saves a walk to the console is not dying, which is what catching
-faults is for.
+What it can't do yet is get the EE back. Once a program is started it has the EE for good:
+there's no word of its exit or its crash, and no `stop` or `reset`, so the console is reset by
+hand between programs, as it is with ps2link when a program hangs. A program says it's done
+by printing something `run` is told to wait for. An IOP that dies of an exception outside a
+caught access also needs the button: the EE can't restart an IOP in that state.
 
-Running programs, the EE's side, sequences and the picture are to come. See
-[the plan](#the-plan).
+The EE's memory, sequences and the picture are to come. See [the plan](#the-plan).
 
 ## Trying it
 
@@ -77,7 +80,11 @@ scripts/build-console
 ```
 
 builds `build/console/ps2mcp.elf` and `ps2mcp.irx` with PS2SDK, in the pinned
-`ps2dev/ps2dev` Docker image (`scripts/ps2dev` runs a command in it).
+`ps2dev/ps2dev` Docker image (`scripts/ps2dev` runs a command in it), and the test programs
+into `build/console/tests`.
+
+The loader can be tried in an emulator before a console: it found a write through a null
+pointer that a PS2 showed only as a TLB exception on its screen.
 
 ## The tools
 
@@ -87,7 +94,7 @@ builds `build/console/ps2mcp.elf` and `ps2mcp.irx` with PS2SDK, in the pinned
 | `read_memory`, `write_memory` | Values of 1, 2, 4, 8 or 16 bytes, each with one access of exactly that width: for hardware registers, in the EE's address space or the IOP's |
 | `dump_memory` | A block of memory as a hex dump, or saved to a file |
 | `measure` | A sequence of reads, writes, delays, waits and readings of the cycle counter, run back to back on the target with no traffic to the host between them |
-| `run` | Runs an ELF and waits for it: exited, crashed (with the exception) or still running |
+| `run` | Runs an ELF on the EE or a module on the IOP, and waits for it to end or to print a given text: exited, crashed (with the exception), loaded, or still running |
 | `output` | What's been printed since last asked |
 | `stop`, `reset` | Ends the program; puts the target back as it starts |
 | `screenshot` | The picture being shown |
@@ -121,6 +128,9 @@ of them:
 | `console/protocol.h` | The protocol's numbers, for C |
 | `console/iop/ps2mcp.c` | The module resident on the IOP |
 | `console/ee/loader.c` | The loader |
+| `console/tests/` | Two small programs to try `run` with |
+| `scripts/build-console`, `scripts/ps2dev` | Build the console's side in the pinned toolchain image |
+| `scripts/start-from-ps2link` | Starts ps2mcp on a console running ps2link |
 
 ## The plan
 

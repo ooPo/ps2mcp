@@ -202,21 +202,30 @@ class Session:
         data = reply[p.SEQUENCE_REPLY.size : p.SEQUENCE_REPLY.size + length]
         return sequence.decode(plan, data), done, failed
 
-    async def run(self, path, arguments=(), timeout=30.0):
-        """Starts a program and waits for it to end. Returns how it ended, or that it's still
-        running after the timeout."""
+    async def run(self, path, arguments=(), timeout=30.0, processor=p.Space.EE, until=None):
+        """Starts a program and waits for it to end, or to print `until`, or for the timeout.
+        Returns how things stand then, with what it printed. A module for the IOP is over once
+        its start returns, and what it gives is the module's number and what the start
+        returned."""
         await self.ensure()
         self.finished.clear()
         self.run_start = len(self.output)
-        payload = struct.pack("<BBH", p.Space.EE, 0, 1 + len(arguments))
+        payload = struct.pack("<BBH", processor, 0, 1 + len(arguments))
         payload += b"".join(a.encode() + b"\0" for a in (path, *arguments))
-        await self.request(p.Type.RUN, payload, timeout=60)
-        self.program = {"state": "running", "path": path}
-        try:
-            await asyncio.wait_for(self.finished.wait(), timeout)
-        except asyncio.TimeoutError:
-            pass
-        outcome = dict(self.program, output=self.output[self.run_start :])
+        reply = await self.request(p.Type.RUN, payload, timeout=60)
+        if processor == p.Space.IOP:
+            module, result = struct.unpack_from("<ii", reply) if len(reply) >= 8 else (None, None)
+            state = {"state": "loaded", "module": module, "start_returned": result}
+            timeout = min(timeout, 0.5) if until is None else timeout
+        else:
+            self.program = {"state": "running", "path": path}
+            state = None
+        deadline = asyncio.get_running_loop().time() + timeout
+        while not self.finished.is_set() and asyncio.get_running_loop().time() < deadline:
+            if until is not None and until in self.output[self.run_start :]:
+                break
+            await asyncio.sleep(0.02)
+        outcome = dict(state or self.program, output=self.output[self.run_start :])
         self.output_read = len(self.output)
         return outcome
 

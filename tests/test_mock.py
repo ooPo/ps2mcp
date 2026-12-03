@@ -175,6 +175,15 @@ async def test_a_program_that_hangs(session, tmp_path):
     assert (await structured("run", path="demo.elf"))["state"] == "exited"
 
 
+async def test_run_until_a_marker(session, tmp_path):
+    (tmp_path / "demo.elf").write_bytes(elf())
+    outcome = await structured(
+        "run", path="demo.elf", arguments=["--mock-hang"], timeout=20, until="entry 0x"
+    )
+    assert outcome["state"] == "running" and "entry 0x00100000" in outcome["output"]
+    await call("stop")
+
+
 async def test_what_cannot_be_run(session, tmp_path):
     (tmp_path / "notes.txt").write_text("not a program")
     assert "no file missing.elf" in await refused("run", path="missing.elf")
