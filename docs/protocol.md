@@ -106,6 +106,7 @@ A target may add others, and the host keeps them all.
 | 10 | DETERMINISTIC | The same requests from the same state give the same answers and times |
 | 11 | HOST_FILES | The target asks the host for `host:` files |
 | 12 | RESET | RESET |
+| 13 | SEQUENCE_IOP | SEQUENCE for the IOP as well as the EE |
 
 ### PING (0x0002)
 
@@ -184,7 +185,7 @@ link is silent meanwhile. This is what a measurement is made of.
 
 | Size | Field | |
 |---|---|---|
-| 1 | processor | 0 the EE (the IOP later) |
+| 1 | processor | 0 the EE, 1 the IOP if the target has SEQUENCE_IOP: which runs the steps, in its own address space |
 | 1 | flags | Bit 0: run with interrupts disabled |
 | 2 | | Reserved, 0 |
 | 4 | result limit | The most bytes of results to keep |
@@ -206,7 +207,7 @@ A value in a step takes its width rounded up to whole 32-bit words.
 | 1 | READ | Address | | The value, `width` bytes |
 | 2 | WRITE | Address | The value | |
 | 3 | DELAY | Cycles | | |
-| 4 | TIME | 0 | | The processor's cycle counter (the EE's Count), 4 bytes |
+| 4 | TIME | 0 | | The processor's cycle counter, 4 bytes: the EE's Count; for the IOP, which has none, a count of its 36.864 MHz system clock |
 | 5 | WAIT | Address | A timeout in cycles, 4 bytes; a mask; a value | The cycles waited, 4 bytes |
 | 6 | REPEAT | A count, 1 at least | | |
 | 7 | END | 0 | | |
@@ -230,6 +231,9 @@ What a sequence doesn't promise is that its steps cost nothing. Each step takes 
 cycles of its own. On a console, between one TIME and the next there are 61 cycles of the EE,
 now and then 113, and some 200 the first time round while the stub's code comes into the
 cache: measure what's wanted against an empty pair of TIMEs in the same sequence, and repeat.
+
+On a console's IOP the widths are 1, 2 and 4, the clock is one of its 32-bit timers that
+nothing else is using, and a step costs some 125 of its ticks.
 
 A console's limits: the steps and the results each fit a frame's payload, 16 KiB less a few
 bytes, and a sequence that has run for 25 seconds ends with TIMEOUT. With interrupts disabled

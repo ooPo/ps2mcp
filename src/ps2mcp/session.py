@@ -184,13 +184,13 @@ class Session:
             header = p.MEMORY_HEADER.pack(space, width, 0, address + done, len(piece) // size)
             await self.request(p.Type.WRITE, header + piece)
 
-    async def measure(self, steps, interrupts_off=False, timeout=30.0):
+    async def measure(self, steps, interrupts_off=False, timeout=30.0, processor=p.Space.EE):
         """Runs a sequence. Returns its results, how many steps were done, and the status it
         ended with if that wasn't OK."""
         ops, plan = sequence.encode(steps)
         limit = sum(result.width for result in plan)
         flags = p.SEQUENCE_IRQ_OFF if interrupts_off else 0
-        payload = p.SEQUENCE_HEADER.pack(p.Space.EE, flags, 0, limit) + ops
+        payload = p.SEQUENCE_HEADER.pack(processor, flags, 0, limit) + ops
         failed = None
         try:
             reply = await self.request(p.Type.SEQUENCE, payload, timeout)

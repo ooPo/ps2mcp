@@ -46,6 +46,17 @@ modload_IMPORTS_start
 I_LoadStartModule
 modload_IMPORTS_end
 
+timrman_IMPORTS_start
+I_AllocHardTimer
+I_SetTimerMode
+I_GetHardTimerIntrCode
+timrman_IMPORTS_end
+
+loadcore_IMPORTS_start
+I_FlushIcache
+I_FlushDcache
+loadcore_IMPORTS_end
+
 sifman_IMPORTS_start
 I_sceSifSetDma
 I_sceSifDmaStat

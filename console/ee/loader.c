@@ -576,7 +576,6 @@ static volatile int selftest_capture_status KEPT = 99;
 // What the registers held when a capture last went wrong, and at which wait: for finding
 // out why, by reading this as memory.
 unsigned int capture_trouble[8] KEPT = {0};
-unsigned int capture_rows KEPT = 0; // the most rows read at once, if not 0: for trying things
 
 static unsigned char capture_buffer[CAPTURE_MAX] __attribute__((aligned(64)));
 
@@ -701,8 +700,6 @@ static void serve_capture(struct memory_request *request, struct memory_reply *r
         return;
     }
     band = 0xffff * 16 / row_bytes; // the most rows a DMA's count of quadwords takes
-    if (capture_rows && capture_rows < band)
-        band = capture_rows;
     // A band must be whole quadwords, for the next to start where it ended.
     while (band > 1 && (band * row_bytes) % 16)
         band--;

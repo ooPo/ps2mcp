@@ -196,8 +196,8 @@ async def dump_memory(
 
 @tool
 async def measure(
-    steps: list[dict[str, Any]], interrupts_off: bool = False, note: str = ""
-) -> dict[str, Any]:
+    steps: list[dict[str, Any]], interrupts_off: bool = False, note: str = "", processor: str = "ee"
+) -> dict[str, Any]:  # fmt: skip
     """Runs a sequence of steps on the target back to back, with no traffic to the host
     between them, and returns each step's result in order. Use it when the order and timing
     of register accesses matter, as when finding out what the hardware does.
@@ -213,18 +213,25 @@ async def measure(
       {"op": "repeat", "count": N, "steps": [...]}              up to three deep
       {"op": "call", "address": A}                              calls code at A; what it returned
 
+    `processor` is "ee" or "iop": which runs the steps, and in whose address space. On the
+    IOP widths go up to 4, and the clock that `time`, `delay` and a wait's timeout count in
+    is a console's 36.864 MHz system clock, which is the IOP's own.
+
     `interrupts_off` runs it with interrupts disabled. `note` says what the measurement is
     for, and is kept with it in the journal. If a step fails, the results up to it are still
     returned, with `failed` saying why."""
     try:
         with explained("measure"):
-            results, done, failure = await session.measure(steps, interrupts_off)
+            results, done, failure = await session.measure(
+                steps, interrupts_off, processor=space_of(processor)
+            )
     except (KeyError, TypeError) as error:
         raise ValueError(f"measure: a step is missing or has a bad {error}") from None
     result: dict[str, Any] = {"steps_done": done, "results": results}
     if failure is not None:
         result["failed"] = str(failure)
-    session.record("measure", {"steps": steps, "interrupts_off": interrupts_off}, result, note)
+    asked = {"steps": steps, "interrupts_off": interrupts_off, "processor": processor.lower()}
+    session.record("measure", asked, result, note)
     return result
 
 

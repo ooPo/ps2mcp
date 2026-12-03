@@ -56,6 +56,7 @@ enum {
 #define P2MC_CAP_DETERMINISTIC (1 << 10)
 #define P2MC_CAP_HOST_FILES (1 << 11)
 #define P2MC_CAP_RESET (1 << 12)
+#define P2MC_CAP_SEQUENCE_IOP (1 << 13)
 
 #define P2MC_KIND_CONSOLE 1
 #define P2MC_SPACE_EE 0

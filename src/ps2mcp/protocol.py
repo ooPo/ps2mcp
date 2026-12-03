@@ -76,6 +76,7 @@ class Cap(enum.IntFlag):
     DETERMINISTIC = 1 << 10  # the same requests give the same answers and times
     HOST_FILES = 1 << 11
     RESET = 1 << 12
+    SEQUENCE_IOP = 1 << 13  # SEQUENCE for the IOP too
 
 
 class Kind(enum.IntEnum):
