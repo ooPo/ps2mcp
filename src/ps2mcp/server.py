@@ -66,8 +66,8 @@ def explained(what):
             p.Status.TIMEOUT: "the target gave up waiting",
             p.Status.FAULT: "the access raised an exception on the target",
         }
-        if error.status == p.Status.BAD_REQUEST and what in ("resume", "step", "registers", "set_register"):
-            reasons[error.status] = "no program is held: `run` one with a breakpoint set, or with `hold`"
+        if error.status == p.Status.BAD_REQUEST and what in ("resume", "step", "registers", "set_register", "halt"):
+            reasons[error.status] = "no program is held (or, for `halt`, running): `run` one with a breakpoint set, or with `hold`"
         raise ValueError(f"{what}: {reasons.get(error.status, error)}") from None
 
 
@@ -284,6 +284,20 @@ async def breakpoint(address: int | str, remove: bool = False) -> dict[str, Any]
     with explained("breakpoint"):
         await session.set_breakpoint(number(address), remove)
     return {"breakpoints": [hexadecimal(a, 4) for a in sorted(session.breakpoints)]}
+
+
+@tool
+async def halt() -> dict[str, Any]:
+    """Holds the program that's running, wherever it is, as a breakpoint there would: the
+    state is "held", and `registers`, `step` and `resume` follow. A console holds it at the
+    next instruction one of its threads does. A program whose threads are all waiting (for
+    a semaphore, the next frame) is still "running" when this returns, and is held when one
+    next runs; one that's waiting for good is ended with `stop`."""
+    with explained("halt"):
+        outcome = await session.halt()
+    if outcome["state"] == "running":
+        outcome["note"] = "none of its threads ran: it'll be held when one does"
+    return outcome
 
 
 @tool

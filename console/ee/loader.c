@@ -172,6 +172,7 @@ static char *restart_arguments[] KEPT = {restart_name};
 extern void crash_vector(void);
 extern void program_shim(void);
 extern void frame_resume(void *frame) __attribute__((noreturn));
+extern void halt_vector(void);
 struct frame {
     unsigned int registers[32][4];
     unsigned int status, cause, epc, bad_address;
@@ -191,6 +192,9 @@ static unsigned int step_address KEPT = 0; // where a break of the debugger's ow
 static unsigned int step_word KEPT = 0;    // and the instruction it's in the place of
 static void debug_landing(void);
 static void debug_break_take(void);
+static void halt_arm(void);
+static volatile int halt_wanted KEPT = 0; // the breakpoint that halts a program is to be set again
+#define FLAG_HALT_AGAIN 0x10000000        // of stop_flags, the resident's own: not one of SMFLG's
 
 // ---------------------------------------------------------------------------------------
 // What's being shown: the GS's display registers, watched.
@@ -1119,6 +1123,8 @@ static int on_vertical_blank(int cause) {
         flags = FLAG_STOP;
     else if (selftest_countdown == 90)
         flags = FLAG_REQUEST; // a picture, beside the program
+    else if (selftest_countdown == 120)
+        halt_wanted = 1; // and a halt, which the script sends on from
     if (flags == FLAG_REQUEST) {
         struct memory_request *request = (struct memory_request *)UNCACHED_SEG(&memory_request);
         static const struct capture whole = {0, 10, 0, 0, 0, 640, 448};
@@ -1129,6 +1135,10 @@ static int on_vertical_blank(int cause) {
     if (flags)
         SMFLG = flags; // the EE's writes clear bits
 #endif
+    if (halt_wanted) {
+        halt_wanted = 0;
+        flags |= FLAG_HALT_AGAIN;
+    }
     if (flags) {
         stop_flags |= flags;
         iSignalSema(stop_sema);
@@ -1163,6 +1173,8 @@ static void stopper(void *unused) {
             break;
         if (flags & FLAG_REQUEST)
             serve_memory();
+        if (flags & FLAG_HALT_AGAIN && program_running && !debug_held)
+            halt_arm();
     }
     end_program(flags);
 }
@@ -1198,8 +1210,78 @@ static void stopper(void *unused) {
 #define DEBUG_REGISTERS 2 // the data is the registers to give the held program, as STATE gave them
 #define DEBUG_CONTINUE 3
 #define DEBUG_STEP 4
+#define DEBUG_HALT 5 // the program that's running is held at the next instruction a thread of its does
 
 static volatile int debug_go; // what the host has said to do: DEBUG_CONTINUE or DEBUG_STEP
+
+// Halting a program that's running. There's no reaching into a thread that an interrupt has
+// set aside, so the EE's own breakpoint is used: its instruction breakpoint, set to match
+// any address in the first 16 MiB, where programs are, in user mode. The resident's thread
+// sets it, and the first instruction the program does after that raises the breakpoint's
+// exception, which comes to halt_vector and on_halt.
+//
+// The first instruction may be one of an interrupt handler's, which is no place to hold a
+// thread. The kernel calls a handler in user mode too, but with interrupts off in Status
+// (its IE bit clear, which a thread's never is: a thread turns them off with EIE) and on a
+// stack of the kernel's own, below where programs are; tests/thread_dump.c shows both. on_halt
+// lets a handler be, with the breakpoint off, and the resident's thread sets it again at the
+// next vertical blank. A program all of whose threads are waiting is held when one next runs.
+#define BPC_IAE (1u << 31) // the instruction breakpoint is on,
+#define BPC_IUE (1 << 26)  // in user mode,
+#define BPC_ITE (1 << 17)
+#define BPC_BED (1 << 15)  // and this is what turns the breakpoint's exception off
+static unsigned int halt_passed KEPT = 0; // how many times it's been let be
+
+static void halt_disarm(void) {
+    __asm__ volatile("mtbpc %0\n sync.p" : : "r"(BPC_BED));
+}
+
+// Called in a thread of the resident's or the loader's, not in an exception.
+static void halt_arm(void) {
+    halt_wanted = 0;
+    DIntr();
+    ee_kmode_enter();
+    __asm__ volatile("mtbpc %0\n sync.p\n mtiab $0\n mtiabm %1\n sync.p\n mtbpc %2\n sync.p"
+                     : : "r"(BPC_BED), "r"(0xff000000), "r"(BPC_IAE | BPC_IUE | BPC_ITE));
+    ee_kmode_exit();
+    EIntr();
+}
+
+// Called by halt_vector, in the kernel, with the registers in crash_frame.
+void *on_halt(void) {
+    unsigned int sp = crash_frame.registers[29][0];
+    halt_disarm();
+    if (!program_running || debug_held)
+        return NULL;
+    if (!(crash_frame.status & 1) || sp < 0x00100000) {
+        halt_passed++;
+        halt_wanted = 1;
+        return NULL;
+    }
+    memcpy(&debug_frame, &crash_frame, sizeof(debug_frame));
+    debug_frame.cause &= ~0x7cu; // no exception's code: a halt
+    if (debug_frame.cause & 1u << 30) // in a delay slot, said as the first level says it
+        debug_frame.cause |= 1u << 31;
+    debug_held = 1;
+    return debug_landing;
+}
+
+// The jump to halt_vector at the kernel's vector for the second level of exception.
+static void halt_install(void) {
+    unsigned int *vector = (unsigned int *)0x80000100, to = (unsigned int)halt_vector;
+    DIntr();
+    ee_kmode_enter();
+    halt_disarm();
+    vector[0] = vector[1] = 0;              // as PS2SDK's own begins: nothing, twice
+    vector[2] = 0x3c1a0000 | to >> 16;      // lui k0
+    vector[3] = 0x375a0000 | (to & 0xffff); // ori k0, k0
+    vector[4] = 0x03400008;                 // jr k0
+    vector[5] = 0;
+    ee_kmode_exit();
+    EIntr();
+    FlushCache(0);
+    FlushCache(2);
+}
 
 static void serve_debug(struct memory_request *request, struct memory_reply *reply) {
     unsigned int *words = (unsigned int *)reply->data;
@@ -1215,6 +1297,12 @@ static void serve_debug(struct memory_request *request, struct memory_reply *rep
             reply->status = P2MC_BAD_REQUEST;
         else
             memcpy(&debug_frame, request->data, sizeof(debug_frame));
+        break;
+    case DEBUG_HALT:
+        if (!program_running)
+            reply->status = P2MC_BAD_REQUEST;
+        else if (!debug_held)
+            halt_arm();
         break;
     case DEBUG_CONTINUE:
     case DEBUG_STEP:
@@ -1342,6 +1430,7 @@ static void install_hooks(void) {
         SetVCommonHandler(causes[i], crash_vector);
     FlushCache(0);
     FlushCache(2);
+    halt_install();
 }
 
 // Puts a jump to exit_landing where a loaded program makes its Exit syscall. Returns how many
@@ -1698,7 +1787,11 @@ static void selftest_debug(void) {
     sprintf(text, "debug: hold %u at 0x%08x, cause 0x%08x, entry 0x%08x, sp 0x%08x", debug_stops, debug_frame.epc,
             debug_frame.cause, program_entry, debug_frame.registers[29][0]);
     note_kept(text);
-    if (debug_stops <= 3) {
+    if (!(debug_frame.cause & 0x7c)) {
+        sprintf(text, "debug: that was a halt, after %u let be; sent on", halt_passed);
+        note_kept(text);
+        debug_go = DEBUG_CONTINUE;
+    } else if (debug_stops <= 3) {
         sprintf(text, "debug: stepping, to 0x%08x", debug_next());
         note_kept(text);
         debug_go = DEBUG_STEP;

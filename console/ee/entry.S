@@ -16,11 +16,8 @@
     .set noat
     .text
     .align 4
-    .globl crash_vector
-    .ent crash_vector
-crash_vector:
-    nop
-    nop
+# Every general register into crash_frame, whose address is left in k0.
+    .macro save_registers
     lui   $k0, %hi(crash_frame)
     addiu $k0, $k0, %lo(crash_frame)
     sq    $0, 0x000($k0)
@@ -55,6 +52,14 @@ crash_vector:
     sq    $29, 0x1d0($k0)
     sq    $30, 0x1e0($k0)
     sq    $31, 0x1f0($k0)
+    .endm
+
+    .globl crash_vector
+    .ent crash_vector
+crash_vector:
+    nop
+    nop
+    save_registers
     mfc0  $t0, $12
     sw    $t0, 0x200($k0)
     mfc0  $t0, $13
@@ -127,6 +132,59 @@ resume_from:
     eret
     nop
     .end crash_vector
+
+# halt_vector: where the EE's breakpoint exception comes, by way of the jump the loader puts
+# at the kernel's vector for it, 0x80000100. The breakpoint is one the loader set on every
+# instruction of a program, to stop a program that's running: on_halt says whether this is a
+# place to hold it.
+#
+# It's an exception of the second level: ErrorEPC is where it was, and ERL is set. While ERL
+# is set the low half of the address space is memory as it is, with no cache between: what's
+# written there is hidden by whatever the cache already holds of it. So the first thing done
+# is to make this an exception of the first level, with EXL set in ERL's place and EPC what
+# ErrorEPC was, and from there it's crash_vector over again. k0 and k1 are free: the
+# breakpoint is only for user mode.
+#
+# on_halt returns the landing to hold the program at, having kept its registers, or nothing
+# to go on as if this hadn't happened.
+
+    .globl halt_vector
+    .ent halt_vector
+halt_vector:
+    mfc0  $k0, $12
+    ori   $k0, $k0, 6
+    xori  $k0, $k0, 4
+    mtc0  $k0, $12
+    sync.p
+    mfc0  $k0, $30
+    mtc0  $k0, $14
+    sync.p
+    save_registers
+    mfc0  $t0, $12
+    sw    $t0, 0x200($k0)
+    mfc0  $t0, $13
+    sw    $t0, 0x204($k0)
+    mfc0  $t0, $14
+    sw    $t0, 0x208($k0)
+    sw    $0, 0x20c($k0)
+    lui   $sp, %hi(crash_stack_top)
+    addiu $sp, $sp, %lo(crash_stack_top)
+    mfhi  $t0
+    sd    $t0, 0x210($k0)
+    mflo  $t0
+    sd    $t0, 0x218($k0)
+    jal   on_halt
+    move  $a0, $k0
+    beqz  $v0, resume
+    nop
+    mtc0  $v0, $14
+    sync.p
+    lui   $sp, %hi(landing_stack_top)
+    addiu $sp, $sp, %lo(landing_stack_top)
+    sync.p
+    eret
+    nop
+    .end halt_vector
 
 # frame_resume: goes on from a frame like crash_frame, given in a0, from outside an exception:
 # what the debugger sends a held program on with. It's called in kernel mode with interrupts

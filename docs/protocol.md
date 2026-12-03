@@ -355,8 +355,10 @@ sends the program on past it with a step.
 | 2 | REGISTERS | The data is a frame, below, for the held program's registers to be |
 | 3 | CONTINUE | The held program goes on |
 | 4 | STEP | The held program does the instruction it's at, and is held again. A branch and the instruction in its delay slot are done together |
+| 5 | HALT | The program that's running is held where it is, as soon as it can be: HELD says when. Nothing happens if one is held already |
 
-REGISTERS, CONTINUE and STEP are answered BAD_REQUEST if no program is held. The reply's body
+REGISTERS, CONTINUE and STEP are answered BAD_REQUEST if no program is held, and HALT if
+none is running. The reply's body
 is the same for all of them:
 
 | Size | Field | |
@@ -366,7 +368,7 @@ is the same for all of them:
 | 4 | flags | |
 | 4 | running | 1 if the EE is a program's |
 | 32 x 16 | registers | The frame from here: the general registers, 128 bits each |
-| 4, 4, 4, 4 | Status, Cause, EPC, BadVAddr | As the exception left them. EPC is where the program goes on from |
+| 4, 4, 4, 4 | Status, Cause, EPC, BadVAddr | As the exception left them. EPC is where the program goes on from. After a HALT the Cause's exception code is 0 |
 | 8, 8 | HI, LO | |
 
 The frame is the last held program's, and means nothing if none has been.
@@ -376,9 +378,14 @@ it runs, and STOP ends it. A console holds the program's threads, and its interr
 go on being called. It can't hold a program at an exception raised inside one of those
 handlers.
 
+A console halts a program with the EE's instruction breakpoint, set on every address below
+16 MiB in user mode, so the program is held at the next instruction one of its threads does
+there. One whose threads are all waiting is held when one next runs, and code above 16 MiB
+is run through until it returns below.
+
 ## What's to come
 
-Not described yet, each waiting on the console's side to say what's possible: a running
-program halted from the host, breakpoints on data, registers beyond the general ones (COP0,
+Not described yet, each waiting on the console's side to say what's possible: breakpoints on
+data, registers beyond the general ones (COP0,
 the FPU, the VUs), saved states for the targets that have them, the controller pressed from
 the host, sound captured, and memory cards and discs.

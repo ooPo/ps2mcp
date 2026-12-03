@@ -48,8 +48,8 @@ emulator can't be a target yet.
 - **The picture.** `screenshot` reads back what's being shown, or any rectangle of the GS's
   memory, as it was at one moment: 640 by 448 in 2.4 s. `display` gives the GS's display
   registers, which can't be read from the GS: the loader follows each write to them.
-- **Debugging.** A program is held at a `breakpoint`, at its first instruction, or where it
-  would have crashed, with everything of it kept: its `registers` read and changed, its
+- **Debugging.** A program is held at a `breakpoint`, at its first instruction, where it
+  would have crashed, or wherever it is when `halt` is called, with everything of it kept: its `registers` read and changed, its
   memory too, `step` for an instruction at a time, `resume` to send it on.
 - **Starting by itself.** From a memory card, with no ps2link and no host: `ps2mcp.elf` and
   an `IPCONFIG.DAT` beside it are all the console needs.
@@ -142,7 +142,7 @@ command in it).
 | `run` | Runs an ELF on the EE or a module on the IOP, and waits for it to end or to print a given text: exited, crashed (with the exception), loaded, or still running |
 | `output` | What's been printed since last asked |
 | `stop`, `reset` | Ends the program; puts the target back as it starts |
-| `breakpoint`, `resume`, `step` | Holds a program at an instruction, sends it on, and steps it an instruction at a time |
+| `breakpoint`, `halt`, `resume`, `step` | Holds a program at an instruction, or wherever it is; sends it on; steps it an instruction at a time |
 | `registers`, `set_register` | A held program's registers, read and changed |
 | `screenshot` | The picture being shown, or a rectangle of the GS's memory |
 | `display` | The GS's display registers as the program has written them |
@@ -193,7 +193,7 @@ of them:
 | `console/ee/loader.c`, `entry.S` | The loader, and what of it stays with a running program |
 | `console/ee/screen.h`, `icon.h` | What the loader shows on the television |
 | `console/ee/update.c` | Replaces a running ps2mcp with a new build |
-| `console/tests/` | Small programs that exit, crash, hang, read a file and write to the display, to try the tools with |
+| `console/tests/` | Small programs that exit, crash, hang, read a file, write to the display and wait to be debugged, to try the tools with |
 | `scripts/build-console`, `scripts/ps2dev` | Build the console's side in the pinned toolchain image |
 | `scripts/start-from-ps2link` | Starts ps2mcp on a console running ps2link |
 | `scripts/update-console` | Puts a new build on a console already running ps2mcp |
@@ -210,14 +210,14 @@ Done:
 3. **A resident on the EE**: memory and registers reached while a program runs, sequences, code
    called, the picture read back from the GS.
 
-4. **A debugger**, its first part: breakpoints, steps, registers, and a crash held to be
-   looked at.
+4. **A debugger**: breakpoints, steps, registers, a running program halted, and a crash
+   held to be looked at.
 
 To come:
 
 5. **An emulator as a target**, so the tools work end to end on PS2 code with no hardware.
 6. **Starting from a USB drive** seen to work on a console, as it does from a memory card.
-7. **The debugger's rest**: a running program halted from the host, and breakpoints on data.
+7. **Breakpoints on data**: a program held when it reads or writes an address.
 8. **The controller** pressed from the host, memory cards and discs behind a switch that's off
    by default, and hardware notes served beside the tools.
 

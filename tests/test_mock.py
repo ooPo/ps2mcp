@@ -233,6 +233,16 @@ async def test_a_program_held_at_its_entry_and_where_it_would_crash(session, tmp
     assert "no program is held" in await refused("registers")
 
 
+async def test_a_running_program_is_halted(session, tmp_path):
+    (tmp_path / "demo.elf").write_bytes(elf())
+    assert (await structured("run", path="demo.elf", arguments=["--mock-hang"], timeout=0.2))["state"] == "running"
+    outcome = await structured("halt")
+    assert outcome["state"] == "held" and outcome["held"]["why"] == "a halt"
+    assert (await structured("step"))["held"]["pc"] == "0x0010000c"
+    assert (await structured("resume", timeout=5))["state"] == "exited"
+    assert "no program is held" in await refused("halt")
+
+
 async def test_reset_reconnects(session):
     await call("write_memory", address="0x00100000", values=[1])
     text = (await call("reset")).content[0].text

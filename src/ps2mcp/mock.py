@@ -259,6 +259,7 @@ class Connection:
         await asyncio.sleep(0)  # after RUN's reply
         self.tty(f"mock: {arguments[0]} is {size} bytes, entry 0x{entry:08x}\n")
         if "--mock-hang" in arguments:
+            self.target.pc, self.target.end = entry + 8, entry + 64
             return
         target = self.target
         if "--mock-crash" in arguments:
@@ -299,6 +300,12 @@ class Connection:
         what, argument = p.DEBUG_HEADER.unpack_from(payload)
         if what == p.Debug.FLAGS:
             target.debug_flags = argument & (p.DEBUG_HOLD | p.DEBUG_ENTRY)
+        elif what == p.Debug.HALT:
+            if not target.running:
+                raise Fail(p.Status.BAD_REQUEST)
+            if not target.held:
+                target.cause, target.held = 0, True
+                self.event(p.Type.HELD, b"")
         elif what != p.Debug.STATE and not target.held:
             raise Fail(p.Status.BAD_REQUEST)
         elif what == p.Debug.REGISTERS:

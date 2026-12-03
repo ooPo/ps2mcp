@@ -91,6 +91,7 @@ class Debug(enum.IntEnum):
     REGISTERS = 2
     CONTINUE = 3
     STEP = 4
+    HALT = 5
 
 
 DEBUG_HOLD = 1  # an exception holds the program, and doesn't end it

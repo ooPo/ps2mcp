@@ -317,7 +317,9 @@ class Session:
         except p.TargetError:
             instruction = None
         entry, self.at_entry = self.at_entry, False
-        if entry and code == 9 and pc not in self.breakpoints:
+        if code == 0:
+            why = "a halt"
+        elif entry and code == 9 and pc not in self.breakpoints:
             why = "the program's first instruction"
         elif self.stepped and code == 9:
             why = "a step"
@@ -332,7 +334,7 @@ class Session:
             result["instruction"] = sequence.hexadecimal(instruction, 4)
         if delay_slot:
             result["note"] = "the exception was in the delay slot after the branch at pc"
-        if code not in (9,):
+        if code not in (0, 9):
             result["bad_address"] = sequence.hexadecimal(frame["bad_address"], 4)
         result["ra"] = sequence.hexadecimal(frame["ra"] & 0xFFFFFFFF, 4)
         result["sp"] = sequence.hexadecimal(frame["sp"] & 0xFFFFFFFF, 4)
@@ -387,6 +389,16 @@ class Session:
         if self.program["state"] == "held":
             outcome["held"] = self.program["held"] = await self.held()
         return outcome
+
+    async def halt(self, timeout=3.0):
+        """Holds the program that's running, where it is. Returns as `run` does: held, or
+        still running if no thread of it ran in the time."""
+        if self.program["state"] != "held":
+            self.finished.clear()
+            self.stepped = False
+            await self.debug(p.Debug.HALT)
+        self.run_start = self.output_read
+        return await self.outcome(asyncio.get_running_loop().time() + timeout, None)
 
     async def resume(self, timeout=30.0, until=None, state=None, fresh=True):
         """Sends the held program on, and waits as `run` does."""

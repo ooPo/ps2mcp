@@ -48,7 +48,7 @@ mips64r5900el-ps2-elf-gcc $ee -DPREVIEW -T$out/linkfile console/ee/loader.c cons
     $out/ps2mcp_irx.c -o $out/tests/preview.elf -lpatches -ldebug -lkernel
 mips64r5900el-ps2-elf-gcc $ee -DSELFTEST -T$out/linkfile console/ee/loader.c console/ee/entry.S \
     -o $out/tests/selftest.elf -lpatches -ldebug -lkernel
-for test in hello_ee exit_test crash_test hang_test tlb_dump display_test file_test debug_test; do
+for test in hello_ee exit_test crash_test hang_test tlb_dump display_test file_test debug_test thread_dump; do
     mips64r5900el-ps2-elf-gcc $ee -T$PS2SDK/ee/startup/linkfile console/tests/$test.c \
         -o $out/tests/$test.elf -lkernel
 done
