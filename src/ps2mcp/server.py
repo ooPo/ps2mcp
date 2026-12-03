@@ -287,6 +287,39 @@ async def breakpoint(address: int | str, remove: bool = False) -> dict[str, Any]
 
 
 @tool
+async def watchpoint(
+    address: int | str = 0, length: int = 4, access: str = "write", remove: bool = False
+) -> dict[str, Any]:
+    """Sets the watch: the EE's program is held when it stores to an address (`access`
+    "write"), loads from it ("read"), or either ("any"). `run` and `resume` then return with
+    the state "held", and `held` says what was caught. It's for finding what touches a
+    variable or a hardware register. There is one watch, kept until it's removed or set
+    elsewhere; `remove` takes it away.
+
+    `length` is how many bytes from `address` are watched, a power of two, and the address
+    is rounded down to a multiple of it. The program is held at the instruction that's about
+    to make the access, with the access not yet made: a store's value is in the register
+    it's stored from, and `step` does it.
+
+    On a console it catches the program's own accesses, in its threads: not the kernel's,
+    not an interrupt handler's, and not the GS's display registers at 0x12000000 to
+    0x12000fff, whose writes `display` gives instead."""
+    kinds = {"read": p.WATCH_READ, "write": p.WATCH_WRITE, "any": p.WATCH_READ | p.WATCH_WRITE}
+    if access not in kinds:
+        raise ValueError('watchpoint: access is "read", "write" or "any"')
+    with explained("watchpoint"):
+        if remove:
+            await session.set_watch()
+        else:
+            await session.set_watch(number(address), length, kinds[access])
+    if session.watch is None:
+        return {"watch": None}
+    where, size, kind = session.watch
+    return {"watch": {"address": hexadecimal(where, 4), "length": size,
+                      "access": next(name for name, value in kinds.items() if value == kind)}}  # fmt: skip
+
+
+@tool
 async def halt() -> dict[str, Any]:
     """Holds the program that's running, wherever it is, as a breakpoint there would: the
     state is "held", and `registers`, `step` and `resume` follow. A console holds it at the

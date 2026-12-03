@@ -102,6 +102,8 @@ class MockTarget:
         self.running = False
         self.held = False
         self.debug_flags = 0
+        self.watch = None
+        self.accesses = []
         self.pc = self.end = self.cause = 0
         self.registers = {}
         self.server = None
@@ -274,6 +276,7 @@ class Connection:
         target.pc, target.end = entry, entry + 64
         target.memory.write(p.Space.EE, entry, bytes(64))  # the program, loaded afresh
         target.registers = {n: n for n in range(32)}
+        target.accesses = [entry + 16, entry + 32]  # as if these instructions stored to what's watched
         if target.debug_flags & p.DEBUG_ENTRY:
             target.debug_flags &= ~p.DEBUG_ENTRY
             target.cause, target.held = 9 << 2, True
@@ -287,6 +290,9 @@ class Connection:
         target.held = False
         while target.pc < target.end:
             word = int.from_bytes(target.memory.read(p.Space.EE, target.pc, 4), "little")
+            if target.watch and target.pc in target.accesses:
+                target.cause, target.held = 23 << 2, True
+                return self.event(p.Type.HELD, b"")
             if word == p.BREAK and target.debug_flags & p.DEBUG_HOLD or not steps:
                 target.cause, target.held = 9 << 2, True
                 return self.event(p.Type.HELD, b"")
@@ -300,6 +306,9 @@ class Connection:
         what, argument = p.DEBUG_HEADER.unpack_from(payload)
         if what == p.Debug.FLAGS:
             target.debug_flags = argument & (p.DEBUG_HOLD | p.DEBUG_ENTRY)
+        elif what == p.Debug.WATCH:
+            address, mask = struct.unpack_from("<II", payload, p.DEBUG_HEADER.size)
+            target.watch = (address & mask, argument) if argument else None
         elif what == p.Debug.HALT:
             if not target.running:
                 raise Fail(p.Status.BAD_REQUEST)
@@ -317,8 +326,11 @@ class Connection:
         elif what != p.Debug.STATE:
             raise Fail(p.Status.BAD_REQUEST)
         registers = b"".join(target.registers.get(n, 0).to_bytes(16, "little") for n in range(32))
-        frame = p.DEBUG_FRAME.pack(registers, 0x70030C13, target.cause, target.pc, 0xDEADBEEF, 0, 0)
-        return p.DEBUG_REPLY.pack(target.held, 0, target.debug_flags, target.running) + frame
+        watched = target.cause == 23 << 2 and target.watch
+        frame = p.DEBUG_FRAME.pack(registers, 0x70030C13, target.cause, target.pc,
+                                   target.watch[0] if watched else 0xDEADBEEF, 0, 0)  # fmt: skip
+        running = target.running | (target.watch[1] << 8 if watched else 0)
+        return p.DEBUG_REPLY.pack(target.held, 0, target.debug_flags, running) + frame
 
     async def stop(self, payload):
         self.target.running = self.target.held = False

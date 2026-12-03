@@ -356,6 +356,7 @@ sends the program on past it with a step.
 | 3 | CONTINUE | The held program goes on |
 | 4 | STEP | The held program does the instruction it's at, and is held again. A branch and the instruction in its delay slot are done together |
 | 5 | HALT | The program that's running is held where it is, as soon as it can be: HELD says when. Nothing happens if one is held already |
+| 6 | WATCH | Sets the watch: the argument is what's caught, 1 for loads, 2 for stores, 3 for both, 0 for nothing; the data is an address and a mask, 4 bytes each. A program is held when it makes such an access to an address that's the same as the watch's in the mask's bits. There is one watch, and it's kept until it's set again |
 
 REGISTERS, CONTINUE and STEP are answered BAD_REQUEST if no program is held, and HALT if
 none is running. The reply's body
@@ -366,9 +367,9 @@ is the same for all of them:
 | 4 | held | 1 if a program is held and hasn't been sent on |
 | 4 | holds | How many times one has been held |
 | 4 | flags | |
-| 4 | running | 1 if the EE is a program's |
+| 4 | running | Bit 0, the EE is a program's. Bits 8 and 9, what the watch last caught: a load, a store. Bit 16, a watch is set |
 | 32 x 16 | registers | The frame from here: the general registers, 128 bits each |
-| 4, 4, 4, 4 | Status, Cause, EPC, BadVAddr | As the exception left them. EPC is where the program goes on from. After a HALT the Cause's exception code is 0 |
+| 4, 4, 4, 4 | Status, Cause, EPC, BadVAddr | As the exception left them. EPC is where the program goes on from. After a HALT the Cause's exception code is 0; held by the watch it's 23, and BadVAddr is the watch's address |
 | 8, 8 | HI, LO | |
 
 The frame is the last held program's, and means nothing if none has been.
@@ -383,9 +384,15 @@ A console halts a program with the EE's instruction breakpoint, set on every add
 there. One whose threads are all waiting is held when one next runs, and code above 16 MiB
 is run through until it returns below.
 
+A console's watch is the EE's data breakpoint, for user mode. It holds the program at the
+instruction that's about to make the access, before it's made, so the host takes the watch
+off for the step that passes it, as it does a breakpoint. It doesn't catch what the kernel
+or an interrupt handler does, or an access to the GS's registers at 0x12000000 to
+0x12000fff, which a console keeps for DISPLAY by another means.
+
 ## What's to come
 
-Not described yet, each waiting on the console's side to say what's possible: breakpoints on
-data, registers beyond the general ones (COP0,
+Not described yet, each waiting on the console's side to say what's possible: a watch for a
+value as well as an address, registers beyond the general ones (COP0,
 the FPU, the VUs), saved states for the targets that have them, the controller pressed from
 the host, sound captured, and memory cards and discs.

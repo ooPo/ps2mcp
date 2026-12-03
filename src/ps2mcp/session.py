@@ -43,7 +43,10 @@ class Session:
         self.finished = asyncio.Event()  # the program ended, or was held
         self.breakpoints = {}  # address: the instruction a break is in the place of, or None
         self.stepped = False  # the hold that comes next is the end of a step
+        self.watch_hit = 0
+        self.watch_pc = None  # where the program is held by the watch, its access not yet made
         self.at_entry = False  # or the one asked for at the program's first instruction
+        self.watch = None  # (address, length, what's caught), if a watch is set
 
     @property
     def connected(self):
@@ -221,15 +224,18 @@ class Session:
         would have crashed, or "entry", for one held at its first instruction as well."""
         await self.ensure()
         debugging = processor == p.Space.EE and self.supports(p.Cap.DEBUG)
-        if (hold or self.breakpoints) and not debugging:
+        if (hold or self.breakpoints or self.watch) and not debugging:
             raise p.TargetError(p.Status.UNSUPPORTED)
         if debugging:
             # Breakpoints go in once the program is loaded: it's held at its entry for that.
+            if self.watch:  # again, in case the target has been started afresh since
+                await self.send_watch()
             flags = p.DEBUG_HOLD if hold or self.breakpoints else 0
             flags |= p.DEBUG_ENTRY if hold == "entry" or self.breakpoints else 0
             await self.debug(p.Debug.FLAGS, flags)
         self.breakpoints = dict.fromkeys(self.breakpoints)
         self.stepped = False
+        self.watch_pc = None
         self.at_entry = debugging and bool(flags & p.DEBUG_ENTRY)  # the first hold is that one
         self.finished.clear()
         self.run_start = len(self.output)
@@ -286,12 +292,28 @@ class Session:
         reply = await self.request(p.Type.DEBUG, p.DEBUG_HEADER.pack(what, argument) + data)
         return (*p.DEBUG_REPLY.unpack_from(reply), reply[p.DEBUG_REPLY.size :])
 
+    async def send_watch(self):
+        address, length, access = self.watch or (0, 1, 0)
+        await self.debug(p.Debug.WATCH, access, struct.pack("<II", address, -length & 0xFFFFFFFF))
+
+    async def set_watch(self, address=0, length=4, access=0):
+        """Sets the watch, or with nothing to catch takes it away. The target catches whole
+        blocks of a power of two bytes: the address is rounded down to one."""
+        await self.ensure()
+        if not self.supports(p.Cap.DEBUG):
+            raise p.TargetError(p.Status.UNSUPPORTED)
+        if length < 1 or length & (length - 1):
+            raise ValueError("a watch's length is a power of two")
+        self.watch = (address & -length & 0xFFFFFFFF, length, access) if access else None
+        await self.send_watch()
+
     async def frame(self):
         """The held program's registers: a dict of name to value, with pc, hi, lo, status,
         cause and bad_address. Raises if none is held."""
-        held, _, _, _, data = await self.debug(p.Debug.STATE)
+        held, _, _, running, data = await self.debug(p.Debug.STATE)
         if not held:
             raise p.TargetError(p.Status.BAD_REQUEST, b"no program is held")
+        self.watch_hit = running >> 8 & 3
         registers, status, cause, epc, bad_address, hi, lo = p.DEBUG_FRAME.unpack_from(data)
         frame = {name: int.from_bytes(registers[i * 16 : i * 16 + 16], "little") for i, name in enumerate(REGISTERS)}
         frame.update(pc=epc, hi=hi, lo=lo, status=status, cause=cause, bad_address=bad_address)
@@ -317,7 +339,12 @@ class Session:
         except p.TargetError:
             instruction = None
         entry, self.at_entry = self.at_entry, False
-        if code == 0:
+        if code == 23:
+            caught = {1: "a load from", 2: "a store to", 3: "a load from and a store to"}.get(self.watch_hit, "an access to")
+            why = f"the watch: {caught} {sequence.hexadecimal(frame['bad_address'], 4)}"
+            if self.watch and self.watch[1] > 1:
+                why += f" or the {self.watch[1] - 1} bytes after"
+        elif code == 0:
             why = "a halt"
         elif entry and code == 9 and pc not in self.breakpoints:
             why = "the program's first instruction"
@@ -332,9 +359,12 @@ class Session:
         result = {"why": why, "pc": sequence.hexadecimal(pc, 4)}
         if instruction is not None:
             result["instruction"] = sequence.hexadecimal(instruction, 4)
-        if delay_slot:
+        self.watch_pc = pc if code == 23 else None
+        if code == 23:
+            result["note"] = "pc is the instruction about to make the access, which hasn't been made"
+        elif delay_slot:
             result["note"] = "the exception was in the delay slot after the branch at pc"
-        if code not in (0, 9):
+        if code not in (0, 9, 23):
             result["bad_address"] = sequence.hexadecimal(frame["bad_address"], 4)
         result["ra"] = sequence.hexadecimal(frame["ra"] & 0xFFFFFFFF, 4)
         result["sp"] = sequence.hexadecimal(frame["sp"] & 0xFFFFFFFF, 4)
@@ -372,12 +402,20 @@ class Session:
 
     async def one_step(self):
         """Steps the held program an instruction. Returns whether it came back held."""
+        # Held by the watch, it's at the access that was caught, which the watch would catch
+        # again: the watch is off for that one instruction.
+        passing = self.watch_pc is not None and self.watch and (await self.frame())["pc"] == self.watch_pc
+        self.watch_pc = None
+        if passing:
+            await self.debug(p.Debug.WATCH, 0, struct.pack("<II", 0, 0))
         self.finished.clear()
         self.program = dict(self.program, state="running")
         self.program.pop("held", None)
         self.stepped = True
         await self.debug(p.Debug.STEP)
         await self.wait(asyncio.get_running_loop().time() + 5, None)
+        if passing and self.watch:
+            await self.send_watch()
         return self.program["state"] == "held"
 
     async def step(self, count=1):
@@ -406,7 +444,7 @@ class Session:
         if fresh:
             self.run_start = len(self.output)
         frame = await self.frame()
-        if frame["pc"] in self.breakpoints and not await self.one_step():
+        if (frame["pc"] in self.breakpoints or frame["pc"] == self.watch_pc) and not await self.one_step():
             return await self.outcome(deadline, until, state)  # it ended in that step, or is in it yet
         await self.put_breakpoints()
         self.finished.clear()

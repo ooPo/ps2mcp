@@ -1211,6 +1211,7 @@ static void stopper(void *unused) {
 #define DEBUG_CONTINUE 3
 #define DEBUG_STEP 4
 #define DEBUG_HALT 5 // the program that's running is held at the next instruction a thread of its does
+#define DEBUG_WATCH 6 // `count` is what to catch (1 loads, 2 stores, 0 nothing); the data an address and a mask
 
 static volatile int debug_go; // what the host has said to do: DEBUG_CONTINUE or DEBUG_STEP
 
@@ -1232,8 +1233,30 @@ static volatile int debug_go; // what the host has said to do: DEBUG_CONTINUE or
 #define BPC_BED (1 << 15)  // and this is what turns the breakpoint's exception off
 static unsigned int halt_passed KEPT = 0; // how many times it's been let be
 
-static void halt_disarm(void) {
-    __asm__ volatile("mtbpc %0\n sync.p" : : "r"(BPC_BED));
+// A watch is the EE's other breakpoint, the one on data: an address and a mask, and whether
+// loads, stores or both are to be caught, in user mode. There's one. Its exception is the
+// halt's, and on a PS2 it comes before the access is made, with ErrorEPC at the instruction
+// that would make it: the host takes the watch off for the step that passes it, as it takes
+// a breakpoint out. An access made by an interrupt handler is counted and
+// let be, as a halt there is. What the loader does for the host it does in kernel mode, which
+// the watch isn't for: reading the watched address from the host doesn't trip it.
+#define BPC_DRE (1 << 30) // loads,
+#define BPC_DWE (1 << 29) // stores,
+#define BPC_DUE (1 << 21) // in user mode
+#define BPC_DTE (1 << 16)
+#define BPC_HIT_DATA 6 // a load or a store was what raised the exception: bits 1 and 2
+
+static unsigned int watch_bits KEPT = 0; // BPC's bits for the watch, or 0 for none
+static unsigned int watch_address KEPT = 0, watch_mask KEPT = 0;
+static unsigned int watch_passed KEPT = 0; // accesses by interrupt handlers, let be
+static unsigned int watch_hit KEPT = 0;    // what the last hold for it was: 1 a load, 2 a store
+
+// Sets the breakpoint registers to what's wanted now: the watch if there is one, and the halt
+// if asked. In kernel mode.
+static void breakpoints_set(int halt) {
+    unsigned int control = watch_bits | (halt ? BPC_IAE | BPC_IUE | BPC_ITE : 0);
+    __asm__ volatile("mtbpc %0\n sync.p\n mtiab $0\n mtiabm %1\n mtdab %2\n mtdabm %3\n sync.p\n mtbpc %4\n sync.p"
+                     : : "r"(BPC_BED), "r"(0xff000000), "r"(watch_address), "r"(watch_mask), "r"(control ? control : BPC_BED));
 }
 
 // Called in a thread of the resident's or the loader's, not in an exception.
@@ -1241,25 +1264,47 @@ static void halt_arm(void) {
     halt_wanted = 0;
     DIntr();
     ee_kmode_enter();
-    __asm__ volatile("mtbpc %0\n sync.p\n mtiab $0\n mtiabm %1\n sync.p\n mtbpc %2\n sync.p"
-                     : : "r"(BPC_BED), "r"(0xff000000), "r"(BPC_IAE | BPC_IUE | BPC_ITE));
+    breakpoints_set(1);
+    ee_kmode_exit();
+    EIntr();
+}
+
+static void watch_set(unsigned int access, unsigned int address, unsigned int mask) {
+    watch_bits = access & 3 ? (access & 1 ? BPC_DRE : 0) | (access & 2 ? BPC_DWE : 0) | BPC_DUE | BPC_DTE : 0;
+    watch_address = address & mask;
+    watch_mask = mask;
+    DIntr();
+    ee_kmode_enter();
+    breakpoints_set(0);
     ee_kmode_exit();
     EIntr();
 }
 
 // Called by halt_vector, in the kernel, with the registers in crash_frame.
 void *on_halt(void) {
-    unsigned int sp = crash_frame.registers[29][0];
-    halt_disarm();
+    unsigned int sp = crash_frame.registers[29][0], control, data;
+    int handler = !(crash_frame.status & 1) || sp < 0x00100000;
+    __asm__ volatile("mfbpc %0" : "=r"(control));
+    data = control & BPC_HIT_DATA;
+    breakpoints_set(0); // the halt is off, the watch stays, and what was hit is forgotten
     if (!program_running || debug_held)
         return NULL;
-    if (!(crash_frame.status & 1) || sp < 0x00100000) {
-        halt_passed++;
-        halt_wanted = 1;
+    if (handler) {
+        if (data)
+            watch_passed++;
+        else {
+            halt_passed++;
+            halt_wanted = 1;
+        }
         return NULL;
     }
     memcpy(&debug_frame, &crash_frame, sizeof(debug_frame));
     debug_frame.cause &= ~0x7cu; // no exception's code: a halt
+    if (data) {
+        debug_frame.cause |= 23 << 2; // the code MIPS has for a watch
+        debug_frame.bad_address = watch_address;
+        watch_hit = data >> 1;
+    }
     if (debug_frame.cause & 1u << 30) // in a delay slot, said as the first level says it
         debug_frame.cause |= 1u << 31;
     debug_held = 1;
@@ -1271,7 +1316,7 @@ static void halt_install(void) {
     unsigned int *vector = (unsigned int *)0x80000100, to = (unsigned int)halt_vector;
     DIntr();
     ee_kmode_enter();
-    halt_disarm();
+    breakpoints_set(0); // a watch is kept from one program to the next
     vector[0] = vector[1] = 0;              // as PS2SDK's own begins: nothing, twice
     vector[2] = 0x3c1a0000 | to >> 16;      // lui k0
     vector[3] = 0x375a0000 | (to & 0xffff); // ori k0, k0
@@ -1298,6 +1343,12 @@ static void serve_debug(struct memory_request *request, struct memory_reply *rep
         else
             memcpy(&debug_frame, request->data, sizeof(debug_frame));
         break;
+    case DEBUG_WATCH: {
+        unsigned int where[2];
+        memcpy(where, request->data, sizeof(where));
+        watch_set(request->count, where[0], where[1]);
+        break;
+    }
     case DEBUG_HALT:
         if (!program_running)
             reply->status = P2MC_BAD_REQUEST;
@@ -1317,7 +1368,7 @@ static void serve_debug(struct memory_request *request, struct memory_reply *rep
     words[0] = debug_held && !debug_go;
     words[1] = debug_stops;
     words[2] = debug_flags;
-    words[3] = program_running;
+    words[3] = program_running | watch_hit << 8 | (watch_bits ? 1 << 16 : 0);
     memcpy(words + 4, &debug_frame, sizeof(debug_frame));
     reply->length = 16 + sizeof(debug_frame);
 }

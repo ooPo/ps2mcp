@@ -243,6 +243,25 @@ async def test_a_running_program_is_halted(session, tmp_path):
     assert "no program is held" in await refused("halt")
 
 
+async def test_a_watch_holds_a_program(session, tmp_path):
+    (tmp_path / "demo.elf").write_bytes(elf())
+    assert (await structured("watchpoint", address="0x00200006", length=4))["watch"] == {
+        "address": "0x00200004", "length": 4, "access": "write"}  # fmt: skip
+    outcome = await structured("run", path="demo.elf", timeout=5)
+    assert outcome["state"] == "held"
+    assert outcome["held"]["why"] == "the watch: a store to 0x00200004 or the 3 bytes after"
+    assert outcome["held"]["pc"] == "0x00100010"
+    # Sent on, it makes that access and is held at the next.
+    outcome = await structured("resume", timeout=5)
+    assert outcome["state"] == "held" and outcome["held"]["pc"] == "0x00100020"
+    stepped = (await structured("step"))["held"]
+    assert stepped["why"] == "a step" and stepped["pc"] == "0x00100024"
+    assert (await structured("watchpoint", remove=True))["watch"] is None
+    assert (await structured("resume", timeout=5))["state"] == "exited"
+    assert (await structured("run", path="demo.elf", timeout=5))["state"] == "exited"
+    assert "power of two" in await refused("watchpoint", address=0, length=3)
+
+
 async def test_reset_reconnects(session):
     await call("write_memory", address="0x00100000", values=[1])
     text = (await call("reset")).content[0].text

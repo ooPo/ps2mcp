@@ -92,10 +92,12 @@ class Debug(enum.IntEnum):
     CONTINUE = 3
     STEP = 4
     HALT = 5
+    WATCH = 6
 
 
 DEBUG_HOLD = 1  # an exception holds the program, and doesn't end it
 DEBUG_ENTRY = 2  # the next program is held at its first instruction
+WATCH_READ, WATCH_WRITE = 1, 2  # what a watch catches
 DEBUG_HEADER = struct.Struct("<II")  # what to do, an argument
 DEBUG_REPLY = struct.Struct("<IIII")  # held, holds so far, flags, a program is running
 DEBUG_FRAME = struct.Struct("<512sIIIIQQ")  # 32 registers of 16 bytes, Status, Cause, EPC, BadVAddr, HI, LO
