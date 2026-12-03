@@ -260,6 +260,12 @@ async def test_a_watch_holds_a_program(session, tmp_path):
     assert (await structured("resume", timeout=5))["state"] == "exited"
     assert (await structured("run", path="demo.elf", timeout=5))["state"] == "exited"
     assert "power of two" in await refused("watchpoint", address=0, length=3)
+    watch = (await structured("watchpoint", address="0x00200004", value=2))["watch"]
+    assert watch["value"] == "0x00000002" and watch["value_mask"] == "0xffffffff"
+    outcome = await structured("run", path="demo.elf", timeout=5)
+    assert outcome["held"]["why"] == "the watch: a store to 0x00200004 or the 3 bytes after, of 0x00000002"
+    await call("watchpoint", remove=True)
+    await call("stop")
 
 
 async def test_other_registers(session, tmp_path):
@@ -274,6 +280,11 @@ async def test_other_registers(session, tmp_path):
     assert fpu["f2"] == {"bits": "0x3fc00000", "value": "1.5"} and fpu["f3"]["value"] == "2.25"
     assert await structured("registers", group="other") == {"hi1": "0x0000000000001234", "lo1": "0x0000000000000000", "sa": 5}
     assert "status" in await structured("registers", group="cop0")
+    await call("set_register", register="vf3", value="1.0, 2.0, 3.0, 4.0")
+    await call("set_register", register="vi5", value=0x123)
+    vu0 = await structured("registers", group="vu0")
+    assert vu0["vf3"]["xyzw"] == ["1.0", "2.0", "3.0", "4.0"] and vu0["vi5"] == "0x0123" and "vpu_stat" in vu0
+    assert "no register vf0" in await refused("set_register", register="vf0", value=1)
 
 
 async def test_controller(session):

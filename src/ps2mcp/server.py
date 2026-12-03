@@ -291,7 +291,12 @@ async def breakpoint(address: int | str, remove: bool = False) -> dict[str, Any]
 
 @tool
 async def watchpoint(
-    address: int | str = 0, length: int = 4, access: str = "write", remove: bool = False
+    address: int | str = 0,
+    length: int = 4,
+    access: str = "write",
+    remove: bool = False,
+    value: int | str | None = None,
+    value_mask: int | str = 0xFFFFFFFF,
 ) -> dict[str, Any]:
     """Sets the watch: the EE's program is held when it stores to an address (`access`
     "write"), loads from it ("read"), or either ("any"). `run` and `resume` then return with
@@ -304,6 +309,11 @@ async def watchpoint(
     to make the access, with the access not yet made: a store's value is in the register
     it's stored from, and `step` does it.
 
+    With `value` only an access of that value is caught: the 32 bits stored or loaded, or
+    those of them set in `value_mask`. A store of the value is held before it's made, as
+    any store is. A load can only be known by what it loaded: the program is held a few
+    instructions after it, with the load made.
+
     On a console it catches the program's own accesses, in its threads: not the kernel's,
     not an interrupt handler's, and not the GS's display registers at 0x12000000 to
     0x12000fff, whose writes `display` gives instead."""
@@ -314,12 +324,16 @@ async def watchpoint(
         if remove:
             await session.set_watch()
         else:
-            await session.set_watch(number(address), length, kinds[access])
+            await session.set_watch(number(address), length, kinds[access],
+                                    None if value is None else number(value), number(value_mask) & 0xFFFFFFFF)  # fmt: skip
     if session.watch is None:
         return {"watch": None}
-    where, size, kind = session.watch
-    return {"watch": {"address": hexadecimal(where, 4), "length": size,
-                      "access": next(name for name, value in kinds.items() if value == kind)}}  # fmt: skip
+    where, size, kind, value, value_mask = session.watch
+    watch = {"address": hexadecimal(where, 4), "length": size,
+             "access": next(name for name, bits in kinds.items() if bits == kind)}  # fmt: skip
+    if value is not None:
+        watch |= {"value": hexadecimal(value & 0xFFFFFFFF, 4), "value_mask": hexadecimal(value_mask, 4)}
+    return {"watch": watch}
 
 
 @tool
@@ -370,9 +384,23 @@ async def registers(wide: bool = False, group: str = "general") -> dict[str, Any
     - "cop0": the system control registers by name. status, cause, epc and badvaddr are the
       held program's; the rest are as they are now, count running on.
     - "other": hi1 and lo1, the halves of HI and LO the R5900 added, and sa, the shift
-      amount."""
-    if group not in ("general", "fpu", "cop0", "other"):
-        raise ValueError('registers: group is "general", "fpu", "cop0" or "other"')
+      amount.
+    - "vu0": VU0's, which the EE has as its second coprocessor: vf0 to vf31, each as its
+      four numbers x, y, z and w and as their bits, w's highest; vi0 to vi15; and its
+      control registers. They're read as they are: changing, if VU0 is running a program
+      of its own, which vpu_stat's lowest bit says."""
+    if group not in ("general", "fpu", "cop0", "other", "vu0"):
+        raise ValueError('registers: group is "general", "fpu", "cop0", "other" or "vu0"')
+    if group == "vu0":
+        with explained("registers"):
+            vu0, control = await session.vu0()
+        result = {}
+        for i in range(32):
+            bits = vu0[f"vf{i}"]
+            numbers = struct.unpack("<4f", bits.to_bytes(16, "little"))
+            result[f"vf{i}"] = {"xyzw": [repr(n) for n in numbers], "bits": hexadecimal(bits, 16)}
+        result |= {f"vi{i}": hexadecimal(vu0[f"vi{i}"], 2) for i in range(16)}
+        return result | {name: hexadecimal(value, 4) for name, value in control.items()}
     if group != "general":
         with explained("registers"):
             extra, cop0 = await session.extra()
@@ -406,10 +434,17 @@ async def set_register(register: str, value: int | float | str) -> str:
     Setting pc is how a program is sent on from somewhere else, past a break instruction of
     its own, say. A general register takes up to 128 bits; a negative value is
     sign-extended. An FPU register takes a number with a point in it, 1.5 or "1.5", as that
-    number in single precision, and anything else as its bits."""
+    number in single precision, and anything else as its bits. VU0's vf1 to vf31 take four
+    numbers, x, y, z and w, as "1.0, 2.0, 3.0, 4.0", or 128 bits; vi1 to vi15 take 16
+    bits."""
     name = register.lower()
     floating = name in ("acc", *(f"f{i}" for i in range(32)))
-    if floating and (isinstance(value, float) or isinstance(value, str) and "." in value):
+    if name.startswith("vf") and isinstance(value, str) and "," in value:
+        parts = [float(part) for part in value.split(",")]
+        if len(parts) != 4:
+            raise ValueError(f"set_register: {name} takes four numbers, x, y, z and w")
+        bits = int.from_bytes(struct.pack("<4f", *parts), "little")
+    elif floating and (isinstance(value, float) or isinstance(value, str) and "." in value):
         (bits,) = struct.unpack("<I", struct.pack("<f", float(value)))
     elif isinstance(value, float):
         raise ValueError(f"set_register: {name} takes a whole number")

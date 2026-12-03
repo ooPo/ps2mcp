@@ -106,6 +106,7 @@ class MockTarget:
         self.accesses = []
         self.pads = [None, None]
         self.extra = bytearray(p.DEBUG_EXTRA.size)
+        self.vu0 = bytearray(p.DEBUG_VU0.size)
         self.polls = 0
         self.pc = self.end = self.cause = 0
         self.registers = {}
@@ -309,6 +310,12 @@ class Connection:
         what, argument = p.DEBUG_HEADER.unpack_from(payload)
         if what == p.Debug.FLAGS:
             target.debug_flags = argument & (p.DEBUG_HOLD | p.DEBUG_ENTRY)
+        elif what in (p.Debug.VU0, p.Debug.VU0_SET):
+            if not target.held:
+                raise Fail(p.Status.BAD_REQUEST)
+            if what == p.Debug.VU0_SET:  # vf and vi
+                target.vu0[:576] = payload[p.DEBUG_HEADER.size :][:576]
+            return p.DEBUG_REPLY.pack(1, 0, target.debug_flags, target.running) + bytes(target.vu0)
         elif what in (p.Debug.EXTRA, p.Debug.EXTRA_SET):
             if not target.held:
                 raise Fail(p.Status.BAD_REQUEST)
@@ -317,7 +324,7 @@ class Connection:
             return p.DEBUG_REPLY.pack(1, 0, target.debug_flags, target.running) + bytes(target.extra)
         elif what == p.Debug.WATCH:
             address, mask = struct.unpack_from("<II", payload, p.DEBUG_HEADER.size)
-            target.watch = (address & mask, argument) if argument else None
+            target.watch = (address & mask, argument & 3) if argument & 3 else None
         elif what == p.Debug.HALT:
             if not target.running:
                 raise Fail(p.Status.BAD_REQUEST)

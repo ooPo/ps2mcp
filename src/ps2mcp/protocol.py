@@ -97,11 +97,14 @@ class Debug(enum.IntEnum):
     WATCH = 6
     EXTRA = 7
     EXTRA_SET = 8
+    VU0 = 9
+    VU0_SET = 10
 
 
 DEBUG_HOLD = 1  # an exception holds the program, and doesn't end it
 DEBUG_ENTRY = 2  # the next program is held at its first instruction
 WATCH_READ, WATCH_WRITE = 1, 2  # what a watch catches
+WATCH_VALUE = 4  # and only when what's loaded or stored is a value
 
 # PAD: the port, whether a controller's there, its buttons and its sticks; the reply.
 PAD = struct.Struct("<BBH4B")
@@ -114,6 +117,8 @@ DEBUG_REPLY = struct.Struct("<IIII")  # held, holds so far, flags, a program is 
 # The registers a frame hasn't: 32 of the FPU's, FCR31, its accumulator, FCR0, the shift
 # amount, HI1, LO1, and COP0's 32.
 DEBUG_EXTRA = struct.Struct("<32IIIIIQQ32I")
+# VU0's registers: vf0 to vf31 of 16 bytes, x first; vi0 to vi15; the control registers 16 to 31.
+DEBUG_VU0 = struct.Struct("<512s16I16I")
 DEBUG_FRAME = struct.Struct("<512sIIIIQQ")  # 32 registers of 16 bytes, Status, Cause, EPC, BadVAddr, HI, LO
 BREAK = 0x0000000D  # the instruction a breakpoint is
 

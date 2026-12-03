@@ -357,9 +357,11 @@ sends the program on past it with a step.
 | 3 | CONTINUE | The held program goes on |
 | 4 | STEP | The held program does the instruction it's at, and is held again. A branch and the instruction in its delay slot are done together |
 | 5 | HALT | The program that's running is held where it is, as soon as it can be: HELD says when. Nothing happens if one is held already |
-| 6 | WATCH | Sets the watch: the argument is what's caught, 1 for loads, 2 for stores, 3 for both, 0 for nothing; the data is an address and a mask, 4 bytes each. A program is held when it makes such an access to an address that's the same as the watch's in the mask's bits. There is one watch, and it's kept until it's set again |
+| 6 | WATCH | Sets the watch: the argument is what's caught, 1 for loads, 2 for stores, 3 for both, 0 for nothing, and 4 added for only those of a value; the data is an address and a mask, 4 bytes each, and for a value's watch a value and its mask, 4 bytes each. A program is held when it makes such an access to an address that's the same as the watch's in the mask's bits, of 32 bits that are the same as the value in its mask's. There is one watch, and it's kept until it's set again |
 | 7 | EXTRA | The reply has the registers a frame hasn't, below, in the frame's place |
 | 8 | EXTRA_SET | The data is those registers, as EXTRA gave them and changed: the held program has them when it goes on. COP0's are left as they are |
+| 9 | VU0 | The reply has VU0's registers, below, in the frame's place |
+| 10 | VU0_SET | The data is those registers, as VU0 gave them and changed: vf1 to vf31 and vi1 to vi15 are set, there and then |
 
 REGISTERS, CONTINUE and STEP are answered BAD_REQUEST if no program is held, and HALT if
 none is running. The reply's body
@@ -389,7 +391,9 @@ is run through until it returns below.
 
 A console's watch is the EE's data breakpoint, for user mode. It holds the program at the
 instruction that's about to make the access, before it's made, so the host takes the watch
-off for the step that passes it, as it does a breakpoint. It doesn't catch what the kernel
+off for the step that passes it, as it does a breakpoint. A load watched for its value is
+the exception: what was loaded isn't known until it has been, and the program is held a few
+instructions on. It doesn't catch what the kernel
 or an interrupt handler does, or an access to the GS's registers at 0x12000000 to
 0x12000fff, which a console keeps for DISPLAY by another means.
 
@@ -405,6 +409,18 @@ The registers a frame hasn't, 288 bytes, for a program that's held:
 
 A console reads the accumulator as its sum with a product of zeroes, and sets it as a sum
 with zero: a negative zero there comes back positive.
+
+VU0's registers, 640 bytes, for a program that's held:
+
+| Size | Field | |
+|---|---|---|
+| 32 × 16 | vf0 to vf31 | Each as x, y, z and w, 4 bytes each |
+| 16 × 4 | vi0 to vi15 | 16 bits each |
+| 16 × 4 | The control registers 16 to 31 | As the EE numbers them: 16 the status flags, 17 the MAC flags, 18 the clipping flags, 20 R, 21 I, 22 Q, 26 TPC, 27 CMSAR0, 28 FBRST, 29 VPU-STAT, 31 CMSAR1; 0 for the others |
+
+A console reads and sets them through the EE's second coprocessor, as they are: they aren't
+a thread's, and a VU0 that's running a program of its own goes on changing them. VU1's
+aren't given.
 
 ## The controller
 
@@ -438,6 +454,6 @@ doesn't see it.
 
 ## What's to come
 
-Not described yet, each waiting on the console's side to say what's possible: a watch for a
-value as well as an address, the VUs' registers, saved states for the targets that have them,
-sound captured, and memory cards and discs.
+Not described yet, each waiting on the console's side to say what's possible: VU1's
+registers, saved states for the targets that have them, sound captured, and memory cards and
+discs.

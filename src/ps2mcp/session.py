@@ -46,7 +46,7 @@ class Session:
         self.watch_hit = 0
         self.watch_pc = None  # where the program is held by the watch, its access not yet made
         self.at_entry = False  # or the one asked for at the program's first instruction
-        self.watch = None  # (address, length, what's caught), if a watch is set
+        self.watch = None  # (address, length, what's caught, a value or None, its mask), if a watch is set
 
     @property
     def connected(self):
@@ -293,10 +293,13 @@ class Session:
         return (*p.DEBUG_REPLY.unpack_from(reply), reply[p.DEBUG_REPLY.size :])
 
     async def send_watch(self):
-        address, length, access = self.watch or (0, 1, 0)
-        await self.debug(p.Debug.WATCH, access, struct.pack("<II", address, -length & 0xFFFFFFFF))
+        address, length, access, value, value_mask = self.watch or (0, 1, 0, None, 0)
+        if value is not None:
+            access |= p.WATCH_VALUE
+        await self.debug(p.Debug.WATCH, access, struct.pack(
+            "<IIII", address, -length & 0xFFFFFFFF, (value or 0) & 0xFFFFFFFF, value_mask))  # fmt: skip
 
-    async def set_watch(self, address=0, length=4, access=0):
+    async def set_watch(self, address=0, length=4, access=0, value=None, value_mask=0xFFFFFFFF):
         """Sets the watch, or with nothing to catch takes it away. The target catches whole
         blocks of a power of two bytes: the address is rounded down to one."""
         await self.ensure()
@@ -304,7 +307,7 @@ class Session:
             raise p.TargetError(p.Status.UNSUPPORTED)
         if length < 1 or length & (length - 1):
             raise ValueError("a watch's length is a power of two")
-        self.watch = (address & -length & 0xFFFFFFFF, length, access) if access else None
+        self.watch = (address & -length & 0xFFFFFFFF, length, access, value, value_mask) if access else None
         await self.send_watch()
 
     async def frame(self):
@@ -328,7 +331,24 @@ class Session:
         extra.update(zip(("fcr31", "acc", "fcr0", "sa", "hi1", "lo1"), values[32:38]))
         return extra, {name: values[38 + number] for number, name in COP0.items()}
 
+    async def vu0(self):
+        """VU0's registers while a program is held: vf0 to vf31 as 128 bits each, x lowest,
+        and vi0 to vi15 in one dict; the control registers by name in another."""
+        *_, data = await self.debug(p.Debug.VU0)
+        vf, *rest = p.DEBUG_VU0.unpack_from(data)
+        registers = {f"vf{i}": int.from_bytes(vf[i * 16 : i * 16 + 16], "little") for i in range(32)}
+        registers.update({f"vi{i}": rest[i] & 0xFFFF for i in range(16)})
+        return registers, {name: rest[number] for number, name in VU0_CONTROL.items()}
+
     async def set_register(self, name, value):
+        if name in VU0_SET:
+            registers, control = await self.vu0()
+            registers[name] = value
+            by_number = {number: control[name] for number, name in VU0_CONTROL.items()}
+            await self.debug(p.Debug.VU0_SET, 0, p.DEBUG_VU0.pack(
+                b"".join((registers[f"vf{i}"] & (1 << 128) - 1).to_bytes(16, "little") for i in range(32)),
+                *(registers[f"vi{i}"] & 0xFFFF for i in range(16)), *(by_number.get(i, 0) for i in range(16, 32))))  # fmt: skip
+            return
         if name in EXTRA_SET:
             extra, cop0 = await self.extra()
             extra[name] = value & ((1 << 64) - 1 if name in ("hi1", "lo1") else 0xFFFFFFFF)
@@ -361,6 +381,10 @@ class Session:
             why = f"the watch: {caught} {sequence.hexadecimal(frame['bad_address'], 4)}"
             if self.watch and self.watch[1] > 1:
                 why += f" or the {self.watch[1] - 1} bytes after"
+            if self.watch and self.watch[3] is not None:
+                why += f", of {sequence.hexadecimal(self.watch[3] & 0xFFFFFFFF, 4)}"
+                if self.watch[4] != 0xFFFFFFFF:
+                    why += f" in the bits {sequence.hexadecimal(self.watch[4], 4)}"
         elif code == 0:
             why = "a halt"
         elif entry and code == 9 and pc not in self.breakpoints:
@@ -377,7 +401,10 @@ class Session:
         if instruction is not None:
             result["instruction"] = sequence.hexadecimal(instruction, 4)
         self.watch_pc = pc if code == 23 else None
-        if code == 23:
+        if code == 23 and self.watch and self.watch[3] is not None and self.watch_hit & 1:
+            # A value is only known of a load once it's made: the hold comes after.
+            result["note"] = "the load has been made: pc is a few instructions past the one that made it"
+        elif code == 23:
             result["note"] = "pc is the instruction about to make the access, which hasn't been made"
         elif delay_slot:
             result["note"] = "the exception was in the delay slot after the branch at pc"
@@ -570,6 +597,11 @@ COP0 = {0: "index", 1: "random", 2: "entrylo0", 3: "entrylo1", 4: "context", 5: 
         30: "errorepc"}  # fmt: skip
 # The registers beyond a frame's that can be set.
 EXTRA_SET = {f"f{i}" for i in range(32)} | {"fcr31", "acc", "sa", "hi1", "lo1"}
+
+# VU0's control registers as the EE numbers them.
+VU0_CONTROL = {16: "status", 17: "mac", 18: "clipping", 20: "r", 21: "i", 22: "q", 26: "tpc", 27: "cmsar0",
+               28: "fbrst", 29: "vpu_stat", 31: "cmsar1"}  # fmt: skip
+VU0_SET = {f"vf{i}" for i in range(1, 32)} | {f"vi{i}" for i in range(1, 16)}
 
 GS_DISPLAY = ("PMODE", "SMODE1", "SMODE2", "SRFSH", "SYNCH1", "SYNCH2", "SYNCV", "DISPFB1",
               "DISPLAY1", "DISPFB2", "DISPLAY2", "EXTBUF", "EXTDATA", "EXTWRITE", "BGCOLOR", "0x120000f0")  # fmt: skip

@@ -1246,6 +1246,8 @@ static void stopper(void *unused) {
 #define DEBUG_HALT 5 // the program that's running is held at the next instruction a thread of its does
 #define DEBUG_EXTRA 7     // the answer has the registers a frame hasn't in the frame's place
 #define DEBUG_EXTRA_SET 8 // the data is those registers, as DEBUG_EXTRA gave them and changed
+#define DEBUG_VU0 9       // the answer has VU0's registers in the frame's place
+#define DEBUG_VU0_SET 10  // the data is those registers, as DEBUG_VU0 gave them and changed
 #define DEBUG_WATCH 6 // `count` is what to catch (1 loads, 2 stores, 0 nothing); the data an address and a mask
 
 static volatile int debug_go; // what the host has said to do: DEBUG_CONTINUE or DEBUG_STEP
@@ -1279,10 +1281,12 @@ static unsigned int halt_passed KEPT = 0; // how many times it's been let be
 #define BPC_DWE (1 << 29) // stores,
 #define BPC_DUE (1 << 21) // in user mode
 #define BPC_DTE (1 << 16)
+#define BPC_DVE (1 << 28) // and only for a value
 #define BPC_HIT_DATA 6 // a load or a store was what raised the exception: bits 1 and 2
 
 static unsigned int watch_bits KEPT = 0; // BPC's bits for the watch, or 0 for none
 static unsigned int watch_address KEPT = 0, watch_mask KEPT = 0;
+static unsigned int watch_value KEPT = 0, watch_value_mask KEPT = 0;
 static unsigned int watch_passed KEPT = 0; // accesses by interrupt handlers, let be
 static unsigned int watch_hit KEPT = 0;    // what the last hold for it was: 1 a load, 2 a store
 
@@ -1290,8 +1294,10 @@ static unsigned int watch_hit KEPT = 0;    // what the last hold for it was: 1 a
 // if asked. In kernel mode.
 static void breakpoints_set(int halt) {
     unsigned int control = watch_bits | (halt ? BPC_IAE | BPC_IUE | BPC_ITE : 0);
-    __asm__ volatile("mtbpc %0\n sync.p\n mtiab $0\n mtiabm %1\n mtdab %2\n mtdabm %3\n sync.p\n mtbpc %4\n sync.p"
-                     : : "r"(BPC_BED), "r"(0xff000000), "r"(watch_address), "r"(watch_mask), "r"(control ? control : BPC_BED));
+    __asm__ volatile("mtbpc %0\n sync.p\n mtiab $0\n mtiabm %1\n mtdab %2\n mtdabm %3\n mtdvb %5\n mtdvbm %6\n sync.p\n"
+                     "mtbpc %4\n sync.p"
+                     : : "r"(BPC_BED), "r"(0xff000000), "r"(watch_address), "r"(watch_mask), "r"(control ? control : BPC_BED),
+                         "r"(watch_value), "r"(watch_value_mask));
 }
 
 // Called in a thread of the resident's or the loader's, not in an exception.
@@ -1304,10 +1310,14 @@ static void halt_arm(void) {
     EIntr();
 }
 
-static void watch_set(unsigned int access, unsigned int address, unsigned int mask) {
+static void watch_set(unsigned int access, const unsigned int *what) {
     watch_bits = access & 3 ? (access & 1 ? BPC_DRE : 0) | (access & 2 ? BPC_DWE : 0) | BPC_DUE | BPC_DTE : 0;
-    watch_address = address & mask;
-    watch_mask = mask;
+    if (watch_bits && access & 4)
+        watch_bits |= BPC_DVE;
+    watch_address = what[0] & what[1];
+    watch_mask = what[1];
+    watch_value = access & 4 ? what[2] : 0;
+    watch_value_mask = access & 4 ? what[3] : 0;
     DIntr();
     ee_kmode_enter();
     breakpoints_set(0);
@@ -1405,6 +1415,53 @@ static void extra_put(const struct extra *extra) {
                      : : "r"(extra) : "$8");
 }
 
+// VU0's registers, which the EE has as its second coprocessor: vf0 to vf31, vi0 to vi15, and
+// the control registers numbered 16 to 31, those that aren't there left as 0. They're not a
+// thread's but the console's, and nothing of the loader's uses them: they're read and set as
+// they are, when asked. If VU0 is running a program of its own they're changing as they're
+// read.
+struct vu0 {
+    unsigned int vf[32][4]; // x, y, z, w
+    unsigned int vi[16];
+    unsigned int control[16];
+};
+#define VU0_SET 576 // what of it the host can set: vf and vi
+
+static struct vu0 vu0_now __attribute__((aligned(16)));
+
+static void vu0_read(struct vu0 *vu0) {
+    memset(vu0, 0, sizeof(*vu0));
+    __asm__ volatile(".set push\n .set noreorder\n"
+                     ".irp n,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31\n"
+                     "sqc2 $vf\\n, (\\n*16)(%0)\n .endr\n"
+                     ".irp n,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15\n"
+                     "cfc2 $t0, $\\n\n sw $t0, (512+\\n*4)(%0)\n .endr\n"
+                     "cfc2 $t0, $16\n sw $t0, 576(%0)\n"
+                     "cfc2 $t0, $17\n sw $t0, 580(%0)\n"
+                     "cfc2 $t0, $18\n sw $t0, 584(%0)\n"
+                     "cfc2 $t0, $20\n sw $t0, 592(%0)\n"
+                     "cfc2 $t0, $21\n sw $t0, 596(%0)\n"
+                     "cfc2 $t0, $22\n sw $t0, 600(%0)\n"
+                     "cfc2 $t0, $26\n sw $t0, 616(%0)\n"
+                     "cfc2 $t0, $27\n sw $t0, 620(%0)\n"
+                     "cfc2 $t0, $28\n sw $t0, 624(%0)\n"
+                     "cfc2 $t0, $29\n sw $t0, 628(%0)\n"
+                     "cfc2 $t0, $31\n sw $t0, 636(%0)\n"
+                     ".set pop"
+                     : : "r"(vu0) : "$8", "memory");
+}
+
+// vf0 and vi0 are what they are, whatever is written to them.
+static void vu0_write(const struct vu0 *vu0) {
+    __asm__ volatile(".set push\n .set noreorder\n"
+                     ".irp n,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31\n"
+                     "lqc2 $vf\\n, (\\n*16)(%0)\n .endr\n"
+                     ".irp n,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15\n"
+                     "lw $t0, (512+\\n*4)(%0)\n ctc2 $t0, $\\n\n .endr\n"
+                     ".set pop"
+                     : : "r"(vu0) : "$8");
+}
+
 // COP0 as it is now, but for what the exception left, which is the held program's.
 static void extra_cop0(unsigned int *into) {
     memset(into, 0, 32 * sizeof(*into));
@@ -1456,6 +1513,18 @@ static void serve_debug(struct memory_request *request, struct memory_reply *rep
         else
             memcpy(&debug_frame, request->data, sizeof(debug_frame));
         break;
+    case DEBUG_VU0:
+    case DEBUG_VU0_SET:
+        if (!debug_held || debug_go) {
+            reply->status = P2MC_BAD_REQUEST;
+            break;
+        }
+        if (request->address == DEBUG_VU0_SET) {
+            memcpy(&vu0_now, request->data, VU0_SET);
+            vu0_write(&vu0_now);
+        }
+        extra = 2;
+        break;
     case DEBUG_EXTRA:
     case DEBUG_EXTRA_SET:
         if (!debug_held || debug_go) {
@@ -1467,9 +1536,9 @@ static void serve_debug(struct memory_request *request, struct memory_reply *rep
         extra = 1;
         break;
     case DEBUG_WATCH: {
-        unsigned int where[2];
-        memcpy(where, request->data, sizeof(where));
-        watch_set(request->count, where[0], where[1]);
+        unsigned int what[4]; // an address and its mask, and for a value's watch a value and its mask
+        memcpy(what, request->data, sizeof(what));
+        watch_set(request->count, what);
         break;
     }
     case DEBUG_HALT:
@@ -1492,6 +1561,12 @@ static void serve_debug(struct memory_request *request, struct memory_reply *rep
     words[1] = debug_stops;
     words[2] = debug_flags;
     words[3] = program_running | watch_hit << 8 | (watch_bits ? 1 << 16 : 0);
+    if (extra == 2) {
+        vu0_read(&vu0_now);
+        memcpy(words + 4, &vu0_now, sizeof(vu0_now));
+        reply->length = 16 + sizeof(vu0_now);
+        return;
+    }
     if (extra) {
         extra_cop0(debug_extra.cop0);
         memcpy(words + 4, &debug_extra, sizeof(debug_extra));
