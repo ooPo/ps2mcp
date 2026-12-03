@@ -40,8 +40,8 @@
 #include "protocol.h"
 
 #define MODNAME "ps2mcp"
-#define VERSION "0.3.0"
-IRX_ID(MODNAME, 0, 3);
+#define VERSION "0.4.0"
+IRX_ID(MODNAME, 0, 4);
 
 // The most payload a frame carries either way. The host is told, and asks for no more.
 #define MAX_PAYLOAD 16384
@@ -438,6 +438,7 @@ static iop_device_t host_device = {"host", IOP_DT_FS, 1, "the host's files", &ho
 // The bits of the SIF's SMFLG register the loader's resident looks at, sixty times a second.
 #define FLAG_STOP 0x100
 #define FLAG_RESET 0x200
+#define FLAG_REQUEST 0x400
 
 struct ended {
     int record, kind, code;
@@ -449,6 +450,7 @@ static int exec_done;
 static volatile int exec_status;
 static volatile int ee_idle; // the loader is there, waiting to be given a program
 static volatile int reset_wanted;
+static volatile int run_busy; // a RUN is with the runner, unanswered
 
 // The loader is back. The host is told how the program ended, after the last of what it
 // printed, unless it was the host that stopped it.
@@ -458,6 +460,9 @@ static void program_ended(const struct ended *ended, int size) {
     } exception;
     int i;
 
+    // A program can be over before the runner has said it started: the host hears that first.
+    for (i = 0; i < 100 && run_busy; i++)
+        DelayThread(10000);
     for (i = 0; i < 50 && link >= 0 && tty_in != tty_out; i++)
         DelayThread(10000);
     if (ended->kind == ENDED_EXITED) {
@@ -482,6 +487,8 @@ static int control_write(iop_file_t *file, void *data, int size) {
         memcpy(words, data, 8);
         if (words[0] == RECORD_STARTED) {
             exec_status = words[1];
+            if (exec_status == P2MC_OK)
+                ee_idle = 0; // the program has the EE now
             SignalSema(exec_done);
         } else if (words[0] == RECORD_ENDED && size >= 12) {
             memset(&ended, 0, sizeof(ended));
@@ -521,7 +528,6 @@ static iop_device_t control_device = {"ps2mcp", IOP_DT_CHAR, 1, "the loader's wo
 #define SIF_EXEC 20
 
 static int run_sema;
-static volatile int run_busy;
 static unsigned int run_id;
 static int run_size;
 static unsigned char run_request[RUN_MAX] __attribute__((aligned(16)));
@@ -556,8 +562,6 @@ static int run_program(void) {
     command.size = run_size;
     sceSifSendCmd(SIF_EXEC, &command, sizeof(command), run_request, ee_buffer, RUN_MAX);
     WaitSema(exec_done);
-    if (exec_status == P2MC_OK)
-        ee_idle = 0; // the program has the EE now
     return exec_status;
 }
 
@@ -593,6 +597,77 @@ static void runner(void *unused) {
 // The listener.
 
 // Answers a request into reply.body. Returns the body's length, or a status below zero.
+// ---------------------------------------------------------------------------------------
+// The EE's memory. The loader's resident on the EE makes the accesses: beside the loader or
+// a program, it looks at SMFLG at every vertical blank. The request is put in its buffer with
+// the SIF's DMA, which asks nothing of whatever is running there, and its answer comes back
+// the same way, followed by a word that says the answer is all here.
+
+static void *ee_memory; // the resident's buffer for a request
+
+static struct {
+    unsigned int sequence, reply_address, done_address, write;
+    struct p2mc_memory memory;
+    unsigned int unused;
+} ee_request __attribute__((aligned(16)));
+
+static struct {
+    unsigned int sequence;
+    int status;
+    unsigned int length, unused;
+    unsigned char data[MAX_PAYLOAD + 16];
+} ee_reply __attribute__((aligned(16)));
+
+static volatile unsigned int ee_done[4] __attribute__((aligned(16)));
+
+static int ee_access(const struct p2mc_memory *memory, void *data, int data_length, unsigned char *out) {
+    static unsigned int sequence;
+    SifDmaTransfer_t transfers[2];
+    int state, id, i, count = 1;
+
+    if (!ee_memory || memory->space != P2MC_SPACE_EE)
+        return P2MC_UNSUPPORTED;
+    if (memory->count > MAX_PAYLOAD || data_length > MAX_PAYLOAD)
+        return P2MC_BAD_REQUEST;
+    ee_request.sequence = ++sequence;
+    ee_request.reply_address = (unsigned int)&ee_reply & 0x1fffffff;
+    ee_request.done_address = (unsigned int)ee_done & 0x1fffffff;
+    ee_request.write = data != NULL;
+    ee_request.memory = *memory;
+    transfers[0].src = &ee_request;
+    transfers[0].dest = ee_memory;
+    transfers[0].size = sizeof(ee_request);
+    transfers[0].attr = 0;
+    if (data_length) {
+        transfers[1].src = data;
+        transfers[1].dest = (char *)ee_memory + sizeof(ee_request);
+        transfers[1].size = data_length;
+        transfers[1].attr = 0;
+        count = 2;
+    }
+    CpuSuspendIntr(&state);
+    id = sceSifSetDma(transfers, count);
+    CpuResumeIntr(state);
+    if (!id)
+        return P2MC_BUSY;
+    for (i = 0; i < 1000 && sceSifDmaStat(id) >= 0; i++)
+        DelayThread(500);
+    if (i == 1000)
+        return P2MC_TIMEOUT;
+    sceSifSetSMFlag(FLAG_REQUEST);
+    for (i = 0; i < 2000 && ee_done[0] != sequence; i++)
+        DelayThread(500);
+    if (ee_done[0] != sequence || ee_reply.sequence != sequence)
+        return P2MC_TIMEOUT; // nothing on the EE is answering: interrupts are off, or it's between programs
+    if (ee_reply.status != P2MC_OK)
+        return ee_reply.status;
+    if (ee_reply.length > MAX_PAYLOAD)
+        return P2MC_IO;
+    if (out)
+        memcpy(out, ee_reply.data, ee_reply.length);
+    return ee_reply.length;
+}
+
 static int answer(int type, int length) {
     switch (type) {
     case P2MC_HELLO: {
@@ -601,7 +676,7 @@ static int answer(int type, int length) {
             return P2MC_BAD_REQUEST;
         words[0] = P2MC_VERSION_MAJOR | P2MC_VERSION_MINOR << 16;
         words[1] = P2MC_KIND_CONSOLE;
-        words[2] = P2MC_CAP_MEMORY_IOP | P2MC_CAP_LIVE | P2MC_CAP_RUN_IOP | P2MC_CAP_RUN_EE |
+        words[2] = (ee_memory ? P2MC_CAP_MEMORY_EE : 0) | P2MC_CAP_MEMORY_IOP | P2MC_CAP_LIVE | P2MC_CAP_RUN_IOP | P2MC_CAP_RUN_EE |
                    P2MC_CAP_HOST_FILES | P2MC_CAP_RESET;
         words[3] = 0;
         return 16 + sprintf((char *)reply.body + 16,
@@ -616,10 +691,15 @@ static int answer(int type, int length) {
     case P2MC_READ:
         if (length != sizeof(struct p2mc_memory))
             return P2MC_BAD_REQUEST;
+        if (((struct p2mc_memory *)request)->space == P2MC_SPACE_EE)
+            return ee_access((struct p2mc_memory *)request, NULL, 0, reply.body);
         return read_memory((struct p2mc_memory *)request, reply.body);
     case P2MC_WRITE:
         if (length < (int)sizeof(struct p2mc_memory))
             return P2MC_BAD_REQUEST;
+        if (((struct p2mc_memory *)request)->space == P2MC_SPACE_EE)
+            return ee_access((struct p2mc_memory *)request, request + sizeof(struct p2mc_memory),
+                             length - sizeof(struct p2mc_memory), NULL);
         return write_memory((struct p2mc_memory *)request, request + sizeof(struct p2mc_memory),
                             length - sizeof(struct p2mc_memory));
     case P2MC_STOP:
@@ -762,6 +842,8 @@ int _start(int argc, char *argv[]) {
         ee_buffer = (void *)strtoul(argv[4], NULL, 16);
         ee_idle = ee_buffer != NULL;
     }
+    if (argc >= 6)
+        ee_memory = (void *)strtoul(argv[5], NULL, 16);
 
     send_lock = semaphore(1);
     call_lock = semaphore(1);

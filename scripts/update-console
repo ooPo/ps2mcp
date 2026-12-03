@@ -1,0 +1,48 @@
+#!/bin/sh
+# update-console <address> [netmask] [gateway]: puts the ps2mcp.elf just built on a console
+# that's already running ps2mcp, in place of the one running, with no hands on the console.
+# (A console running ps2link is started with scripts/start-from-ps2link instead.)
+#
+# It runs build/console/update.elf there, which loads the new ps2mcp.elf over the old and
+# starts it with the same addresses. The netmask and gateway are 255.255.255.0 and the
+# address's own network's .1 unless given.
+here=$(cd "$(dirname "$0")/.." && pwd)
+python=$here/.venv/bin/python
+[ -x "$python" ] || python=python3
+exec "$python" - "$here/build/console" "$@" <<'PY'
+import asyncio, sys, tempfile
+from ps2mcp import protocol as p
+from ps2mcp.session import Session
+
+async def main():
+    if len(sys.argv) < 3:
+        sys.exit("usage: update-console <address> [netmask] [gateway]")
+    root, address = sys.argv[1], sys.argv[2]
+    netmask = sys.argv[3] if len(sys.argv) > 3 else "255.255.255.0"
+    gateway = sys.argv[4] if len(sys.argv) > 4 else address.rsplit(".", 1)[0] + ".1"
+    journal = tempfile.NamedTemporaryFile(suffix=".jsonl").name
+    session = Session(address, root, journal)
+    await session.ensure()
+    print("update-console: the console is running", session.identity.get("stub"))
+    try:
+        await session.stop()
+    except Exception:
+        pass
+    outcome = await session.run("host:update.elf", [address, netmask, gateway], 6, p.Space.EE,
+                                "update: starting the new ps2mcp")
+    if "update: starting the new ps2mcp" not in outcome["output"]:
+        sys.exit("update-console: it didn't get as far as starting the new one:\n" + outcome["output"][-600:])
+    await session.close()
+    for _ in range(20):
+        await asyncio.sleep(1)
+        session = Session(address, root, journal)
+        try:
+            await asyncio.wait_for(session.ensure(), 3)
+            print("update-console: now running", session.identity.get("stub"))
+            return await session.close()
+        except (OSError, asyncio.TimeoutError, ConnectionError):
+            pass
+    sys.exit("update-console: the console didn't come back. It needs its reset button.")
+
+asyncio.run(main())
+PY

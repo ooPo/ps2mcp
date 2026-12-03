@@ -136,6 +136,10 @@ A width other than 0 is for hardware registers: the target makes `count` accesse
 width and no others, in ascending order of address, the address a multiple of the width. A
 width of 0 is for memory, where it doesn't matter.
 
+A target that can't reach memory at the moment answers TIMEOUT: a console whose EE has
+interrupts off, or is between one program and the next. A console writes what it's given
+through to memory and flushes the instruction cache, so that code written is the code run.
+
 A target should catch the exception a bad access raises and answer BAD_ADDRESS or FAULT rather
 than die of it.
 

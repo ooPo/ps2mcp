@@ -47,6 +47,8 @@ I_LoadStartModule
 modload_IMPORTS_end
 
 sifman_IMPORTS_start
+I_sceSifSetDma
+I_sceSifDmaStat
 I_sceSifSetSMFlag
 sifman_IMPORTS_end
 

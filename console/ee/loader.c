@@ -39,6 +39,13 @@
 // its .data as it was left, which is where what has to be remembered is kept. It finds `warm`
 // set, leaves the IOP alone, tells the module how the program ended, and waits for the next.
 //
+// The EE's memory. The same handler and thread answer READ and WRITE for the EE's addresses,
+// beside the loader or a program alike. ps2mcp.irx puts the request in memory_request with
+// the SIF's DMA, which needs nothing of the program, and sets a third bit of SMFLG. The
+// thread makes the accesses in kernel mode, so that every address the kernel has is reachable,
+// with the exceptions sent to on_crash as a program's are: one raised here is answered with
+// FAULT. The answer goes back by the kernel's own SifSetDma, to where the request said.
+//
 // A RESET clears `warm` first, so the loader starts as it did the first time: the IOP afresh,
 // the modules loaded again.
 //
@@ -57,6 +64,7 @@
 #include <iopheap.h>
 #include <kernel.h>
 #include <loadfile.h>
+#include <setjmp.h>
 #include <sbv_patches.h>
 #include <sifcmd.h>
 #include <sifrpc.h>
@@ -82,6 +90,9 @@
 #define SMFLG (*(volatile unsigned int *)0x1000f230)
 #define FLAG_STOP 0x100
 #define FLAG_RESET 0x200
+#define FLAG_REQUEST 0x400
+
+#define MEMORY_MAX 16384
 
 
 extern unsigned char dev9_irx[], netman_irx[], smap_irx[], ps2ip_irx[], ioptrap_irx[], ps2mcp_irx[];
@@ -100,13 +111,17 @@ unsigned int program_gp KEPT = 0;
 static char addresses[3][16] KEPT = {"192.168.0.10", "255.255.255.0", "192.168.0.1"};
 
 // How the last program ended: RECORD_ENDED as it's written to the module.
+//
+// A record is aligned to 64 bytes, as started_record is too. The C library's write sends what
+// comes before a 64-byte boundary on its own, as a write of its own, and the module would get
+// the record in two pieces.
 static struct {
     int record;
     int kind;
     int code;
     unsigned int cause, epc, bad_address, status;
     unsigned int registers[32][4];
-} ended KEPT = {RECORD_ENDED};
+} ended KEPT __attribute__((aligned(64))) = {RECORD_ENDED};
 
 static const char *source = "the defaults";
 static char folder[64];
@@ -160,11 +175,25 @@ static void loader_landing(void) {
     }
 }
 
+// An access to the EE's memory that the host asked for is under way, and where it goes if it
+// raises an exception.
+static jmp_buf memory_guard;
+static volatile int memory_guarded KEPT = 0;
+
+static void memory_landing(void) {
+    longjmp(memory_guard, 1);
+}
+
 // Called by crash_vector, in the kernel, with the registers of what crashed in crash_frame.
 // Returns where to go on from.
 void *on_crash(void) {
     unsigned int i, j;
     int loader = !program_running;
+    if (memory_guarded) {
+        // Not a crash but an access the host asked for, which gets FAULT for an answer.
+        memory_guarded = 0;
+        return memory_landing;
+    }
     program_running = 0;
     ended.kind = ENDED_CRASHED;
     ended.cause = crash_frame.cause;
@@ -178,7 +207,151 @@ void *on_crash(void) {
     return loader ? (void *)loader_landing : (void *)crash_landing;
 }
 
-// The resident: what watches for STOP and RESET, beside the loader or a program.
+// ---------------------------------------------------------------------------------------
+// The EE's memory.
+
+struct memory_request {
+    unsigned int sequence;      // repeated in the answer
+    unsigned int reply_address; // where on the IOP the answer goes
+    unsigned int done_address;  // and the word that says it's all there
+    unsigned int write;
+    unsigned char space, width;
+    unsigned short reserved;
+    unsigned int address, count;
+    unsigned int unused;
+    unsigned char data[MEMORY_MAX];
+};
+
+struct memory_reply {
+    unsigned int sequence;
+    int status;
+    unsigned int length;
+    unsigned int unused;
+    unsigned char data[MEMORY_MAX];
+};
+
+// Both are only ever touched through the uncached segment: DMA goes behind the cache.
+static struct memory_request memory_request __attribute__((aligned(64)));
+static struct memory_reply memory_reply __attribute__((aligned(64)));
+static unsigned int memory_done[4] __attribute__((aligned(64)));
+
+// Makes a request's accesses, each of exactly its width, into or out of `data`.
+static int memory_access(const struct memory_request *request, unsigned char *data, unsigned int length) {
+    unsigned int i, address = request->address;
+
+    if (setjmp(memory_guard)) {
+        ee_kmode_exit();
+        EIntr();
+        return P2MC_FAULT;
+    }
+    DIntr();
+    ee_kmode_enter();
+    memory_guarded = 1;
+    for (i = 0; i < request->count; i++) {
+        unsigned int at = i * (request->width ? request->width : 1);
+        if (request->write) {
+            switch (request->width) {
+            case 0:
+                memcpy((void *)address, data, length);
+                i = request->count;
+                break;
+            case 1:
+                *(volatile unsigned char *)(address + at) = data[at];
+                break;
+            case 2:
+                *(volatile unsigned short *)(address + at) = *(unsigned short *)(data + at);
+                break;
+            case 4:
+                *(volatile unsigned int *)(address + at) = *(unsigned int *)(data + at);
+                break;
+            case 8:
+                *(volatile unsigned long long *)(address + at) = *(unsigned long long *)(data + at);
+                break;
+            default:
+                __asm__ volatile("lq $8, 0(%0)\n sq $8, 0(%1)" : : "r"(data + at), "r"(address + at) : "$8", "memory");
+            }
+        } else {
+            switch (request->width) {
+            case 0:
+                memcpy(data, (void *)address, length);
+                i = request->count;
+                break;
+            case 1:
+                data[at] = *(volatile unsigned char *)(address + at);
+                break;
+            case 2:
+                *(unsigned short *)(data + at) = *(volatile unsigned short *)(address + at);
+                break;
+            case 4:
+                *(unsigned int *)(data + at) = *(volatile unsigned int *)(address + at);
+                break;
+            case 8:
+                *(unsigned long long *)(data + at) = *(volatile unsigned long long *)(address + at);
+                break;
+            default:
+                __asm__ volatile("lq $8, 0(%0)\n sq $8, 0(%1)" : : "r"(address + at), "r"(data + at) : "$8", "memory");
+            }
+        }
+    }
+    memory_guarded = 0;
+    ee_kmode_exit();
+    EIntr();
+    return P2MC_OK;
+}
+
+// Answers the request ps2mcp.irx has put in memory_request.
+static void serve_memory(void) {
+    struct memory_request *request = (struct memory_request *)UNCACHED_SEG(&memory_request);
+    struct memory_reply *reply = (struct memory_reply *)UNCACHED_SEG(&memory_reply);
+    unsigned int *done = (unsigned int *)UNCACHED_SEG(memory_done);
+    unsigned int width = request->width;
+    unsigned int length = request->count * (width ? width : 1);
+    SifDmaTransfer_t transfers[2];
+    int id, tries;
+
+    reply->sequence = done[0] = request->sequence;
+    reply->length = 0;
+    if (width != 0 && width != 1 && width != 2 && width != 4 && width != 8 && width != 16)
+        reply->status = P2MC_BAD_REQUEST;
+    else if (request->count > MEMORY_MAX || length > MEMORY_MAX)
+        reply->status = P2MC_BAD_REQUEST;
+    else if (width && request->address % width)
+        reply->status = P2MC_BAD_ADDRESS;
+    else
+        reply->status = memory_access(request, request->write ? request->data : reply->data, length);
+    if (reply->status == P2MC_OK && !request->write)
+        reply->length = length;
+    if (request->write) {
+        // What was written is in memory itself, not waiting in the cache to land on top of
+        // a program loaded there later, and is what's run if it was code.
+        FlushCache(0);
+        FlushCache(2);
+    }
+
+#ifndef SELFTEST
+    transfers[0].src = &memory_reply;
+    transfers[0].dest = (void *)request->reply_address;
+    transfers[0].size = 16 + reply->length;
+    transfers[0].attr = 0;
+    transfers[1].src = memory_done;
+    transfers[1].dest = (void *)request->done_address;
+    transfers[1].size = 16;
+    transfers[1].attr = 0;
+    for (tries = 0; tries < 1000; tries++) {
+        DIntr();
+        id = sceSifSetDma(transfers, 2);
+        EIntr();
+        if (id)
+            break;
+    }
+#else
+    (void)transfers;
+    (void)id;
+    (void)tries;
+#endif
+}
+
+// The resident: what watches for STOP, RESET and requests, beside the loader or a program.
 static int stop_sema KEPT = -1;
 static volatile unsigned int stop_flags KEPT = 0;
 static unsigned char stopper_stack[4096] KEPT __attribute__((aligned(16))) = {1};
@@ -187,7 +360,7 @@ static volatile int selftest_countdown KEPT = 0;
 #endif
 
 static int on_vertical_blank(int cause) {
-    unsigned int flags = SMFLG & (FLAG_STOP | FLAG_RESET);
+    unsigned int flags = SMFLG & (FLAG_STOP | FLAG_RESET | FLAG_REQUEST);
     (void)cause;
 #ifdef SELFTEST
     if (selftest_countdown && !--selftest_countdown)
@@ -199,7 +372,7 @@ static int on_vertical_blank(int cause) {
         SMFLG = flags; // the EE's writes clear bits
 #endif
     if (flags) {
-        stop_flags = flags;
+        stop_flags |= flags;
         iSignalSema(stop_sema);
     }
     ExitHandler();
@@ -208,8 +381,19 @@ static int on_vertical_blank(int cause) {
 
 static void stopper(void *unused) {
     (void)unused;
-    WaitSema(stop_sema);
-    if (stop_flags & FLAG_RESET)
+    unsigned int flags;
+    for (;;) {
+        WaitSema(stop_sema);
+        DIntr();
+        flags = stop_flags;
+        stop_flags = 0;
+        EIntr();
+        if (flags & (FLAG_STOP | FLAG_RESET))
+            break;
+        if (flags & FLAG_REQUEST)
+            serve_memory();
+    }
+    if (flags & FLAG_RESET)
         warm = 0;
     if (program_running)
         ended.kind = ENDED_STOPPED;
@@ -300,9 +484,11 @@ static int patch_exit(const char *path) {
 // Loads a program and hands the EE to it. Returns a status only if it couldn't.
 static int start_program(int argc, char *argv[], int control) {
     t_ExecData elf;
-    int record[2] = {RECORD_STARTED, P2MC_OK};
+    static int record[2] __attribute__((aligned(64)));
     int fd;
 
+    record[0] = RECORD_STARTED;
+    record[1] = P2MC_OK;
     memset(&elf, 0, sizeof(elf));
     fd = argc ? open(argv[0], O_RDONLY) : -1;
     if (fd < 0) {
@@ -405,7 +591,7 @@ static int load(const char *name, void *module, unsigned int size, int length, c
 }
 
 static int load_modules(void) {
-    char arguments[80];
+    char arguments[96];
     int length = 0, failed = 0, i;
 
     for (i = 0; i < 3; i++) {
@@ -413,6 +599,7 @@ static int load_modules(void) {
         length += strlen(addresses[i]) + 1;
     }
     length += sprintf(arguments + length, "%x", (unsigned int)exec_buffer) + 1;
+    length += sprintf(arguments + length, "%x", (unsigned int)&memory_request) + 1;
 
     failed |= load("dev9", dev9_irx, size_dev9_irx, 0, NULL);
     failed |= load("netman", netman_irx, size_netman_irx, 0, NULL);
@@ -496,6 +683,42 @@ static void note(const char *text) {
     }
 }
 
+static void try_memory(const char *label, unsigned int address, int width, int count, int write,
+                       unsigned int value) {
+    struct memory_request *request = (struct memory_request *)UNCACHED_SEG(&memory_request);
+    struct memory_reply *reply = (struct memory_reply *)UNCACHED_SEG(&memory_reply);
+    char text[160];
+    unsigned int words[4] = {0, 0, 0, 0};
+
+    request->sequence++;
+    request->write = write;
+    request->width = width;
+    request->address = address;
+    request->count = count;
+    memcpy(request->data, &value, 4);
+    serve_memory();
+    memcpy(words, reply->data, reply->length < 16 ? reply->length : 16);
+    sprintf(text, "memory: %s: status %d, %u bytes, %08x %08x %08x %08x", label, reply->status,
+            reply->length, words[0], words[1], words[2], words[3]);
+    note(text);
+}
+
+static void selftest_memory(void) {
+    static unsigned int target[4] __attribute__((aligned(16))) = {0x11111111, 0x22222222, 0x33333333, 0x44444444};
+    try_memory("16 bytes of the loader's", (unsigned int)target, 0, 16, 0, 0);
+    try_memory("a word written", (unsigned int)target + 4, 4, 1, 1, 0xcafe0001);
+    try_memory("one access of 16", (unsigned int)target, 16, 1, 0, 0);
+    try_memory("two of 8", (unsigned int)target, 8, 2, 0, 0);
+    try_memory("the ROM, the kernel's address", 0xbfc00000, 4, 4, 0, 0);
+    try_memory("the kernel's memory", 0x80000000, 4, 4, 0, 0);
+    try_memory("timer 0's count", 0x10000000, 4, 1, 0, 0);
+    try_memory("and again", 0x10000000, 4, 1, 0, 0);
+    try_memory("nothing there", 0x40000000, 4, 1, 0, 0);
+    try_memory("a write to nothing", 0x40000000, 4, 1, 1, 1);
+    try_memory("misaligned", 0x00100002, 4, 1, 0, 0);
+    try_memory("after the faults", (unsigned int)target, 4, 4, 0, 0);
+}
+
 static void selftest(int was_warm) {
     static char *programs[][3] = {
         {"host:exit_test.elf", "7", NULL},
@@ -512,6 +735,7 @@ static void selftest(int was_warm) {
         note(text);
     } else {
         note("selftest: started");
+        selftest_memory();
     }
     if (step < (int)(sizeof(programs) / sizeof(programs[0]))) {
         char **argv = programs[step++];
@@ -550,7 +774,7 @@ int main(int argc, char *argv[]) {
     FlushCache(0); // nothing of exec_buffer is left in the cache to be written over the IOP's
     install_hooks();
 #ifndef SELFTEST
-    SMFLG = FLAG_STOP | FLAG_RESET; // nothing asked of an earlier program is meant for this one
+    SMFLG = FLAG_STOP | FLAG_RESET | FLAG_REQUEST; // nothing asked of an earlier program is meant for this one
 #endif
 
 #ifdef SELFTEST

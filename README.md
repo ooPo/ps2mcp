@@ -40,6 +40,9 @@ PlayStation 2 (a SCPH-30001, over its network adapter):
   - a program's end: its exit code, or the exception it died of with its registers, and the
     console ready for the next program 0.4 s after the last was asked for. 300 were run one
     after another;
+  - memory in the EE's address space, the kernel's addresses and the hardware's registers
+    included, in accesses of 1 to 16 bytes exactly, while a program runs or none does: 17 ms
+    an access, half a megabyte a second, and an access that faults answered with FAULT;
   - `stop`, which takes the EE back from a program that's spinning or asleep in 0.1 s, and
     `reset`, which starts the console's side afresh, IOP and all, in 6 s.
 - `ps2mcp.elf`, the loader, restarts the IOP, loads the network's modules and `ps2mcp.irx` from
@@ -50,13 +53,15 @@ PlayStation 2 (a SCPH-30001, over its network adapter):
   yet run on a console).
 - `scripts/start-from-ps2link <address>` sends the loader to a console running ps2link and
   starts it at the address the console already has.
+- `scripts/update-console <address>` puts a newly built loader and module on a console that's
+  already running ps2mcp, over the link, in about five seconds.
 
 What still needs the console's reset button: a program that resets the IOP, which takes
 `ps2mcp.irx` with it (as it takes ps2link); one that keeps interrupts off and never ends, or
 writes over the loader at the top of memory (0x01a00000 and up); and an IOP that dies of an
 exception outside a caught access, which the EE can't restart.
 
-The EE's memory, sequences and the picture are to come. See [the plan](#the-plan).
+Sequences and the picture are to come. See [the plan](#the-plan).
 
 ## Trying it
 
@@ -136,6 +141,7 @@ of them:
 | `console/tests/` | Two small programs to try `run` with |
 | `scripts/build-console`, `scripts/ps2dev` | Build the console's side in the pinned toolchain image |
 | `scripts/start-from-ps2link` | Starts ps2mcp on a console running ps2link |
+| `scripts/update-console` | Puts a new build on a console already running ps2mcp |
 
 ## The plan
 
