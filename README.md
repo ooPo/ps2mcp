@@ -22,7 +22,7 @@ button. An agent has none of those, so ps2mcp gives it what they stood for:
 It's meant for two kinds of work: **developing** software for the PS2, and **finding out what
 the hardware does** so that it can be written down.
 
-<p align="center"><img src="docs/screen.png" width="640" height="448" alt="A console running ps2mcp: its address, the network's modules, how the last program ended, and that it's waiting for the next"></p>
+<p align="center"><img src="docs/screen.png" width="640" height="448" alt="A console running ps2mcp: what console it is, its address, the network's modules, how the last program ended, and that it's waiting for the next"></p>
 <p align="center"><em>What a console running ps2mcp shows, as its own <code>screenshot</code> tool took it.</em></p>
 
 ## Status

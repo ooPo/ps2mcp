@@ -81,10 +81,11 @@ revision of the hardware from another, and a line costs it a `sprintf`:
 | Key | |
 |---|---|
 | `stub` | The target's software and its version |
-| `model` | The console's model, such as `SCPH-39001` |
-| `romver` | The BIOS's version, from `rom0:ROMVER` |
 | `ee_prid`, `ee_fcr0` | The EE's processor and FPU revisions |
 | `gs_revision`, `gs_id` | From the GS's CSR |
+| `model` | The console's model, as its drive controller gives it: `SCPH-30001`. Empty if it doesn't say |
+| `romver` | The BIOS's version, as `rom0:ROMVER` has it: `0110AC20000727` |
+| `drive_controller` | The drive controller's version: `1.2.4` |
 | `iop_prid` | The IOP's processor revision |
 | `ee_ram`, `iop_ram` | Bytes of memory |
 | `max_payload` | The most payload the target takes or sends in a frame, if that's less than 16 MiB. The host splits what it reads and writes of memory to fit |

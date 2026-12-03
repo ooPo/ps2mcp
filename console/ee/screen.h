@@ -4,6 +4,10 @@
 //     [icon]  ps2mcp 0.9.0
 //             A PlayStation 2 that an AI agent can work with.
 //     ------------------------------------------------------------
+//       Console    SCPH-30001                      EE     PRId 0x2e20
+//       BIOS       1.10 for America, 2000-07-27    FPU    FCR0 0x2e20
+//       Drive      Controller 1.2.4                GS     Revision 0x15, ID 0x55
+//     ------------------------------------------------------------
 //       Address    192.168.1.251, port 19779
 //       Network    dev9 netman smap ps2ip ioptrap ps2mcp
 //       Last       host:demo.elf exited with 0
@@ -24,12 +28,16 @@
 #define COLOUR_GOOD 0x90e080
 #define COLOUR_BUSY 0xffe36f
 #define COLOUR_BAD 0x6060ff
+#define ICON_RULE 0x663a2d // the second rule: the colour of the icon's console
 
-#define ROW_ADDRESS 13
-#define ROW_NETWORK 15
-#define ROW_LAST 17
-#define ROW_NOW 19
-#define ROW_NOTE 21
+#define ROW_CONSOLE 12 // the console's rows: this, and the two after at the same spacing
+#define ROW_ADDRESS 18
+#define ROW_NETWORK 20
+#define ROW_LAST 22
+#define ROW_NOW 24
+#define ROW_NOTE 26 // in the foot's place, until the screen is next drawn
+#define COLUMN_SECOND 46 // the console's second column: its labels, and what they say
+#define COLUMN_SECOND_VALUE 53
 #define ROW_FOOT 26
 #define COLUMN_LABEL 3
 #define COLUMN_VALUE 14
@@ -79,7 +87,8 @@ static void screen_backdrop(void) {
     for (i = 0; i < sizeof(icon_runs) / sizeof(icon_runs[0]); i++)
         screen_rectangle(24 + 8 * icon_runs[i].x, 16 + 4 * icon_runs[i].y, 8 * icon_runs[i].length, 4,
                          icon_runs[i].colour);
-    screen_rectangle(24, 92, 592, 1, COLOUR_ACCENT);
+    screen_rectangle(24, 87, 592, 1, COLOUR_ACCENT);
+    screen_rectangle(24, 139, 592, 1, ICON_RULE);
 }
 
 // Text at a row and column, in a colour. The rest of a row it writes to isn't cleared.
@@ -104,13 +113,20 @@ static void screen_row(int row, const char *label, unsigned int colour, const ch
     screen_text(row, COLUMN_VALUE, colour, line);
 }
 
+// A label and what it says, with nothing else on the row touched.
+static void screen_cell(int row, int column, int value_column, const char *label, unsigned int colour,
+                        const char *text) {
+    screen_text(row, column, COLOUR_DIM, label);
+    screen_text(row, value_column, colour, text);
+}
+
 static void screen_start(const char *version) {
     init_scr();
     scr_setCursor(0);
     scr_setbgcolor(ICON_BACKGROUND);
     screen_backdrop();
-    screen_text(4, 21, COLOUR_TITLE, "ps2mcp");
-    screen_text(4, 28, COLOUR_DIM, version);
-    screen_text(6, 21, COLOUR_TEXT, "A PlayStation 2 that an AI agent can work with.");
+    screen_text(4, 24, COLOUR_TITLE, "ps2mcp");
+    screen_text(4, 31, COLOUR_DIM, version);
+    screen_text(6, 24, COLOUR_TEXT, "A PlayStation 2 that an AI agent can work with.");
     screen_text(ROW_FOOT, COLUMN_LABEL, COLOUR_DIM, "ps2mcp is to an agent what ps2link is to a developer.");
 }

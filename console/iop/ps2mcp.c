@@ -20,6 +20,7 @@
 // can't be done on the listener: loading a program reads host: files, whose replies the
 // listener has to be free to read. The talker sends what tty: has been given.
 
+#include <cdvdman.h>
 #include <intrman.h>
 #include <ioman.h>
 #include <ioptrap.h>
@@ -432,6 +433,7 @@ static iop_device_t host_device = {"host", IOP_DT_FS, 1, "the host's files", &ho
 
 #define RECORD_STARTED 1 // a status: the program asked for was started, or why not
 #define RECORD_ENDED 2   // the loader is back from a program, and how the program ended
+#define RECORD_CONSOLE 3 // what the loader found of the EE and the GS
 #define ENDED_EXITED 1
 #define ENDED_CRASHED 2
 #define ENDED_STOPPED 3
@@ -480,6 +482,9 @@ static void program_ended(const struct ended *ended, int size) {
     ee_idle = 1;
 }
 
+// What the loader says of the EE's side: its PRId, its FPU's FCR0, and the GS's revision and ID.
+static unsigned int ee_says[4];
+
 static int control_write(iop_file_t *file, void *data, int size) {
     static struct ended ended;
     int words[2];
@@ -491,6 +496,8 @@ static int control_write(iop_file_t *file, void *data, int size) {
             if (exec_status == P2MC_OK)
                 ee_idle = 0; // the program has the EE now
             SignalSema(exec_done);
+        } else if (words[0] == RECORD_CONSOLE && size >= 20) {
+            memcpy(ee_says, (int *)data + 1, sizeof(ee_says));
         } else if (words[0] == RECORD_ENDED && size >= 12) {
             memset(&ended, 0, sizeof(ended));
             memcpy(&ended, data, size < (int)sizeof(ended) ? size : (int)sizeof(ended));
@@ -512,9 +519,67 @@ static int stop_program(void) {
     return ee_idle ? 0 : P2MC_TIMEOUT;
 }
 
+// What console this is. The model and the drive controller's version are asked of the
+// controller with its S commands, 0x17 and 0x03, as the console's own browser asks them: a
+// controller too old to know its model answers with the top bit of its first byte set. The
+// BIOS's version is the file rom0:ROMVER.
+static struct p2mc_console console;
+
+static void console_gather(void) {
+    static int gathered;
+    unsigned char in[16], out[16];
+    int half, tries, fd;
+    if (gathered)
+        return;
+    gathered = 1;
+    memset(&console, 0, sizeof(console));
+    for (half = 0; half < 2; half++) {
+        memset(in, 0, sizeof(in));
+        in[0] = half * 8;
+        for (tries = 0; tries < 10; tries++) {
+            memset(out, 0x80, sizeof(out));
+            if (sceCdApplySCmd(0x17, in, 1, out))
+                break;
+            DelayThread(10000);
+        }
+        if (out[0] & 0x80) {
+            console.model[0] = 0;
+            break;
+        }
+        memcpy(console.model + half * 8, out + 1, 8);
+    }
+    console.model[16] = 0;
+    memset(in, 0, sizeof(in));
+    for (tries = 0; tries < 10; tries++) {
+        memset(out, 0x80, sizeof(out));
+        if (sceCdApplySCmd(0x03, in, 1, out))
+            break;
+        DelayThread(10000);
+    }
+    if (!(out[0] & 0x80))
+        memcpy(console.drive, out, 4);
+    fd = open("rom0:ROMVER", O_RDONLY);
+    if (fd >= 0) {
+        read(fd, console.romver, 14);
+        close(fd);
+    }
+    for (tries = 0; tries < 15; tries++)
+        if (console.romver[tries] < ' ')
+            console.romver[tries] = 0;
+}
+
+static int control_read(iop_file_t *file, void *data, int size) {
+    (void)file;
+    console_gather();
+    if (size > (int)sizeof(console))
+        size = sizeof(console);
+    memcpy(data, &console, size);
+    return size;
+}
+
 static iop_device_ops_t control_ops = {
     (void *)device_ok, (void *)device_ok, (void *)device_no, (void *)device_ok, (void *)device_ok,
-    (void *)device_no, control_write,     (void *)device_no, (void *)device_no, (void *)device_no,
+    control_read,      control_write,     (void *)device_no, (void *)device_no, (void *)device_no,
     (void *)device_no, (void *)device_no, (void *)device_no, (void *)device_no, (void *)device_no,
     (void *)device_no, (void *)device_no,
 };
@@ -952,9 +1017,14 @@ static int answer(int type, int length) {
         words[2] = (ee_memory ? P2MC_CAP_MEMORY_EE | P2MC_CAP_SEQUENCE | P2MC_CAP_CALL | P2MC_CAP_SCREENSHOT | P2MC_CAP_DISPLAY : 0) | P2MC_CAP_MEMORY_IOP | P2MC_CAP_LIVE | P2MC_CAP_RUN_IOP | P2MC_CAP_RUN_EE |
                    P2MC_CAP_HOST_FILES | P2MC_CAP_RESET | (sequence_clock ? P2MC_CAP_SEQUENCE_IOP : 0);
         words[3] = 0;
+        console_gather();
         return 16 + sprintf((char *)reply.body + 16,
-                            "stub=ps2mcp " VERSION "\niop_prid=0x%08x\niop_ram=%u\nmax_payload=%u\n",
-                            processor_id(), (unsigned int)QueryMemSize(), MAX_PAYLOAD);
+                            "stub=ps2mcp " VERSION "\niop_prid=0x%08x\niop_ram=%u\nmax_payload=%u\n"
+                            "model=%s\nromver=%s\ndrive_controller=%d.%d.%d\n"
+                            "ee_prid=0x%08x\nee_fcr0=0x%08x\ngs_revision=0x%02x\ngs_id=0x%02x\n",
+                            processor_id(), (unsigned int)QueryMemSize(), MAX_PAYLOAD, console.model,
+                            console.romver, console.drive[0], console.drive[1], console.drive[2],
+                            ee_says[0], ee_says[1], ee_says[2], ee_says[3]);
     }
     case P2MC_PING:
         if (length > (int)sizeof(reply.body))

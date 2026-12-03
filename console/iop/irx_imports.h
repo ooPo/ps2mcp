@@ -1,6 +1,7 @@
 // The modules ps2mcp.irx imports from, for imports.lst.
 #include <irx.h>
 
+#include <cdvdman.h>
 #include <intrman.h>
 #include <ioman.h>
 #include <ioptrap.h>

@@ -104,6 +104,7 @@
 // The records written to ps2mcp.irx's device.
 #define RECORD_STARTED 1
 #define RECORD_ENDED 2
+#define RECORD_CONSOLE 3
 #define ENDED_EXITED 1
 #define ENDED_CRASHED 2
 #define ENDED_STOPPED 3
@@ -1404,6 +1405,64 @@ static __attribute__((unused)) void describe_end(char *text) { // the self-test'
         sprintf(text, "ended, it isn't known how");
 }
 
+// What console this is, on the screen: the model, the BIOS and the drive as the module found
+// them, and the EE and the GS as they say themselves.
+static __attribute__((unused)) void show_console(int control) {
+    static struct p2mc_console console __attribute__((aligned(64)));
+    static unsigned int record[16] __attribute__((aligned(64)));
+    static const char *const regions[][2] = {{"J", "Japan"}, {"A", "America"}, {"E", "Europe"},
+                                             {"H", "Asia"},  {"C", "China"}};
+    char text[80], place[24];
+    const char *v = console.romver;
+    unsigned int prid, fcr0, i;
+    unsigned long long csr;
+
+    memset(&console, 0, sizeof(console));
+    if (control >= 0)
+        read(control, &console, sizeof(console));
+#ifdef PREVIEW
+    strcpy(console.model, "SCPH-30001");
+    strcpy(console.romver, "0110AC20000727");
+    console.drive[0] = 1, console.drive[1] = 2, console.drive[2] = 4;
+#endif
+    console.model[sizeof(console.model) - 1] = console.romver[sizeof(console.romver) - 1] = 0;
+
+    screen_cell(ROW_CONSOLE, COLUMN_LABEL, COLUMN_VALUE, "Console", COLOUR_TITLE,
+                console.model[0] ? console.model : "A model that doesn't say");
+    if (strlen(v) >= 14) {
+        sprintf(place, "region %c", v[4]);
+        for (i = 0; i < sizeof(regions) / sizeof(regions[0]); i++)
+            if (v[4] == regions[i][0][0])
+                strcpy(place, regions[i][1]);
+        sprintf(text, "%c.%c%c for %.10s, %.4s-%.2s-%.2s", v[0] == '0' ? v[1] : v[0], v[2], v[3], place, v + 6,
+                v + 10, v + 12);
+    } else {
+        sprintf(text, "Not known");
+    }
+    screen_cell(ROW_CONSOLE + 2, COLUMN_LABEL, COLUMN_VALUE, "BIOS", COLOUR_TEXT, text);
+    if (console.drive[0] | console.drive[1] | console.drive[2])
+        sprintf(text, "Controller %d.%d.%d", console.drive[0], console.drive[1], console.drive[2]);
+    else
+        sprintf(text, "Not known");
+    screen_cell(ROW_CONSOLE + 4, COLUMN_LABEL, COLUMN_VALUE, "Drive", COLOUR_TEXT, text);
+
+    __asm__ volatile("mfc0 %0, $15\n cfc1 %1, $0" : "=r"(prid), "=r"(fcr0));
+    sprintf(text, "PRId 0x%04x", prid);
+    screen_cell(ROW_CONSOLE, COLUMN_SECOND, COLUMN_SECOND_VALUE, "EE", COLOUR_TEXT, text);
+    sprintf(text, "FCR0 0x%04x", fcr0);
+    screen_cell(ROW_CONSOLE + 2, COLUMN_SECOND, COLUMN_SECOND_VALUE, "FPU", COLOUR_TEXT, text);
+    csr = *(volatile unsigned long long *)0x12001000;
+    sprintf(text, "Revision 0x%02x, ID 0x%02x", (unsigned int)(csr >> 16) & 0xff, (unsigned int)(csr >> 24) & 0xff);
+    screen_cell(ROW_CONSOLE + 4, COLUMN_SECOND, COLUMN_SECOND_VALUE, "GS", COLOUR_TEXT, text);
+
+    // The module is told, for HELLO's identity.
+    record[0] = RECORD_CONSOLE;
+    record[1] = prid, record[2] = fcr0;
+    record[3] = (unsigned int)(csr >> 16) & 0xff, record[4] = (unsigned int)(csr >> 24) & 0xff;
+    if (control >= 0)
+        write(control, record, sizeof(record));
+}
+
 // The same for the screen, with the program's name, and the colour to say it in.
 static __attribute__((unused)) unsigned int describe_last(char *text) {
     if (ended.kind == ENDED_EXITED)
@@ -1669,6 +1728,7 @@ int main(int argc, char *argv[]) {
 #ifdef PREVIEW
     // For looking at the screen in an emulator, which has no network: as if all were well.
     screen_text(ROW_NETWORK, COLUMN_VALUE, COLOUR_TEXT, "dev9 netman smap ps2ip ioptrap ps2mcp");
+    show_console(-1);
     strcpy(last_name, "host:demo.elf");
     ended.kind = ENDED_EXITED;
     screen_row(ROW_LAST, "Last", describe_last(text), text);
@@ -1684,7 +1744,8 @@ int main(int argc, char *argv[]) {
     } else {
         screen_text(ROW_NETWORK, COLUMN_VALUE, COLOUR_TEXT, "dev9 netman smap ps2ip ioptrap ps2mcp");
     }
-    control = open("ps2mcp:", O_WRONLY);
+    control = open("ps2mcp:", O_RDWR);
+    show_console(control);
     if (was_warm) {
         if (last_name[0])
             screen_row(ROW_LAST, "Last", describe_last(text), text);

@@ -7,6 +7,15 @@
 // The console's side's own version: the loader's and the module's, which are built together.
 #define P2MC_STUB_VERSION "0.9.0"
 
+// What the module knows of the console it's on, which the loader reads from its ps2mcp:
+// device to show, and HELLO's identity has too.
+struct p2mc_console {
+    char model[20];         // "SCPH-30001", from the drive's controller; empty if it doesn't say
+    char romver[16];        // rom0:ROMVER, as "0110AC20000727"
+    unsigned char drive[4]; // the drive controller's version: 1, 2, 4 for 1.2.4; all 0 if unknown
+    char spare[24];
+};
+
 #define P2MC_VERSION_MAJOR 0
 #define P2MC_VERSION_MINOR 1
 #define P2MC_PORT 0x4D43
