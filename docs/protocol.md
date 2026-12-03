@@ -1,0 +1,267 @@
+# The wire protocol
+
+Version 0.1. **A draft**: nothing on a console implements it yet, and it will change as the
+console's side is written. `src/ps2mcp/protocol.py` has its numbers, and `src/ps2mcp/mock.py`
+is a target that answers it.
+
+This is what passes between the **host** (the computer running the MCP server) and a **target**
+(a PlayStation 2 running the resident stubs, an emulator, or the mock). The MCP client never
+sees it. It's kept apart from MCP so that a target has little to do: no JSON, no HTTP, nothing
+that needs more than a few kilobytes on the IOP.
+
+## What it's for
+
+Three things shaped it:
+
+- **An agent can't watch a television or press reset.** So a program's end is an event with
+  the facts in it, a crash is a record of the registers, and nothing waits without a bound.
+- **Measuring hardware.** How a register is accessed is part of the question: its width, the
+  order, what else happened in between. So an access is of an exact width, and a *sequence*
+  runs a list of accesses on the target back to back, with none of the link's traffic between
+  them.
+- **More than one kind of target.** A console, an emulator and a mock answer the same
+  requests, and each says what it can do, so the same question can be put to a console and to
+  an emulator and the answers set side by side.
+
+## The link
+
+One TCP connection, made by the host to the target's port 19779 (0x4D43, "MC"). Everything is
+little-endian, as the PS2 is.
+
+Either end sends **frames**: a header of 16 bytes and then a payload.
+
+| Offset | Size | Field | |
+|---|---|---|---|
+| 0 | 4 | magic | The bytes `P2MC` |
+| 4 | 2 | type | What the frame is, from the tables below |
+| 6 | 2 | flags | Bit 0, REPLY: this answers the request of the same id. Bit 1, EVENT: this wants no answer |
+| 8 | 4 | id | A request's number, which its reply repeats; 0 in an event |
+| 12 | 4 | length | The payload's length in bytes, 16 MiB at most |
+
+A frame with neither flag is a **request**, and gets exactly one reply, of the same type and
+id. Both ends make requests: the host asks the target to do things, and the target asks the
+host for files. Each end numbers its own requests, and the REPLY flag says whose number an id
+is. Replies may come in any order: the target asks for a program's file while RUN is still
+unanswered.
+
+A **reply**'s payload starts with a status, a signed 32-bit number, and then the body the
+request's description gives. A status other than OK has no body, except where one is described.
+
+| Status | | Meaning |
+|---|---|---|
+| 0 | OK | |
+| -1 | UNSUPPORTED | The target has no such ability; see its capabilities |
+| -2 | BAD_REQUEST | The request is malformed |
+| -3 | BAD_ADDRESS | Nothing is at that address, or it's misaligned for the width |
+| -4 | BUSY | A program is running |
+| -5 | TIMEOUT | The target gave up waiting |
+| -6 | NOT_FOUND | No such file |
+| -7 | IO | A file operation failed |
+| -8 | FAULT | The access raised an exception on the target, which it caught |
+
+## The session
+
+### HELLO (0x0001)
+
+The host's first request. Its payload is the protocol version the host speaks: major and
+minor, 16 bits each. A change to the major version is one an older end can't follow.
+
+The reply's body:
+
+| Size | Field | |
+|---|---|---|
+| 2, 2 | version | The target's, major and minor |
+| 4 | kind | 1 a console, 2 an emulator, 3 a mock |
+| 8 | capabilities | A bit for each ability, below |
+| the rest | identity | UTF-8 text, a line of `key=value` for each thing known |
+
+The identity is what a measurement is recorded against. A console gives what tells one
+revision of the hardware from another, and a line costs it a `sprintf`:
+
+| Key | |
+|---|---|
+| `stub` | The target's software and its version |
+| `model` | The console's model, such as `SCPH-39001` |
+| `romver` | The BIOS's version, from `rom0:ROMVER` |
+| `ee_prid`, `ee_fcr0` | The EE's processor and FPU revisions |
+| `gs_revision`, `gs_id` | From the GS's CSR |
+| `iop_prid` | The IOP's processor revision |
+| `ee_ram`, `iop_ram` | Bytes of memory |
+
+A target may add others, and the host keeps them all.
+
+| Bit | Capability | |
+|---|---|---|
+| 0 | MEMORY_EE | READ and WRITE in the EE's address space |
+| 1 | MEMORY_IOP | READ and WRITE in the IOP's |
+| 2 | RUN_EE | RUN for the EE |
+| 3 | RUN_IOP | RUN for an IOP module |
+| 4 | SEQUENCE | SEQUENCE |
+| 5 | CALL | A sequence's CALL step |
+| 6 | SCREENSHOT | SCREENSHOT |
+| 7 | LIVE | Memory can be reached while a program runs |
+| 8 | DEBUG | Halting, stepping and breakpoints (not yet described) |
+| 9 | SAVESTATE | The target's state can be saved and restored (not yet described) |
+| 10 | DETERMINISTIC | The same requests from the same state give the same answers and times |
+| 11 | HOST_FILES | The target asks the host for `host:` files |
+| 12 | RESET | RESET |
+
+### PING (0x0002)
+
+The reply's body is the request's payload.
+
+### RESET (0x0003)
+
+Puts the target back as it starts: any program ended, the stubs idle. The payload is a mode, 32
+bits, 0 for now. The target replies and then resets, which on a console takes the network down:
+**the link closes**, and the host connects and says HELLO again, trying for as long as a
+console takes to come back.
+
+## Memory
+
+### READ (0x0101) and WRITE (0x0102)
+
+| Size | Field | |
+|---|---|---|
+| 1 | space | 0 the EE's addresses, 1 the IOP's |
+| 1 | width | 1, 2, 4, 8 or 16: each access is of exactly this many bytes. 0: a block of bytes, copied however is quickest |
+| 2 | | Reserved, 0 |
+| 4 | address | As the processor's kernel sees it |
+| 4 | count | How many values, or bytes when the width is 0 |
+
+WRITE's data follows its header. READ's reply is the data.
+
+A width other than 0 is for hardware registers: the target makes `count` accesses of that
+width and no others, in ascending order of address, the address a multiple of the width. A
+width of 0 is for memory, where it doesn't matter.
+
+A target should catch the exception a bad access raises and answer BAD_ADDRESS or FAULT rather
+than die of it.
+
+## Programs
+
+### RUN (0x0201)
+
+| Size | Field | |
+|---|---|---|
+| 1 | processor | 0 an ELF for the EE, 1 a module for the IOP |
+| 1 | | Reserved, 0 |
+| 2 | argc | How many arguments, 1 at least |
+| the rest | arguments | Each ended with a zero byte. The first is the program's path, such as `host:demo.elf` |
+
+The target loads the program, from the host through FILE requests if its path is on `host:`,
+and replies once it has started: OK, or NOT_FOUND, BAD_REQUEST for a file that isn't a program,
+or BUSY. What the program prints then comes as TTY events, and its end as one EXIT or EXCEPTION
+event.
+
+### STOP (0x0202)
+
+Ends the program that's running, with no EXIT event, and leaves the target idle.
+
+## Measurement
+
+### SEQUENCE (0x0301)
+
+A list of steps the target runs back to back, in one go, keeping the results until the end. The
+link is silent meanwhile. This is what a measurement is made of.
+
+| Size | Field | |
+|---|---|---|
+| 1 | processor | 0 the EE (the IOP later) |
+| 1 | flags | Bit 0: run with interrupts disabled |
+| 2 | | Reserved, 0 |
+| 4 | result limit | The most bytes of results to keep |
+| the rest | steps | |
+
+Each step is a header of 8 bytes, and for some, more:
+
+| Size | Field |
+|---|---|
+| 1 | op |
+| 1 | width |
+| 2 | reserved, 0 |
+| 4 | operand |
+
+A value in a step takes its width rounded up to whole 32-bit words.
+
+| Op | | Operand | Then | Result |
+|---|---|---|---|---|
+| 1 | READ | Address | | The value, `width` bytes |
+| 2 | WRITE | Address | The value | |
+| 3 | DELAY | Cycles | | |
+| 4 | TIME | 0 | | The processor's cycle counter (the EE's Count), 4 bytes |
+| 5 | WAIT | Address | A timeout in cycles, 4 bytes; a mask; a value | The cycles waited, 4 bytes |
+| 6 | REPEAT | A count, 1 at least | | |
+| 7 | END | 0 | | |
+| 8 | CALL | Address | | What the code returned in `v0`, 4 bytes |
+
+- READ and WRITE are single accesses of the width, as in READ and WRITE above.
+- DELAY waits at least that many cycles of the processor, busily.
+- WAIT reads the address, at a width of 8 at most, until what it reads, masked, is the value,
+  masked. If the timeout passes first the sequence ends with TIMEOUT.
+- REPEAT runs the steps up to its END that many times. Repeats nest three deep.
+- CALL calls code at the address, which the host has put there with WRITE, as a C function of
+  no arguments. The target flushes its caches first. It's for what steps can't express.
+
+The reply's body is how many steps were done (a repeat's steps counted each time round), how
+many bytes of results follow, 32 bits each, and the results, in the order they were made, with
+nothing between them. **A sequence that fails part way replies with its status and this body
+too**, with the steps and results it got to: what happened before a wait timed out is usually
+what was wanted.
+
+What a sequence doesn't promise is that its steps cost nothing. Each step takes the target some
+cycles of its own, which a console's stub will document, step by step, so they can be taken
+off.
+
+## The host's files
+
+Requests the target makes of the host, for the files a program reaches as `host:`. The host
+serves them from one folder and nothing outside it.
+
+| Type | | Payload | Reply's body |
+|---|---|---|---|
+| 0x0401 | FILE_OPEN | Flags, 32 bits; the path, ended with a zero byte | A descriptor, 32 bits |
+| 0x0402 | FILE_CLOSE | The descriptor | |
+| 0x0403 | FILE_READ | The descriptor; a size, 32 bits | The bytes read, fewer than asked at the file's end |
+| 0x0404 | FILE_WRITE | The descriptor; the bytes | How many were written, 32 bits |
+| 0x0405 | FILE_SEEK | The descriptor; an offset, signed; from where (0 the start, 1 here, 2 the end) | The new position |
+
+FILE_OPEN's flags: 1 to read, 2 to write, 4 to append, 8 to make the file if it isn't there,
+16 to empty it. A stub translates the PS2's own flags to these. Directories, removing and
+renaming are to come.
+
+## Events
+
+Frames from the target with the EVENT flag and an id of 0.
+
+| Type | | Payload |
+|---|---|---|
+| 0x0501 | TTY | The source, a byte (0 the EE, 1 the IOP), and three reserved; the text printed |
+| 0x0502 | EXIT | The program's exit code, signed |
+| 0x0503 | EXCEPTION | Below |
+
+An EXCEPTION is a program dying of an exception it didn't handle:
+
+| Size | Field |
+|---|---|
+| 1 | processor (0 the EE, 1 the IOP), and three reserved |
+| 4 | Cause |
+| 4 | EPC |
+| 4 | BadVAddr |
+| 4 | Status |
+| the rest | The 32 general registers in order, 16 bytes each for the EE and 4 for the IOP |
+
+## Video
+
+### SCREENSHOT (0x0601)
+
+The payload is which picture, 32 bits: 0 for what's being shown. The reply's body is a width
+and a height, 16 bits each, a format, 32 bits (0: four bytes a pixel, red, green, blue, alpha),
+and the pixels, row by row from the top.
+
+## What's to come
+
+Not described yet, each waiting on the console's side to say what's possible: registers beyond
+the general ones (COP0, the FPU, the VUs), halting and breakpoints, saved states for the targets
+that have them, the GS's memory read as it is, the controller pressed from the host, sound
+captured, and memory cards and discs.

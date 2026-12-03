@@ -1,0 +1,280 @@
+"""The host's end of a link to a target: requests and their replies, the target's events, its
+requests for the host's files, and a journal of what was asked and answered."""
+
+import asyncio
+import datetime
+import json
+import pathlib
+import struct
+
+from . import protocol as p
+from . import sequence
+from .hostfiles import HostFiles
+
+OUTPUT_KEPT = 1 << 20
+REGISTERS = ("zero at v0 v1 a0 a1 a2 a3 t0 t1 t2 t3 t4 t5 t6 t7 "
+             "s0 s1 s2 s3 s4 s5 s6 s7 t8 t9 k0 k1 gp sp fp ra").split()  # fmt: skip
+CAUSES = {
+    0: "interrupt", 1: "TLB modification", 2: "TLB miss on a load", 3: "TLB miss on a store",
+    4: "address error on a load", 5: "address error on a store", 6: "bus error on a fetch",
+    7: "bus error on data", 8: "syscall", 9: "breakpoint", 10: "reserved instruction",
+    11: "coprocessor unusable", 12: "overflow", 13: "trap",
+}  # fmt: skip
+
+
+class Session:
+    def __init__(self, target, root=".", journal=None):
+        self.target = target
+        self.files = HostFiles(root)
+        self.journal = pathlib.Path(journal) if journal else None
+        self.mock = None
+        self.reader = self.writer = self.task = None
+        self.pending = {}
+        self.next_id = 1
+        self.identity = {}
+        self.capabilities = p.Cap(0)
+        self.kind = None
+        self.version = None
+        self.output = ""
+        self.output_read = 0
+        self.run_start = 0
+        self.program = {"state": "idle"}
+        self.finished = asyncio.Event()
+
+    @property
+    def connected(self):
+        return self.writer is not None and not self.writer.is_closing()
+
+    async def address(self):
+        if self.target == "mock":
+            if self.mock is None:
+                from .mock import MockTarget
+
+                self.mock = MockTarget()
+                self.mock_port = await self.mock.start()
+            return "127.0.0.1", self.mock_port
+        host, _, port = self.target.partition(":")
+        return host, int(port, 0) if port else p.DEFAULT_PORT
+
+    async def ensure(self):
+        """Connects and says hello, if that isn't done or the link has dropped since."""
+        if self.connected:
+            return
+        host, port = await self.address()
+        try:
+            self.reader, self.writer = await asyncio.wait_for(
+                asyncio.open_connection(host, port), 5
+            )
+        except (OSError, asyncio.TimeoutError) as error:
+            raise ConnectionError(f"no target answers at {host}:{port} ({error})") from None
+        self.task = asyncio.create_task(self.receive(self.reader, self.writer))
+        reply = await self.request(p.Type.HELLO, struct.pack("<HH", *p.VERSION), connect=False)
+        major, minor, kind, capabilities = p.HELLO_REPLY.unpack_from(reply)
+        if major != p.VERSION[0]:
+            await self.close()
+            raise ConnectionError(f"the target speaks version {major}.{minor} of the protocol")
+        self.version = (major, minor)
+        self.kind = p.Kind(kind).name.lower() if kind in list(p.Kind) else str(kind)
+        self.capabilities = p.Cap(capabilities)
+        self.identity = p.parse_identity(reply[p.HELLO_REPLY.size :])
+
+    async def close(self):
+        if self.writer:
+            self.writer.close()
+        if self.task:
+            self.task.cancel()
+        self.reader = self.writer = self.task = None
+        self.files.close_all()
+        if self.mock:
+            await self.mock.close()
+            self.mock = None
+
+    async def request(self, type_, payload=b"", timeout=10.0, connect=True):
+        """Sends a request and returns its reply's body. Raises TargetError for a status other
+        than OK, and ConnectionError or TimeoutError when no reply comes."""
+        if connect:
+            await self.ensure()
+        id_ = self.next_id
+        self.next_id += 1
+        future = self.pending[id_] = asyncio.get_running_loop().create_future()
+        self.writer.write(p.Frame(type_, 0, id_, payload).pack())
+        try:
+            reply = await asyncio.wait_for(future, timeout)
+        except asyncio.TimeoutError:
+            raise TimeoutError(f"no reply to {p.Type(type_).name} in {timeout:g} s") from None
+        finally:
+            self.pending.pop(id_, None)
+        (status,) = p.STATUS.unpack_from(reply)
+        if status != p.Status.OK:
+            raise p.TargetError(status, reply[p.STATUS.size :])
+        return reply[p.STATUS.size :]
+
+    async def receive(self, reader, writer):
+        try:
+            while True:
+                frame = await p.read_frame(reader)
+                if frame.flags & p.FLAG_REPLY:
+                    future = self.pending.get(frame.id)
+                    if future and not future.done():
+                        future.set_result(frame.payload)
+                elif frame.flags & p.FLAG_EVENT:
+                    self.event(frame)
+                else:
+                    reply = self.files.serve(frame.type, frame.payload)
+                    writer.write(p.Frame(frame.type, p.FLAG_REPLY, frame.id, reply).pack())
+        except (asyncio.IncompleteReadError, ConnectionError, OSError):
+            pass
+        finally:
+            writer.close()
+            for future in self.pending.values():
+                if not future.done():
+                    future.set_exception(ConnectionError("the target closed the link"))
+            self.files.close_all()
+            if self.program["state"] == "running":
+                self.program = {"state": "lost"}
+                self.finished.set()
+
+    def event(self, frame):
+        if frame.type == p.Type.TTY:
+            self.output += frame.payload[4:].decode("utf-8", "replace")
+            if len(self.output) > OUTPUT_KEPT:
+                dropped = len(self.output) - OUTPUT_KEPT
+                self.output = self.output[dropped:]
+                self.output_read = max(0, self.output_read - dropped)
+                self.run_start = max(0, self.run_start - dropped)
+        elif frame.type == p.Type.EXIT:
+            self.program = {"state": "exited", "exit_code": struct.unpack("<i", frame.payload)[0]}
+            self.finished.set()
+        elif frame.type == p.Type.EXCEPTION:
+            self.program = {"state": "crashed", "exception": exception(frame.payload)}
+            self.finished.set()
+
+    def take_output(self):
+        """The console output that's come since this was last called."""
+        text = self.output[self.output_read :]
+        self.output_read = len(self.output)
+        return text
+
+    def supports(self, capability):
+        return bool(self.capabilities & capability)
+
+    # What the tools are made of.
+
+    async def read(self, space, address, width, count):
+        header = p.MEMORY_HEADER.pack(space, width, 0, address, count)
+        return await self.request(p.Type.READ, header)
+
+    async def write(self, space, address, width, data):
+        count = len(data) // width if width else len(data)
+        header = p.MEMORY_HEADER.pack(space, width, 0, address, count)
+        await self.request(p.Type.WRITE, header + data)
+
+    async def measure(self, steps, interrupts_off=False, timeout=30.0):
+        """Runs a sequence. Returns its results, how many steps were done, and the status it
+        ended with if that wasn't OK."""
+        ops, plan = sequence.encode(steps)
+        limit = sum(result.width for result in plan)
+        flags = p.SEQUENCE_IRQ_OFF if interrupts_off else 0
+        payload = p.SEQUENCE_HEADER.pack(p.Space.EE, flags, 0, limit) + ops
+        failed = None
+        try:
+            reply = await self.request(p.Type.SEQUENCE, payload, timeout)
+        except p.TargetError as error:
+            if len(error.body) < p.SEQUENCE_REPLY.size:
+                raise
+            failed, reply = error, error.body
+        done, length = p.SEQUENCE_REPLY.unpack_from(reply)
+        data = reply[p.SEQUENCE_REPLY.size : p.SEQUENCE_REPLY.size + length]
+        return sequence.decode(plan, data), done, failed
+
+    async def run(self, path, arguments=(), timeout=30.0):
+        """Starts a program and waits for it to end. Returns how it ended, or that it's still
+        running after the timeout."""
+        await self.ensure()
+        self.finished.clear()
+        self.run_start = len(self.output)
+        payload = struct.pack("<BBH", p.Space.EE, 0, 1 + len(arguments))
+        payload += b"".join(a.encode() + b"\0" for a in (path, *arguments))
+        await self.request(p.Type.RUN, payload, timeout=60)
+        self.program = {"state": "running", "path": path}
+        try:
+            await asyncio.wait_for(self.finished.wait(), timeout)
+        except asyncio.TimeoutError:
+            pass
+        outcome = dict(self.program, output=self.output[self.run_start :])
+        self.output_read = len(self.output)
+        return outcome
+
+    async def stop(self):
+        await self.request(p.Type.STOP)
+        if self.program["state"] == "running":
+            self.program = {"state": "stopped"}
+            self.finished.set()
+
+    async def reset(self):
+        """Resets the target, which drops the link, and connects again."""
+        await self.request(p.Type.RESET, struct.pack("<I", 0))
+        self.program = {"state": "idle"}
+        if self.task:
+            try:
+                await asyncio.wait_for(asyncio.shield(self.task), 5)
+            except (asyncio.TimeoutError, asyncio.CancelledError):
+                pass
+        if self.writer:
+            self.writer.close()
+        self.writer = None
+        delay = 0.05
+        for _ in range(12):  # a console needs a few seconds to come back
+            try:
+                return await self.ensure()
+            except ConnectionError:
+                await asyncio.sleep(delay)
+                delay = min(delay * 2, 2)
+        await self.ensure()
+
+    async def screenshot(self):
+        reply = await self.request(p.Type.SCREENSHOT, struct.pack("<I", 0), timeout=30)
+        width, height, form = struct.unpack_from("<HHI", reply)
+        pixels = reply[8:]
+        if form != 0 or len(pixels) != width * height * 4:
+            raise ConnectionError("the target sent a picture in a form this doesn't know")
+        return width, height, pixels
+
+    def record(self, kind, request, result, note=""):
+        """Adds what was asked and answered to the journal, with what it was asked of."""
+        if self.journal is None:
+            return
+        entry = {
+            "time": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+            "target": {"kind": self.kind, "address": self.target, **self.identity},
+            "kind": kind,
+            "request": request,
+            "result": result,
+        }
+        if note:
+            entry["note"] = note
+        self.journal.parent.mkdir(parents=True, exist_ok=True)
+        with self.journal.open("a") as file:
+            file.write(json.dumps(entry) + "\n")
+
+
+def exception(payload):
+    """An EXCEPTION event as a dict: what happened, where, and the registers."""
+    cpu, cause, epc, bad_address, status = p.EXCEPTION_HEADER.unpack_from(payload)
+    size = 16 if cpu == p.Space.EE else 4
+    data = payload[p.EXCEPTION_HEADER.size :]
+    registers = {
+        name: sequence.hexadecimal(int.from_bytes(data[i * size : (i + 1) * size], "little"), size)
+        for i, name in enumerate(REGISTERS)
+        if (i + 1) * size <= len(data)
+    }
+    code = (cause >> 2) & 31
+    return {
+        "cpu": "ee" if cpu == p.Space.EE else "iop",
+        "what": CAUSES.get(code, f"exception {code}"),
+        "cause": sequence.hexadecimal(cause, 4),
+        "epc": sequence.hexadecimal(epc, 4),
+        "bad_address": sequence.hexadecimal(bad_address, 4),
+        "status": sequence.hexadecimal(status, 4),
+        "registers": registers,
+    }

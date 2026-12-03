@@ -1,0 +1,299 @@
+"""The MCP server: a target's abilities as tools an AI agent can call.
+
+usage: ps2mcp --target <address[:port] | mock> [--root <folder>] [--journal <file>]
+
+--target is the console's or emulator's address, or `mock` for the built-in mock target, which
+needs no hardware. There's no default, so nothing is sent to a console that wasn't named.
+--root is the folder the target's host: files are served from, and where programs to run are
+looked for (the current folder by default). --journal is where each request to the hardware
+and its answer are appended, a line of JSON each (by default
+~/.local/state/ps2mcp/journal.jsonl; `none` for no journal).
+"""
+
+import argparse
+import contextlib
+import functools
+import os
+import pathlib
+import struct
+import zlib
+from typing import Any
+
+from mcp.server.mcpserver import Image, MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+
+from . import __version__
+from . import protocol as p
+from .sequence import hexadecimal, number
+from .session import Session
+
+INSTRUCTIONS = """\
+ps2mcp gives you a PlayStation 2 (or an emulator of one, or a mock) to work with: its memory
+and hardware registers, programs run on it with their outcome returned, sequences of register
+accesses run back to back for measuring what the hardware does, and its picture.
+
+Call `status` first: it says what the target is and which abilities it has. Addresses and
+values may be given as numbers or as text such as "0x10003000". Programs and host: files are
+relative to the server's root folder. Every request that reaches the hardware is appended to a
+journal with the target's identity, so a finding can be traced to the console it came from.
+"""
+
+server = MCPServer("ps2mcp", instructions=INSTRUCTIONS, version=__version__)
+session: Session | None = None
+
+SPACES = {"ee": p.Space.EE, "iop": p.Space.IOP}
+MAX_VALUES = 4096
+MAX_DUMP = 4096
+
+
+def configure(target, root=".", journal=None):
+    global session
+    session = Session(target, root, journal)
+    return session
+
+
+@contextlib.contextmanager
+def explained(what):
+    """Turns a target's refusal into words an agent can act on."""
+    try:
+        yield
+    except p.TargetError as error:
+        reasons = {
+            p.Status.UNSUPPORTED: "this target can't do that (see `status` for what it can)",
+            p.Status.BAD_ADDRESS: "nothing answers at that address, or it's misaligned for the width",
+            p.Status.BUSY: "a program is running; `stop` it first",
+            p.Status.NOT_FOUND: "no such file under the server's root",
+            p.Status.TIMEOUT: "the target gave up waiting",
+            p.Status.FAULT: "the access raised an exception on the target",
+        }
+        raise ValueError(f"{what}: {reasons.get(error.status, error)}") from None
+
+
+def tool(function):
+    """Registers a tool whose refusals reach the agent in words. The SDK keeps the text of
+    any other exception to itself, as a crash."""
+
+    @functools.wraps(function)
+    async def told(*arguments, **named):
+        try:
+            return await function(*arguments, **named)
+        except (ValueError, ConnectionError, TimeoutError, PermissionError) as error:
+            if isinstance(error, PermissionError):
+                error = f"{error} is outside the server's root"
+            raise ToolError(str(error)) from None
+        except p.TargetError as error:
+            raise ToolError(f"the target answered {error}") from None
+
+    return server.tool()(told)
+
+
+def space_of(name):
+    try:
+        return SPACES[name.lower()]
+    except KeyError:
+        raise ValueError('space is "ee" or "iop"') from None
+
+
+def png(width, height, rgba):
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    rows = b"".join(b"\0" + rgba[y * width * 4 : (y + 1) * width * 4] for y in range(height))
+    header = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows))
+            + chunk(b"IEND", b""))  # fmt: skip
+
+
+def hexdump(address, data):
+    lines = []
+    for offset in range(0, len(data), 16):
+        row = data[offset : offset + 16]
+        text = "".join(chr(b) if 32 <= b < 127 else "." for b in row)
+        lines.append(f"{address + offset:08x}  {row.hex(' '):<47}  {text}")
+    return "\n".join(lines)
+
+
+@tool
+async def status() -> dict[str, Any]:
+    """What the target is (a console, an emulator or the mock, with its identity), what it can
+    do, and what the program on it is doing. Connects if the link is down. Call this first."""
+    await session.ensure()
+    return {
+        "target": session.target,
+        "kind": session.kind,
+        "protocol": "%d.%d" % session.version,
+        "identity": session.identity,
+        "capabilities": [c.name.lower() for c in p.Cap if c in session.capabilities],
+        "program": session.program,
+        "root": str(session.files.root),
+        "journal": str(session.journal) if session.journal else None,
+    }
+
+
+@tool
+async def read_memory(
+    address: int | str, count: int = 1, width: int = 4, space: str = "ee"
+) -> dict[str, Any]:
+    """Reads `count` values of `width` bytes (1, 2, 4, 8 or 16) starting at `address`, each
+    with one access of exactly that width, in ascending order. This is the way to read a
+    hardware register, where the width of the access matters. `space` is "ee" or "iop".
+    For a block of plain memory use `dump_memory`."""
+    start, where = number(address), space_of(space)
+    if not 1 <= count <= MAX_VALUES:
+        raise ValueError(f"count is 1 to {MAX_VALUES}")
+    with explained("read_memory"):
+        data = await session.read(where, start, width, count)
+    values = [hexadecimal(int.from_bytes(data[i : i + width], "little"), width)
+              for i in range(0, len(data), width)]  # fmt: skip
+    result = {"address": hexadecimal(start, 4), "width": width, "space": space, "values": values}
+    session.record("read_memory", {k: result[k] for k in ("address", "width", "space")}
+                   | {"count": count}, values)  # fmt: skip
+    return result
+
+
+@tool
+async def write_memory(
+    address: int | str, values: list[int | str], width: int = 4, space: str = "ee"
+) -> str:
+    """Writes values of `width` bytes (1, 2, 4, 8 or 16) starting at `address`, each with one
+    access of exactly that width, in ascending order: the way to write a hardware register.
+    `space` is "ee" or "iop"."""
+    start, where = number(address), space_of(space)
+    if width not in p.WIDTHS or not 1 <= len(values) <= MAX_VALUES:
+        raise ValueError(f"width is one of {p.WIDTHS}, and there are 1 to {MAX_VALUES} values")
+    mask = (1 << (8 * width)) - 1
+    written = [number(v) & mask for v in values]
+    with explained("write_memory"):
+        await session.write(where, start, width, b"".join(v.to_bytes(width, "little") for v in written))
+    session.record(
+        "write_memory",
+        {"address": hexadecimal(start, 4), "width": width, "space": space,
+         "values": [hexadecimal(v, width) for v in written]},
+        "ok",
+    )  # fmt: skip
+    return f"wrote {len(written)} value(s) of {width} byte(s) at {hexadecimal(start, 4)}"
+
+
+@tool
+async def dump_memory(
+    address: int | str, length: int = 256, space: str = "ee", save_to: str | None = None
+) -> str:
+    """Reads a block of plain memory as bytes. Returns a hex dump of up to 4096 bytes; with
+    `save_to`, a file name under the server's root, any length is written there as raw bytes
+    instead and only a summary is returned. Not for hardware registers: use `read_memory`."""
+    start, where = number(address), space_of(space)
+    if length < 1 or (save_to is None and length > MAX_DUMP):
+        raise ValueError(f"length is 1 to {MAX_DUMP}, or any length with save_to")
+    data = bytearray()
+    with explained("dump_memory"):
+        while len(data) < length:
+            data += await session.read(where, start + len(data), 0, min(1 << 20, length - len(data)))
+    if save_to is None:
+        return hexdump(start, data)
+    path = session.files.path(save_to)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    return f"{len(data)} bytes from {hexadecimal(start, 4)} written to {path}"
+
+
+@tool
+async def measure(
+    steps: list[dict[str, Any]], interrupts_off: bool = False, note: str = ""
+) -> dict[str, Any]:
+    """Runs a sequence of steps on the target back to back, with no traffic to the host
+    between them, and returns each step's result in order. Use it when the order and timing
+    of register accesses matter, as when finding out what the hardware does.
+
+    Steps (addresses and values as numbers or "0x..." text; width 1, 2, 4, 8 or 16, default 4;
+    any step that gives a result may carry a "label"):
+      {"op": "read", "address": A, "width": W}                  the value read
+      {"op": "write", "address": A, "width": W, "value": V}
+      {"op": "delay", "cycles": N}                              waits at least N CPU cycles
+      {"op": "time"}                                            the CPU's cycle counter, 32 bits
+      {"op": "wait", "address": A, "width": W, "mask": M, "value": V, "timeout": N}
+           reads until (value read & M) == V; the cycles waited, or the sequence ends in TIMEOUT
+      {"op": "repeat", "count": N, "steps": [...]}              up to three deep
+      {"op": "call", "address": A}                              calls code at A; what it returned
+
+    `interrupts_off` runs it with interrupts disabled. `note` says what the measurement is
+    for, and is kept with it in the journal. If a step fails, the results up to it are still
+    returned, with `failed` saying why."""
+    try:
+        with explained("measure"):
+            results, done, failure = await session.measure(steps, interrupts_off)
+    except (KeyError, TypeError) as error:
+        raise ValueError(f"measure: a step is missing or has a bad {error}") from None
+    result: dict[str, Any] = {"steps_done": done, "results": results}
+    if failure is not None:
+        result["failed"] = str(failure)
+    session.record("measure", {"steps": steps, "interrupts_off": interrupts_off}, result, note)
+    return result
+
+
+@tool
+async def run(path: str, arguments: list[str] = [], timeout: float = 30) -> dict[str, Any]:
+    """Runs a program (an ELF under the server's root, served to the target as host:<path>)
+    and waits up to `timeout` seconds for it to end. Returns its `state`: "exited" with an
+    `exit_code`, "crashed" with the `exception` (what, where and the registers), or "running"
+    if it hasn't ended, in which case `output` and `stop` carry on from there. `output` is
+    everything it printed meanwhile."""
+    name = path.split(":", 1)[-1]
+    if not session.files.path(name).is_file():
+        raise ValueError(f"run: no file {name} under {session.files.root}")
+    with explained("run"):
+        outcome = await session.run(f"host:{name}", arguments, timeout)
+    session.record("run", {"path": name, "arguments": arguments},
+                   {k: v for k, v in outcome.items() if k != "output"})  # fmt: skip
+    return outcome
+
+
+@tool
+async def output() -> dict[str, Any]:
+    """What the target has printed to its console since `output` or `run` last returned, and
+    what the program is doing now."""
+    await session.ensure()
+    return {"program": session.program, "output": session.take_output()}
+
+
+@tool
+async def stop() -> str:
+    """Stops the program that's running and returns the target to idle."""
+    with explained("stop"):
+        await session.stop()
+    return "stopped"
+
+
+@tool
+async def reset() -> str:
+    """Resets the target to the state it starts in, and connects to it again. Use it to
+    recover a target that's stuck, or to start a measurement from a known state."""
+    with explained("reset"):
+        await session.reset()
+    session.record("reset", {}, "ok")
+    return f"reset; {session.identity.get('stub', 'the target')} is back"
+
+
+@tool
+async def screenshot() -> Image:
+    """The picture the target is showing, as an image."""
+    with explained("screenshot"):
+        width, height, pixels = await session.screenshot()
+    return Image(data=png(width, height, pixels), format="png")
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        prog="ps2mcp", description="An MCP server for a PlayStation 2.", epilog=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )  # fmt: skip
+    parser.add_argument("--target", required=True)
+    parser.add_argument("--root", default=".")
+    state = pathlib.Path(os.environ.get("XDG_STATE_HOME", "~/.local/state")).expanduser()
+    parser.add_argument("--journal", default=str(state / "ps2mcp/journal.jsonl"))
+    options = parser.parse_args()
+    configure(options.target, options.root, None if options.journal == "none" else options.journal)
+    server.run("stdio")
+
+
+if __name__ == "__main__":
+    main()

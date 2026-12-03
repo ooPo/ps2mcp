@@ -1,0 +1,205 @@
+"""The host's side held to the mock target, over a real socket."""
+
+import json
+import struct
+
+import pytest
+
+from mcp.server.mcpserver.exceptions import ToolError
+
+from ps2mcp import protocol as p
+from ps2mcp import sequence, server
+from ps2mcp.session import Session
+
+
+def elf(entry=0x00100000):
+    return b"\x7fELF" + bytes(20) + struct.pack("<I", entry) + bytes(24)
+
+
+@pytest.fixture
+async def session(tmp_path):
+    session = server.configure("mock", tmp_path, tmp_path / "journal.jsonl")
+    yield session
+    await session.close()
+
+
+async def call(name, **arguments):
+    result = await server.server.call_tool(name, arguments)
+    assert not result.is_error, result.content
+    return result
+
+
+async def refused(name, **arguments):
+    """The words a tool refuses a call with."""
+    with pytest.raises(ToolError) as refusal:
+        await server.server.call_tool(name, arguments)
+    return str(refusal.value)
+
+
+async def structured(name, **arguments):
+    return (await call(name, **arguments)).structured_content
+
+
+async def test_hello(session):
+    status = await structured("status")
+    assert status["kind"] == "mock"
+    assert "sequence" in status["capabilities"]
+    assert status["identity"]["model"] == "mock"
+
+
+async def test_memory_keeps_what_is_written(session):
+    await call("write_memory", address="0x00100000", values=["0x11223344", 0x55667788])
+    read = await structured("read_memory", address=0x80100000, count=2)
+    assert read["values"] == ["0x11223344", "0x55667788"]
+    read = await structured("read_memory", address="0x00100000", count=4, width=1)
+    assert read["values"] == ["0x44", "0x33", "0x22", "0x11"]
+    await call("write_memory", address="0x1f801000", values=[7], space="iop")
+    assert (await structured("read_memory", address="0x1f801000", space="iop"))["values"] == [
+        "0x00000007"
+    ]
+
+
+async def test_a_wide_register(session):
+    value = "0x0123456789abcdeffedcba9876543210"
+    await call("write_memory", address="0x10003000", values=[value], width=16)
+    assert (await structured("read_memory", address="0x10003000", width=16))["values"] == [value]
+
+
+async def test_bad_addresses_are_explained(session):
+    for arguments in ({"address": "0x40000000"}, {"address": "0x00100001"}):
+        assert "nothing answers" in await refused("read_memory", **arguments)
+
+
+async def test_dump(session, tmp_path):
+    await session.write(p.Space.EE, 0x00200000, 0, b"hello, world")
+    text = (await call("dump_memory", address="0x00200000", length=16)).content[0].text
+    assert text.startswith("00200000  68 65 6c 6c 6f") and "hello, world" in text
+    await call("dump_memory", address="0x00200000", length=3 << 20, save_to="dump/ram.bin")
+    saved = (tmp_path / "dump/ram.bin").read_bytes()
+    assert len(saved) == 3 << 20 and saved.startswith(b"hello, world")
+
+
+async def test_measure(session, tmp_path):
+    steps = [
+        {"op": "time", "label": "before"},
+        {"op": "write", "address": "0x10000000", "value": "0x1234"},
+        {"op": "repeat", "count": 3, "steps": [
+            {"op": "read", "address": "0x10000000", "label": "T0_COUNT"},
+            {"op": "delay", "cycles": 100},
+        ]},
+        {"op": "wait", "address": "0x10000000", "mask": "0xff", "value": "0x34"},
+        {"op": "time", "label": "after"},
+    ]  # fmt: skip
+    measured = await structured("measure", steps=steps, note="the mock's clock")
+    results = measured["results"]
+    assert [r["op"] for r in results] == ["time", "read", "read", "read", "wait", "time"]
+    assert results[1] == {"op": "read", "label": "T0_COUNT", "address": "0x10000000",
+                          "value": "0x00001234"}  # fmt: skip
+    # The mock's costs: 1 a time, 4 a read or write, 8 a wait that's met, and the delays.
+    assert results[5]["cycles"] - results[0]["cycles"] == 1 + 4 + 3 * (4 + 100) + 8
+    # The same sequence again gives the same times, further on: the mock is deterministic.
+    again = (await structured("measure", steps=steps))["results"]
+    assert again[5]["cycles"] - again[0]["cycles"] == results[5]["cycles"] - results[0]["cycles"]
+
+    entry = json.loads((tmp_path / "journal.jsonl").read_text().splitlines()[0])
+    assert entry["kind"] == "measure" and entry["note"] == "the mock's clock"
+    assert entry["target"]["model"] == "mock" and entry["result"]["results"] == results
+
+
+async def test_a_sequence_that_fails_keeps_its_results(session):
+    steps = [
+        {"op": "read", "address": "0x00100000"},
+        {"op": "wait", "address": "0x00100000", "value": 1, "timeout": 500},
+        {"op": "read", "address": "0x00100000"},
+    ]
+    measured = await structured("measure", steps=steps)
+    assert measured["failed"] == "TIMEOUT" and measured["steps_done"] == 1
+    assert len(measured["results"]) == 1
+
+    measured = await structured(
+        "measure", steps=[{"op": "time"}, {"op": "read", "address": "0x40000000"}]
+    )
+    assert measured["failed"] == "BAD_ADDRESS" and len(measured["results"]) == 1
+
+
+async def test_bad_steps_are_refused(session):
+    for steps in ([{"op": "jump"}], [{"op": "read"}], [{"op": "read", "address": 0, "width": 3}]):
+        assert "measure" in await refused("measure", steps=steps)
+
+
+async def test_run(session, tmp_path):
+    (tmp_path / "demo.elf").write_bytes(elf())
+    outcome = await structured("run", path="demo.elf")
+    assert outcome["state"] == "exited" and outcome["exit_code"] == 0
+    assert outcome["output"] == f"mock: host:demo.elf is {len(elf())} bytes, entry 0x00100000\n"
+    assert not session.files.open_files
+
+
+async def test_a_crash_comes_back_as_a_record(session, tmp_path):
+    (tmp_path / "demo.elf").write_bytes(elf())
+    outcome = await structured("run", path="host:demo.elf", arguments=["--mock-crash"])
+    assert outcome["state"] == "crashed"
+    crash = outcome["exception"]
+    assert crash["what"] == "address error on a load" and crash["epc"] == "0x00100008"
+    assert crash["bad_address"] == "0xdeadbeef"
+    assert crash["registers"]["ra"] == "0x0000000000000000000000000000001f"
+
+
+async def test_a_program_that_hangs(session, tmp_path):
+    (tmp_path / "demo.elf").write_bytes(elf())
+    outcome = await structured("run", path="demo.elf", arguments=["--mock-hang"], timeout=0.2)
+    assert outcome["state"] == "running" and "entry" in outcome["output"]
+    assert "`stop` it first" in await refused("run", path="demo.elf")
+    # Memory can still be read while it runs: the mock is LIVE.
+    await call("read_memory", address=0)
+    await call("stop")
+    assert (await structured("output"))["program"]["state"] == "stopped"
+    assert (await structured("run", path="demo.elf"))["state"] == "exited"
+
+
+async def test_what_cannot_be_run(session, tmp_path):
+    (tmp_path / "notes.txt").write_text("not a program")
+    assert "no file missing.elf" in await refused("run", path="missing.elf")
+    assert "BAD_REQUEST" in await refused("run", path="notes.txt")
+    assert "outside the server's root" in await refused("run", path="../../etc/passwd")
+
+
+async def test_reset_reconnects(session):
+    await call("write_memory", address="0x00100000", values=[1])
+    text = (await call("reset")).content[0].text
+    assert "ps2mcp-mock" in text
+    assert (await structured("read_memory", address="0x00100000"))["values"] == ["0x00000000"]
+
+
+async def test_screenshot(session):
+    image = (await call("screenshot")).content[0]
+    assert image.type == "image" and image.mime_type == "image/png"
+
+
+async def test_no_target(tmp_path):
+    session = server.configure("127.0.0.1:1", tmp_path)
+    assert "no target answers" in await refused("status")
+    await session.close()
+
+
+def test_sequence_round_trip():
+    ops, plan = sequence.encode([
+        {"op": "write", "address": 16, "width": 1, "value": 0x1FF},
+        {"op": "repeat", "count": 2, "steps": [{"op": "read", "address": 16, "width": 8}]},
+    ])  # fmt: skip
+    assert ops[:12] == p.OP_HEADER.pack(p.Op.WRITE, 1, 0, 16) + b"\xff\0\0\0"
+    assert [r.width for r in plan] == [8, 8]
+    assert sequence.decode(plan, bytes(range(12))) == [
+        {"op": "read", "address": "0x00000010", "value": "0x0706050403020100"}
+    ]
+
+
+def test_host_files_stay_inside_the_root(tmp_path):
+    from ps2mcp.hostfiles import HostFiles
+
+    files = HostFiles(tmp_path)
+    assert files.path("host:a/b.bin") == tmp_path / "a/b.bin"
+    with pytest.raises(PermissionError):
+        files.path("host:../outside")
+    reply = files.serve(p.Type.FILE_OPEN, struct.pack("<I", p.FILE_READ) + b"host:missing\0")
+    assert p.STATUS.unpack(reply)[0] == p.Status.NOT_FOUND

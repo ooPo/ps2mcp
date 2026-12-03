@@ -1,0 +1,162 @@
+"""The wire protocol between the host and a target, as docs/protocol.md describes it.
+
+A target is anything that answers this protocol: the resident stub on a console, an emulator's
+debug server, or the mock in mock.py. Everything is little-endian, as the PS2 is.
+"""
+
+import asyncio
+import enum
+import struct
+from dataclasses import dataclass
+
+MAGIC = b"P2MC"
+VERSION = (0, 1)
+DEFAULT_PORT = 0x4D43  # "MC"
+MAX_PAYLOAD = 16 << 20
+
+HEADER = struct.Struct("<4sHHII")  # magic, type, flags, id, payload length
+STATUS = struct.Struct("<i")
+
+FLAG_REPLY = 1  # answers the request of the same id
+FLAG_EVENT = 2  # wants no answer
+
+
+class Type(enum.IntEnum):
+    # The session.
+    HELLO = 0x0001
+    PING = 0x0002
+    RESET = 0x0003
+    # Memory.
+    READ = 0x0101
+    WRITE = 0x0102
+    # Programs.
+    RUN = 0x0201
+    STOP = 0x0202
+    # Measurement.
+    SEQUENCE = 0x0301
+    # The host's files, asked for by the target.
+    FILE_OPEN = 0x0401
+    FILE_CLOSE = 0x0402
+    FILE_READ = 0x0403
+    FILE_WRITE = 0x0404
+    FILE_SEEK = 0x0405
+    # Events, from the target.
+    TTY = 0x0501
+    EXIT = 0x0502
+    EXCEPTION = 0x0503
+    # Video.
+    SCREENSHOT = 0x0601
+
+
+class Status(enum.IntEnum):
+    OK = 0
+    UNSUPPORTED = -1
+    BAD_REQUEST = -2
+    BAD_ADDRESS = -3
+    BUSY = -4
+    TIMEOUT = -5
+    NOT_FOUND = -6
+    IO = -7
+    FAULT = -8
+
+
+class Cap(enum.IntFlag):
+    """What a target can do, as the bits of HELLO's capabilities."""
+
+    MEMORY_EE = 1 << 0
+    MEMORY_IOP = 1 << 1
+    RUN_EE = 1 << 2
+    RUN_IOP = 1 << 3
+    SEQUENCE = 1 << 4
+    CALL = 1 << 5
+    SCREENSHOT = 1 << 6
+    LIVE = 1 << 7  # memory can be reached while a program runs
+    DEBUG = 1 << 8  # halting, stepping, breakpoints
+    SAVESTATE = 1 << 9
+    DETERMINISTIC = 1 << 10  # the same requests give the same answers and times
+    HOST_FILES = 1 << 11
+    RESET = 1 << 12
+
+
+class Kind(enum.IntEnum):
+    CONSOLE = 1
+    EMULATOR = 2
+    MOCK = 3
+
+
+class Space(enum.IntEnum):
+    EE = 0
+    IOP = 1
+
+
+class Op(enum.IntEnum):
+    """A step of a SEQUENCE."""
+
+    READ = 1
+    WRITE = 2
+    DELAY = 3
+    TIME = 4
+    WAIT = 5
+    REPEAT = 6
+    END = 7
+    CALL = 8
+
+
+OP_HEADER = struct.Struct("<BBHI")  # op, width, reserved, operand
+SEQUENCE_HEADER = struct.Struct("<BBHI")  # cpu, flags, reserved, result limit
+SEQUENCE_REPLY = struct.Struct("<II")  # steps done, result bytes
+SEQUENCE_IRQ_OFF = 1
+WIDTHS = (1, 2, 4, 8, 16)
+
+# FILE_OPEN's flags.
+FILE_READ, FILE_WRITE, FILE_APPEND, FILE_CREATE, FILE_TRUNCATE = 1, 2, 4, 8, 16
+
+HELLO_REPLY = struct.Struct("<HHIQ")  # version, kind, capabilities; identity text follows
+MEMORY_HEADER = struct.Struct("<BBHII")  # space, width, reserved, address, count
+EXCEPTION_HEADER = struct.Struct("<B3xIIII")  # cpu, cause, epc, bad address, status
+
+
+class TargetError(Exception):
+    """A target answered a request with a status other than OK."""
+
+    def __init__(self, status, body=b""):
+        try:
+            self.status = Status(status)
+            name = self.status.name
+        except ValueError:
+            self.status = status
+            name = str(status)
+        self.body = body
+        super().__init__(name)
+
+
+@dataclass
+class Frame:
+    type: int
+    flags: int
+    id: int
+    payload: bytes
+
+    def pack(self):
+        return HEADER.pack(MAGIC, self.type, self.flags, self.id, len(self.payload)) + self.payload
+
+
+async def read_frame(reader: asyncio.StreamReader) -> Frame:
+    magic, type_, flags, id_, length = HEADER.unpack(await reader.readexactly(HEADER.size))
+    if magic != MAGIC or length > MAX_PAYLOAD:
+        raise ConnectionError("not a ps2mcp frame")
+    return Frame(type_, flags, id_, await reader.readexactly(length))
+
+
+def padded(width):
+    """The bytes a value of a width takes in a sequence: whole words."""
+    return (width + 3) & ~3
+
+
+def identity_text(identity: dict) -> bytes:
+    return "".join(f"{key}={value}\n" for key, value in identity.items()).encode()
+
+
+def parse_identity(text: bytes) -> dict:
+    lines = text.decode("utf-8", "replace").splitlines()
+    return dict(line.split("=", 1) for line in lines if "=" in line)

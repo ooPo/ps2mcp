@@ -1,0 +1,29 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ps2mcp"
+version = "0.1.0"
+description = "Gives AI agents access to a PlayStation 2 over the Model Context Protocol"
+readme = "README.md"
+license = "BSD-3-Clause"
+license-files = ["LICENSE"]
+authors = [{ name = "Naomi Peori" }]
+requires-python = ">=3.11"
+dependencies = ["mcp>=2,<3"]
+
+[project.optional-dependencies]
+dev = ["pytest", "pytest-asyncio"]
+
+[project.scripts]
+ps2mcp = "ps2mcp.server:main"
+ps2mcp-mock = "ps2mcp.mock:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ps2mcp"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
