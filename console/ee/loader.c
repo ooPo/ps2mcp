@@ -171,11 +171,26 @@ static char *restart_arguments[] KEPT = {restart_name};
 // crash.S's.
 extern void crash_vector(void);
 extern void program_shim(void);
-extern struct {
+extern void frame_resume(void *frame) __attribute__((noreturn));
+struct frame {
     unsigned int registers[32][4];
     unsigned int status, cause, epc, bad_address;
     unsigned long long hi, lo;
-} crash_frame;
+};
+extern struct frame crash_frame;
+
+// The debugger's, which on_crash needs to know of. A program that's held is one stopped at
+// an exception with everything of it kept, to be looked at, changed, and sent on.
+#define DEBUG_HOLD 1  // an exception holds the program where it is, and doesn't end it
+#define DEBUG_ENTRY 2 // the next program is held at its first instruction
+static unsigned int debug_flags KEPT = 0;
+static volatile int debug_held KEPT = 0;   // a program is held
+static unsigned int debug_stops KEPT = 0;  // how many times one has been, to tell them apart
+static struct frame debug_frame KEPT __attribute__((aligned(16))) = {{{1}}}; // its registers
+static unsigned int step_address KEPT = 0; // where a break of the debugger's own is, for a step
+static unsigned int step_word KEPT = 0;    // and the instruction it's in the place of
+static void debug_landing(void);
+static void debug_break_take(void);
 
 // ---------------------------------------------------------------------------------------
 // What's being shown: the GS's display registers, watched.
@@ -441,6 +456,13 @@ void *on_crash(void) {
         // Not a crash but an access the host asked for, which gets FAULT for an answer.
         memory_guarded = 0;
         return memory_landing;
+    }
+    if (program_running && !debug_held && (debug_flags & DEBUG_HOLD || step_address)) {
+        // Held, not ended: the registers are kept apart, since crash_frame is used again
+        // by whatever comes through here while the program waits.
+        memcpy(&debug_frame, &crash_frame, sizeof(debug_frame));
+        debug_held = 1;
+        return debug_landing;
     }
     program_running = 0;
     ended.kind = ENDED_CRASHED;
@@ -1008,6 +1030,8 @@ static void serve_capture(struct memory_request *request, struct memory_reply *r
 }
 
 // Answers the request ps2mcp.irx has put in memory_request.
+static void serve_debug(struct memory_request *request, struct memory_reply *reply);
+
 static void serve_memory(void) {
     struct memory_request *request = (struct memory_request *)UNCACHED_SEG(&memory_request);
     struct memory_reply *reply = (struct memory_reply *)UNCACHED_SEG(&memory_reply);
@@ -1021,6 +1045,8 @@ static void serve_memory(void) {
     reply->length = 0;
     if (request->write == 2)
         serve_sequence(request, reply);
+    else if (request->write == 5)
+        serve_debug(request, reply);
     else if (request->write == 4) {
         // The display's registers as they've been written.
         memcpy(reply->data, &display, sizeof(display));
@@ -1083,6 +1109,10 @@ static volatile int selftest_countdown KEPT = 0;
 static int on_vertical_blank(int cause) {
     unsigned int flags = SMFLG & (FLAG_STOP | FLAG_RESET | FLAG_REQUEST);
     (void)cause;
+    if (debug_held) { // the held program's own thread is watching, in debug_landing
+        ExitHandler();
+        return 0;
+    }
 #ifdef SELFTEST
     flags = 0;
     if (selftest_countdown && !--selftest_countdown)
@@ -1107,6 +1137,19 @@ static int on_vertical_blank(int cause) {
     return 0;
 }
 
+// A program is ended by the host, or the loader started afresh.
+static void end_program(unsigned int flags) {
+    if (flags & FLAG_RESET)
+        warm = 0;
+    if (program_running)
+        ended.kind = ENDED_STOPPED;
+    program_running = 0;
+    debug_break_take();
+    _ExecPS2(__start, &_gp, 1, restart_arguments);
+    for (;;) {
+    }
+}
+
 static void stopper(void *unused) {
     (void)unused;
     unsigned int flags;
@@ -1121,14 +1164,144 @@ static void stopper(void *unused) {
         if (flags & FLAG_REQUEST)
             serve_memory();
     }
-    if (flags & FLAG_RESET)
-        warm = 0;
-    if (program_running)
-        ended.kind = ENDED_STOPPED;
-    program_running = 0;
-    _ExecPS2(__start, &_gp, 1, restart_arguments);
-    for (;;) {
+    end_program(flags);
+}
+
+// ---------------------------------------------------------------------------------------
+// The debugger. A program is held when an exception of its own comes to on_crash with
+// DEBUG_HOLD set: a break put in its code by the host, a break of the debugger's own after a
+// step, or what would have been a crash. on_crash keeps its registers in debug_frame and
+// sends it to debug_landing, as it would send it to crash_landing: out of the exception, on
+// the landing's stack, still the program's own thread.
+//
+// There it waits, its priority raised over every other thread's so that none of the
+// program's runs, answering the host's requests itself as the resident otherwise does: memory,
+// pictures, and the debugger's own, which read and change the registers kept and say when to
+// go on. Going on puts every register back and returns to the program as from the exception.
+// The program's interrupt handlers go on running all the while: it's its threads that wait.
+//
+// A step is the instruction the program is at and no more. The debugger works out where
+// that leaves the program (after a branch and the instruction in its delay slot, wherever
+// the branch goes), puts a break there, and goes on; the break brings the program back, and
+// is taken out again. Breaks for the host's own breakpoints are the host's to put in and
+// take out, with WRITE.
+//
+// The module on the IOP is told of a hold by a bit of MSFLG, SMFLG's twin the other way.
+// A break or a crash inside one of the program's interrupt handlers isn't a thread's to
+// wait at, and can't be held: the console needs its reset button after one.
+#define MSFLG (*(volatile unsigned int *)0x1000f220) // set by the EE's writes, cleared by the IOP's
+#define FLAG_HELD 0x100
+#define BREAK_INSTRUCTION 0x0000000d
+
+#define DEBUG_STATE 0     // the answer: whether a program is held, and its registers if so
+#define DEBUG_FLAGS 1     // `count` is the new DEBUG_ flags
+#define DEBUG_REGISTERS 2 // the data is the registers to give the held program, as STATE gave them
+#define DEBUG_CONTINUE 3
+#define DEBUG_STEP 4
+
+static volatile int debug_go; // what the host has said to do: DEBUG_CONTINUE or DEBUG_STEP
+
+static void serve_debug(struct memory_request *request, struct memory_reply *reply) {
+    unsigned int *words = (unsigned int *)reply->data;
+    reply->status = P2MC_OK;
+    switch (request->address) {
+    case DEBUG_STATE:
+        break;
+    case DEBUG_FLAGS:
+        debug_flags = request->count & (DEBUG_HOLD | DEBUG_ENTRY);
+        break;
+    case DEBUG_REGISTERS:
+        if (!debug_held)
+            reply->status = P2MC_BAD_REQUEST;
+        else
+            memcpy(&debug_frame, request->data, sizeof(debug_frame));
+        break;
+    case DEBUG_CONTINUE:
+    case DEBUG_STEP:
+        if (!debug_held)
+            reply->status = P2MC_BAD_REQUEST;
+        else
+            debug_go = request->address;
+        break;
+    default:
+        reply->status = P2MC_BAD_REQUEST;
     }
+    words[0] = debug_held && !debug_go;
+    words[1] = debug_stops;
+    words[2] = debug_flags;
+    words[3] = program_running;
+    memcpy(words + 4, &debug_frame, sizeof(debug_frame));
+    reply->length = 16 + sizeof(debug_frame);
+}
+
+// Where the held program will be once the instruction it's at is done.
+static unsigned int debug_next(void) {
+    static struct frame kept;
+    unsigned int next;
+    // branch_target reads the registers from crash_frame, and writes a link there.
+    DIntr();
+    kept = crash_frame;
+    crash_frame = debug_frame;
+    next = branch_target(debug_frame.epc);
+    crash_frame = kept;
+    EIntr();
+    return next ? next : debug_frame.epc + 4;
+}
+
+static void debug_break_put(unsigned int address) {
+    step_address = address;
+    step_word = *(unsigned int *)address;
+    *(unsigned int *)address = BREAK_INSTRUCTION;
+    FlushCache(0);
+    FlushCache(2);
+}
+
+static void debug_break_take(void) {
+    if (step_address) {
+        *(unsigned int *)step_address = step_word;
+        step_address = 0;
+        FlushCache(0);
+        FlushCache(2);
+    }
+}
+
+#ifdef SELFTEST
+static void selftest_debug(void);
+#endif
+
+static void debug_landing(void) {
+    ee_thread_status_t status;
+    int self = GetThreadId(), priority = 64;
+
+    debug_break_take();
+    if (ReferThreadStatus(self, &status) >= 0)
+        priority = status.current_priority;
+    ChangeThreadPriority(self, 0);
+    debug_go = 0;
+    debug_stops++;
+    MSFLG = FLAG_HELD;
+#ifdef SELFTEST
+    selftest_debug();
+#else
+    while (!debug_go) {
+        unsigned int flags = SMFLG & (FLAG_STOP | FLAG_RESET | FLAG_REQUEST);
+        if (!flags)
+            continue;
+        SMFLG = flags;
+        if (flags & (FLAG_STOP | FLAG_RESET)) {
+            debug_held = 0;
+            end_program(flags);
+        }
+        serve_memory();
+    }
+#endif
+    if (debug_go == DEBUG_STEP)
+        debug_break_put(debug_next());
+    ChangeThreadPriority(self, priority);
+    DIntr();
+    debug_held = 0;
+    ee_kmode_enter();
+    frame_resume(&debug_frame);
 }
 
 // Called by program_shim before a program's first instruction, and by the loader for itself.
@@ -1258,6 +1431,16 @@ static int start_program(int argc, char *argv[], int control) {
     memset(&display, 0, sizeof(display)); // the kernel starts the GS afresh for a program
     program_entry = elf.epc;
     program_gp = elf.gp;
+    debug_held = 0;
+    step_address = 0;
+    if (debug_flags & DEBUG_ENTRY) {
+        debug_flags &= ~DEBUG_ENTRY;
+        step_address = program_entry;
+        step_word = *(unsigned int *)program_entry;
+        *(unsigned int *)program_entry = BREAK_INSTRUCTION;
+        FlushCache(0);
+        FlushCache(2);
+    }
     ExecPS2(program_shim, &_gp, argc, argv);
     return P2MC_IO;
 }
@@ -1499,13 +1682,39 @@ static int step KEPT = 0;
 // The log is kept here and written whole each time: not every host: appends.
 static char log_text[8192] KEPT = "";
 
-static void note(const char *text) {
-    int fd;
-    scr_printf("%s\n", text);
+// For the log from where there's no writing a file: beside a program. It's written with the
+// next note.
+static void note_kept(const char *text) {
     if (strlen(log_text) + strlen(text) + 2 < sizeof(log_text)) {
         strcat(log_text, text);
         strcat(log_text, "\n");
     }
+}
+
+// What the debugger is put through with debug_test held: it's held at its first instruction,
+// stepped three times, sent on to its own break, moved past that, and sent on to its end.
+static void selftest_debug(void) {
+    char text[160];
+    sprintf(text, "debug: hold %u at 0x%08x, cause 0x%08x, entry 0x%08x, sp 0x%08x", debug_stops, debug_frame.epc,
+            debug_frame.cause, program_entry, debug_frame.registers[29][0]);
+    note_kept(text);
+    if (debug_stops <= 3) {
+        sprintf(text, "debug: stepping, to 0x%08x", debug_next());
+        note_kept(text);
+        debug_go = DEBUG_STEP;
+    } else {
+        if ((debug_frame.cause >> 2 & 31) == 9 && *(unsigned int *)debug_frame.epc == BREAK_INSTRUCTION) {
+            note_kept("debug: a break of the program's own, stepped over");
+            debug_frame.epc += 4;
+        }
+        debug_go = DEBUG_CONTINUE;
+    }
+}
+
+static void note(const char *text) {
+    int fd;
+    scr_printf("%s\n", text);
+    note_kept(text);
     fd = open("host:selftest.log", O_WRONLY | O_CREAT | O_TRUNC);
     if (fd >= 0) {
         write(fd, log_text, strlen(log_text));
@@ -1661,6 +1870,7 @@ static void selftest(int was_warm) {
         {"host:hang_test.elf", "spin", NULL},
         {"host:display_test.elf", "", NULL},
         {"host:hang_test.elf", "sleep", NULL},
+        {"host:debug_test.elf", NULL, NULL},
         {"host:file_test.elf", NULL, NULL},
         {"host:exit_test.elf", "0", NULL},
     };
@@ -1695,6 +1905,8 @@ static void selftest(int was_warm) {
             count++;
         sprintf(text, "selftest: starting %s %s", count > 0 ? argv[0] : "?", count > 1 ? argv[1] : "");
         note(text);
+        debug_flags = strcmp(argv[0], "host:debug_test.elf") ? 0 : DEBUG_HOLD | DEBUG_ENTRY;
+        debug_stops = 0;
         if (!strcmp(argv[0], "host:hang_test.elf"))
             selftest_countdown = 180; // the resident stops it three seconds in
         sprintf(text, "selftest: couldn't start it (%d)", start_program(count, argv, -1));

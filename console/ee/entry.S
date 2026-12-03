@@ -86,6 +86,7 @@ crash_vector:
 resume:
     lui   $k0, %hi(crash_frame)
     addiu $k0, $k0, %lo(crash_frame)
+resume_from:
     ld    $t0, 0x210($k0)
     mthi  $t0
     ld    $t0, 0x218($k0)
@@ -126,6 +127,22 @@ resume:
     eret
     nop
     .end crash_vector
+
+# frame_resume: goes on from a frame like crash_frame, given in a0, from outside an exception:
+# what the debugger sends a held program on with. It's called in kernel mode with interrupts
+# off. The Status kept in the frame is the exception's, with the exception level set, and
+# putting it back is what makes this the inside of an exception again, to return from.
+
+    .globl frame_resume
+    .ent frame_resume
+frame_resume:
+    move  $k0, $a0
+    lw    $t0, 0x200($k0)
+    mtc0  $t0, $12
+    sync.p
+    b     resume_from
+    nop
+    .end frame_resume
 
 # program_shim: what a program is started through. ExecPS2 starts it as the new main thread,
 # with no stack; it calls resident_install on one of its own and then goes to the program's
