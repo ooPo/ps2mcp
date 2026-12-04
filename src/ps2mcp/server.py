@@ -65,7 +65,7 @@ def explained(what):
             p.Status.UNSUPPORTED: "this target can't do that (see `status` for what it can)",
             p.Status.BAD_ADDRESS: "nothing answers at that address, or it's misaligned for the width",
             p.Status.BUSY: "a program is running; `stop` it first, or `reset` if the target can't stop one",
-            p.Status.NOT_FOUND: "no such file under the server's root",
+            p.Status.NOT_FOUND: "the target found no such file (a host: file is looked for under the server's root)",
             p.Status.TIMEOUT: "the target gave up waiting",
             p.Status.FAULT: "the access raised an exception on the target",
         }
@@ -424,6 +424,14 @@ async def run(
     there, and so is every host: file the program opens, until the next `run`. It keeps one
     program's files apart from another's.
 
+    A `path` that names one of the target's own devices, such as "mc0:/APPS/DEMO.ELF" on a
+    console's memory card or "rom0:OSDSYS", is run from there, with nothing asked of the
+    host.
+
+    A `path` that names one of the target's own devices, such as "mc0:/APPS/DEMO.ELF" on a
+    console's memory card, is run from there, with nothing asked of the host. It runs as any
+    program does, under ps2mcp: it isn't a way to start another loader, which hangs a console.
+
     `count` runs the program that many times and returns every outcome as `runs`, with
     `agreed` saying whether they ended the same way having printed the same. It stops early
     at a run that doesn't end, which is left as it is."""
@@ -431,19 +439,22 @@ async def run(
         raise ValueError('run: hold is "never", "exception" or "entry"')
     if not 1 <= count <= MAX_COUNT:
         raise ValueError(f"run: count is from 1 to {MAX_COUNT}")
-    name = path.split(":", 1)[-1]
-    inside = session.files.path(folder) if folder else session.files.root
-    if not (inside.is_dir() and session.files.path(name, inside).is_file()):
-        raise ValueError(f"run: no file {name} under {inside}")
+    device, _, name = path.rpartition(":")
+    on_host = device.lower() in ("", "host")
+    if on_host:
+        inside = session.files.path(folder) if folder else session.files.root
+        if not (inside.is_dir() and session.files.path(name, inside).is_file()):
+            raise ValueError(f"run: no file {name} under {inside}")
+        path = f"host:{name}"
     processor = p.Space.IOP if name.lower().endswith(".irx") else p.Space.EE
-    asked = {"path": name, "arguments": arguments}
+    asked = {"path": name if on_host else path, "arguments": arguments}
     if folder:
         asked["folder"] = folder
     session.files.enter(folder)
     runs = []
     for _ in range(count):
         with explained("run"):
-            outcome = await session.run(f"host:{name}", arguments, timeout, processor, until,
+            outcome = await session.run(path, arguments, timeout, processor, until,
                                         None if hold == "never" else hold)  # fmt: skip
         runs.append(outcome)
         if outcome.get("state") not in ("exited", "crashed", "loaded"):
@@ -661,8 +672,9 @@ async def reset() -> str:
     recover a target that's stuck, or to start a measurement from a known state.
 
     On a console that state is ps2mcp's loader started afresh, not the console switched on:
-    the IOP is reset, but the EE's COP0 isn't (Cause keeps bits from earlier exceptions), and
-    the GS, the GIF and the VIFs are as the loader's own screen leaves them."""
+    the IOP is reset, but the EE's COP0 isn't (Cause keeps bits from earlier exceptions).
+    VIF0's ROW and COL are as the last program left them, and the GS as the loader's screen
+    did."""
     with explained("reset"):
         await session.reset()
     session.record("reset", {}, "ok")

@@ -238,6 +238,8 @@ async def test_run_until_a_marker(session, tmp_path):
 
 async def test_what_cannot_be_run(session, tmp_path):
     (tmp_path / "notes.txt").write_text("not a program")
+    # A path on the target's own devices is the target's to find, and the mock has none.
+    assert "no such file" in await refused("run", path="mc0:/APPS/DEMO.ELF")
     assert "no file missing.elf" in await refused("run", path="missing.elf")
     assert "BAD_REQUEST" in await refused("run", path="notes.txt")
     assert "outside the server's root" in await refused("run", path="../../etc/passwd")

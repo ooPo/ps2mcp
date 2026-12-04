@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "ps2mcp"
-version = "1.0.0"
+version = "1.1.0"
 description = "A PlayStation 2 that an AI agent can work with: ps2mcp is to an agent what ps2link is to a developer"
 readme = "README.md"
 license = "BSD-3-Clause"

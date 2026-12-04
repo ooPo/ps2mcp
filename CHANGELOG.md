@@ -1,9 +1,9 @@
 # Changelog
 
-## Unreleased
+## 1.1.0
 
-From the first reports of ps2mcp in use. The host's side only: the console's side and the wire
-protocol are as in 1.0.0.
+From the first reports of ps2mcp in use. The wire protocol is as in 1.0.0, and either side
+works with a 1.0.0 of the other.
 
 - **`run` and `measure` take a `count`**, to repeat a program or a sequence and return every
   answer, with whether they agreed. Where timing comes into it a console doesn't always
@@ -15,9 +15,17 @@ protocol are as in 1.0.0.
 - **`run` takes a `folder`** under the server's root, where the program and its `host:` files
   are looked for, so one program's files are kept apart from another's.
 - **What a program printed is kept in the journal**, with the `run` or `output` it came from.
+- **The SPU2's registers can be reached.** The module on the IOP sets the bus up for them when
+  it starts, as a sound library does first. Before, an access to 0x1f900000 was a bus error,
+  and a module that made one took the console with it.
+- **`run` takes a path on the target's own devices**, such as `mc0:`, and the loader loads
+  the memory card's modules for one. A path that isn't there is refused; no program has been
+  run from a card yet.
+- **`state_test.elf`**, a test program that prints the GIF's, VIFs' and DMA controller's
+  registers as a program finds them.
 - **Said plainly**: a program left running needs `stop` before the next `run`; what `reset`
-  does and doesn't reset; that the IOP's SPU2 is best left alone; that the server's root is best
-  a folder a project doesn't track.
+  does and doesn't reset; that the server's root is best a folder a project doesn't track; and
+  that the console can't yet be handed to another loader.
 
 ## 1.0.0
 

@@ -1455,6 +1455,19 @@ static int start_thread(void (*entry)(void *), int priority, int stack) {
     return id < 0 || StartThread(id, NULL) < 0 ? -1 : 0;
 }
 
+// Puts the SPU2 on the bus. After a reset of the IOP its registers, at 0x1f900000, aren't
+// there: an access is a bus error until a sound library sets the bus up for them, as
+// PS2SDK's libsd does first thing with these six writes. Nothing of the SPU2 itself is
+// touched, so it's as the reset left it, and reachable.
+static void spu2_map(void) {
+    *(volatile unsigned int *)0xbf801404 = 0xbf900000;
+    *(volatile unsigned int *)0xbf80140c = 0xbf900800;
+    *(volatile unsigned int *)0xbf8010f0 |= 0x80000;
+    *(volatile unsigned int *)0xbf801570 |= 8;
+    *(volatile unsigned int *)0xbf801014 = 0x200b31e1;
+    *(volatile unsigned int *)0xbf801414 = 0x200b31e1;
+}
+
 int _start(int argc, char *argv[]) {
     int i;
 
@@ -1473,6 +1486,7 @@ int _start(int argc, char *argv[]) {
         ee_memory = (void *)strtoul(argv[5], NULL, 16);
 
     sequence_setup();
+    spu2_map();
     send_lock = semaphore(1);
     call_lock = semaphore(1);
     call_done = semaphore(0);

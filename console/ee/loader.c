@@ -131,6 +131,7 @@ extern void __start(void);
 // What outlasts a program: in .data, which starting again doesn't clear.
 static int warm KEPT = 0;            // the loader has started before, and the IOP is set up
 static int program_running KEPT = 0; // the EE was handed to a program
+static int card_ready KEPT = 0;      // the memory card's modules are on the IOP
 static char last_name[64] KEPT = ""; // the program last started, for the screen
 static int addresses_known KEPT = 0; // the addresses have been found, and aren't looked for again
 unsigned int program_entry KEPT = 0; // where program_shim goes on to
@@ -1690,6 +1691,16 @@ static void install_hooks(void) {
     halt_install();
 }
 
+// A program on a memory card needs the card's modules on the IOP, which the loader has only
+// loaded if it went to the card for its address.
+static void card_modules(const char *path) {
+    if (strncmp(path, "mc", 2) || card_ready)
+        return;
+    SifLoadModule("rom0:SIO2MAN", 0, NULL);
+    SifLoadModule("rom0:MCMAN", 0, NULL);
+    card_ready = 1;
+}
+
 // Puts a jump to exit_landing where a loaded program makes its Exit syscall. Returns how many
 // places that was. The program's file says where its code is.
 static int patch_exit(const char *path) {
@@ -1744,6 +1755,8 @@ static int start_program(int argc, char *argv[], int control) {
     record[0] = RECORD_STARTED;
     record[1] = P2MC_OK;
     memset(&elf, 0, sizeof(elf));
+    if (argc)
+        card_modules(argv[0]);
     fd = argc ? open(argv[0], O_RDONLY) : -1;
     if (fd < 0) {
         record[1] = P2MC_NOT_FOUND;
@@ -1860,6 +1873,7 @@ static int read_beside(void) {
 static int read_card(void) {
     SifLoadModule("rom0:SIO2MAN", 0, NULL);
     SifLoadModule("rom0:MCMAN", 0, NULL);
+    card_ready = 1;
     if (!read_file("mc0:/SYS-CONF/IPCONFIG.DAT"))
         return 0;
     strcpy(address_source, "from mc0:/SYS-CONF/IPCONFIG.DAT");
@@ -1924,6 +1938,7 @@ static void cold_start(int argc, char *argv[]) {
     SifInitRpc(0);
     if (!source && read_beside())
         source = "IPCONFIG.DAT";
+    card_ready = 0;
     while (!SifIopReset("", 0)) {
     }
     while (!SifIopSync()) {

@@ -28,7 +28,7 @@ the hardware does** so that it can be written down.
 
 ## Status
 
-This is version 1.0.0. Everything below has run on a PlayStation 2, a SCPH-30001, over its
+This is version 1.1.0. Everything below has run on a PlayStation 2, a SCPH-30001, over its
 network adapter, and on that one console only: another model, or another BIOS, may yet have
 something to say. [The wire protocol](docs/protocol.md) is at version 1.0.
 
@@ -70,11 +70,15 @@ something to say. [The wire protocol](docs/protocol.md) is at version 1.0.
   the loader at the top of memory (0x01a00000 and up), one that puts handlers of its own at the
   kernel's exception vectors, and an IOP that dies of an exception outside a caught access.
 - **A reset isn't the console switched on.** `reset` starts the loader afresh and resets the
-  IOP. The EE's COP0 isn't reset, so Cause keeps bits from earlier exceptions, and the GS, the
-  GIF and the VIFs are as the loader's own screen leaves them, which isn't as ps2link leaves
-  them: a register nothing has set can read differently under the two.
-- **The IOP has no sound module loaded,** and a module that touched its SPU2 registers has hung the
-  console: take them as out of reach until that's looked into.
+  IOP. The EE's COP0 isn't reset, so Cause keeps bits from earlier exceptions. What a program
+  finds when it starts is the kernel's doing and the same each time for the GIF, VIF1 and the
+  DMA controller, but VIF0's ROW and COL are as the program before left them, and the GS is as
+  the loader's screen left it. `state_test.elf` prints what's found.
+- **The console can't be handed to another loader.** Starting ps2link from a memory card with
+  the kernel's LoadExecPS2, from the loader or from a program under it, hangs the console. The
+  way back to ps2link is the console's button.
+- **The IOP has no sound module loaded.** Its SPU2 registers can be reached, the bus being set
+  up for them as a sound library would, but nothing has started the SPU2.
 - **The debugger is the EE's.** There's none for the IOP, and VU1's registers aren't given. A
   breakpoint or a crash inside a program's own interrupt handler can't be held, and hangs
   the console. `halt` holds code below 16 MiB, when one of the program's threads next runs.
@@ -85,8 +89,8 @@ something to say. [The wire protocol](docs/protocol.md) is at version 1.0.
   a request, half a megabyte a second for a block.
 - **Starting from a USB drive hasn't been tried.** From a memory card it works, the address
   read from the `IPCONFIG.DAT` beside the program.
-- **Memory cards and discs aren't reached,** and a program is run from the host only, not from
-  a path on the console such as `mc0:`: see the plan.
+- **Memory cards and discs aren't reached** by the tools: see the plan. `run` does take a path
+  on the console's own devices, such as `mc0:`, but no program has been run from one yet.
 
 ## Getting started
 
@@ -222,7 +226,7 @@ of them:
 | `console/ee/loader.c`, `entry.S` | The loader, and what of it stays with a running program |
 | `console/ee/screen.h`, `icon.h` | What the loader shows on the television |
 | `console/ee/update.c` | Replaces a running ps2mcp with a new build |
-| `console/tests/` | Small programs that exit, crash, hang, read a file, write to the display, read the controller, use the FPU and VU0, touch hardware registers and wait to be debugged, to try the tools with |
+| `console/tests/` | Small programs that exit, crash, hang, read a file, write to the display, read the controller, use the FPU and VU0, touch hardware registers, print the registers a program starts with and wait to be debugged, to try the tools with |
 | `scripts/build-console`, `scripts/ps2dev` | Build the console's side in the pinned toolchain image |
 | `scripts/start-from-ps2link` | Starts ps2mcp on a console running ps2link |
 | `scripts/update-console` | Puts a new build on a console already running ps2mcp |
@@ -249,8 +253,8 @@ Not in 1.0:
 - **An emulator as a target in public.** The protocol has carried one since 1.0 and an emulator
   now answers it, so what a console does is set beside what the emulator does with the same
   tools. What's to come is saying in the protocol how such a target keeps time.
-- **A named state** for the GS, GIF and VIFs before a run; a program run from the console's own
-  devices, and the console handed to another loader.
+- **The console handed to another loader**, and a state for the GS and VIF0 that's the same
+  before every run.
 - **Memory cards and discs** behind a switch that's off by default, and hardware notes
   served beside the tools.
 - **More consoles.** Reports of other models are welcome: `status` says what a console is.
