@@ -46,6 +46,7 @@ session: Session | None = None
 SPACES = {"ee": p.Space.EE, "iop": p.Space.IOP}
 MAX_VALUES = 4096
 MAX_DUMP = 4096
+MAX_COUNT = 1000
 
 
 def configure(target, root=".", journal=None):
@@ -69,7 +70,11 @@ def explained(what):
             p.Status.FAULT: "the access raised an exception on the target",
         }
         if error.status == p.Status.TIMEOUT and what in ("stop", "run"):
-            reasons[error.status] = "the target's EE isn't answering; `reset` starts it afresh"
+            reasons[error.status] = (
+                "the target's EE isn't answering; `reset` starts it afresh, and if that doesn't "
+                "bring it back (a program that took the kernel's exception vectors, or keeps "
+                "interrupts off) the console's own reset button is needed"
+            )
         if error.status == p.Status.BAD_REQUEST and what in ("resume", "step", "registers", "set_register", "halt"):
             reasons[error.status] = "no program is held (or, for `halt`, running): `run` one with a breakpoint set, or with `hold`"
         raise ValueError(f"{what}: {reasons.get(error.status, error)}") from None
@@ -202,7 +207,8 @@ async def dump_memory(
 
 @tool
 async def measure(
-    steps: list[dict[str, Any]], interrupts_off: bool = False, note: str = "", processor: str = "ee"
+    steps: list[dict[str, Any]], interrupts_off: bool = False, note: str = "", processor: str = "ee",
+    count: int = 1,
 ) -> dict[str, Any]:  # fmt: skip
     """Runs a sequence of steps on the target back to back, with no traffic to the host
     between them, and returns each step's result in order. Use it when the order and timing
@@ -225,18 +231,36 @@ async def measure(
 
     `interrupts_off` runs it with interrupts disabled. `note` says what the measurement is
     for, and is kept with it in the journal. If a step fails, the results up to it are still
-    returned, with `failed` saying why."""
-    try:
-        with explained("measure"):
-            results, done, failure = await session.measure(
-                steps, interrupts_off, processor=space_of(processor)
-            )
-    except (KeyError, TypeError) as error:
-        raise ValueError(f"measure: a step is missing or has a bad {error}") from None
-    result: dict[str, Any] = {"steps_done": done, "results": results}
-    if failure is not None:
-        result["failed"] = str(failure)
+    returned, with `failed` saying why.
+
+    Hardware doesn't always answer the same way twice where timing comes into it. `count`
+    runs the whole sequence that many times, one request each, and returns every answer as
+    `runs`, with `agreed` saying whether they were all the same and `varied` which results,
+    counted from 0, weren't. A `time` step's result varies as a matter of course."""
+    if not 1 <= count <= MAX_COUNT:
+        raise ValueError(f"measure: count is from 1 to {MAX_COUNT}")
+    runs = []
+    for _ in range(count):
+        try:
+            with explained("measure"):
+                results, done, failure = await session.measure(
+                    steps, interrupts_off, processor=space_of(processor)
+                )
+        except (KeyError, TypeError) as error:
+            raise ValueError(f"measure: a step is missing or has a bad {error}") from None
+        result: dict[str, Any] = {"steps_done": done, "results": results}
+        if failure is not None:
+            result["failed"] = str(failure)
+        runs.append(result)
     asked = {"steps": steps, "interrupts_off": interrupts_off, "processor": processor.lower()}
+    if count > 1:
+        asked["count"] = count
+        longest = max(len(run["results"]) for run in runs)
+        varied = [
+            i for i in range(longest)
+            if any(run["results"][i : i + 1] != runs[0]["results"][i : i + 1] for run in runs)
+        ]  # fmt: skip
+        result = {"runs": runs, "agreed": all(run == runs[0] for run in runs), "varied": varied}
     session.record("measure", asked, result, note)
     return result
 
@@ -244,7 +268,7 @@ async def measure(
 @tool
 async def run(
     path: str, arguments: list[str] = [], timeout: float = 30, until: str | None = None,
-    hold: str = "never",
+    hold: str = "never", folder: str = "", count: int = 1,
 ) -> dict[str, Any]:  # fmt: skip
     """Runs a program under the server's root, served to the target as host:<path>: an ELF on
     the EE, or, if its name ends in .irx, a module on the IOP. Waits up to `timeout` seconds
@@ -253,7 +277,8 @@ async def run(
     Returns its `state` and everything it printed as `output`. For an ELF the state is
     "exited" with an `exit_code`, "crashed" with the `exception` (what, where and the
     registers), or "running" if it hasn't ended, in which case `output` and `stop` carry on
-    from there. Not every target can tell that a program has ended: one that can't leaves it
+    from there. A program that's still running, as one that sleeps at its end is, has to be
+    stopped with `stop` before the next `run`. Not every target can tell that a program has ended: one that can't leaves it
     "running", and `until` is the way to know it's done. For a module the state is "loaded",
     with its number and what its start returned.
 
@@ -261,18 +286,40 @@ async def run(
     "exception", for a program that's kept where it would have crashed, or "entry", for one
     kept at its first instruction too; any `breakpoint` set does the first by itself. The
     state is then "held", with `held` saying why and where, and the program waits, whole,
-    for `registers`, `read_memory`, `step` and `resume`, or for `stop` to end it."""
+    for `registers`, `read_memory`, `step` and `resume`, or for `stop` to end it.
+
+    `folder` is a folder under the server's root to run the program in: `path` is looked for
+    there, and so is every host: file the program opens, until the next `run`. It keeps one
+    program's files apart from another's.
+
+    `count` runs the program that many times and returns every outcome as `runs`, with
+    `agreed` saying whether they ended the same way having printed the same. It stops early
+    at a run that doesn't end, which is left as it is."""
     if hold not in ("never", "exception", "entry"):
         raise ValueError('run: hold is "never", "exception" or "entry"')
+    if not 1 <= count <= MAX_COUNT:
+        raise ValueError(f"run: count is from 1 to {MAX_COUNT}")
     name = path.split(":", 1)[-1]
-    if not session.files.path(name).is_file():
-        raise ValueError(f"run: no file {name} under {session.files.root}")
+    inside = session.files.path(folder) if folder else session.files.root
+    if not (inside.is_dir() and session.files.path(name, inside).is_file()):
+        raise ValueError(f"run: no file {name} under {inside}")
     processor = p.Space.IOP if name.lower().endswith(".irx") else p.Space.EE
-    with explained("run"):
-        outcome = await session.run(f"host:{name}", arguments, timeout, processor, until,
-                                    None if hold == "never" else hold)
-    session.record("run", {"path": name, "arguments": arguments},
-                   {k: v for k, v in outcome.items() if k != "output"})  # fmt: skip
+    asked = {"path": name, "arguments": arguments}
+    if folder:
+        asked["folder"] = folder
+    session.files.enter(folder)
+    runs = []
+    for _ in range(count):
+        with explained("run"):
+            outcome = await session.run(f"host:{name}", arguments, timeout, processor, until,
+                                        None if hold == "never" else hold)  # fmt: skip
+        runs.append(outcome)
+        if outcome.get("state") not in ("exited", "crashed", "loaded"):
+            break
+    if count > 1:
+        asked["count"] = count
+        outcome = {"runs": runs, "agreed": len(runs) == count and all(r == runs[0] for r in runs)}
+    session.record("run", asked, outcome)
     return outcome
 
 
@@ -462,7 +509,10 @@ async def output() -> dict[str, Any]:
     """What the target has printed to its console since `output` or `run` last returned, and
     what the program is doing now."""
     await session.ensure()
-    return {"program": session.program, "output": session.take_output()}
+    result = {"program": session.program, "output": session.take_output()}
+    if result["output"]:
+        session.record("output", {}, result)
+    return result
 
 
 @tool
@@ -476,7 +526,11 @@ async def stop() -> str:
 @tool
 async def reset() -> str:
     """Resets the target to the state it starts in, and connects to it again. Use it to
-    recover a target that's stuck, or to start a measurement from a known state."""
+    recover a target that's stuck, or to start a measurement from a known state.
+
+    On a console that state is ps2mcp's loader started afresh, not the console switched on:
+    the IOP is reset, but the EE's COP0 isn't (Cause keeps bits from earlier exceptions), and
+    the GS, the GIF and the VIFs are as the loader's own screen leaves them."""
     with explained("reset"):
         await session.reset()
     session.record("reset", {}, "ok")

@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+From the first reports of ps2mcp in use. The host's side only: the console's side and the wire
+protocol are as in 1.0.0.
+
+- **`run` and `measure` take a `count`**, to repeat a program or a sequence and return every
+  answer, with whether they agreed. Where timing comes into it a console doesn't always
+  answer the same way twice.
+- **`run` takes a `folder`** under the server's root, where the program and its `host:` files
+  are looked for, so one program's files are kept apart from another's.
+- **What a program printed is kept in the journal**, with the `run` or `output` it came from.
+- **Said plainly**: a program left running needs `stop` before the next `run`; what `reset`
+  does and doesn't reset; that the IOP's SPU2 is best left alone; that the server's root is best
+  a folder a project doesn't track.
+
 ## 1.0.0
 
 The first release: a PlayStation 2 that an AI agent can develop on and find things out from.

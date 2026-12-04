@@ -67,8 +67,14 @@ something to say. [The wire protocol](docs/protocol.md) is at version 1.0.
 - **A program that resets the IOP** takes ps2mcp's module with it, as it takes ps2link: the
   console's reset button is needed after. Most games do, so they're out of reach. So is the
   button needed after a program that keeps interrupts off and never ends, one that writes over
-  the loader at the top of memory (0x01a00000 and up), and an IOP that dies of an exception
-  outside a caught access.
+  the loader at the top of memory (0x01a00000 and up), one that puts handlers of its own at the
+  kernel's exception vectors, and an IOP that dies of an exception outside a caught access.
+- **A reset isn't the console switched on.** `reset` starts the loader afresh and resets the
+  IOP. The EE's COP0 isn't reset, so Cause keeps bits from earlier exceptions, and the GS, the
+  GIF and the VIFs are as the loader's own screen leaves them, which isn't as ps2link leaves
+  them: a register nothing has set can read differently under the two.
+- **The IOP has no sound module loaded,** and a module that touched its SPU2 registers has hung the
+  console: take them as out of reach until that's looked into.
 - **The debugger is the EE's.** There's none for the IOP, and VU1's registers aren't given. A
   breakpoint or a crash inside a program's own interrupt handler can't be held, and hangs
   the console. `halt` holds code below 16 MiB, when one of the program's threads next runs.
@@ -79,8 +85,8 @@ something to say. [The wire protocol](docs/protocol.md) is at version 1.0.
   a request, half a megabyte a second for a block.
 - **Starting from a USB drive hasn't been tried.** From a memory card it works, the address
   read from the `IPCONFIG.DAT` beside the program.
-- **An emulator can't be a target yet**, and memory cards and discs aren't reached: see the
-  plan.
+- **Memory cards and discs aren't reached,** and a program is run from the host only, not from
+  a path on the console such as `mc0:`: see the plan.
 
 ## Getting started
 
@@ -148,7 +154,7 @@ command in it).
 | Argument | |
 |---|---|
 | `--target` | A target's address, `address[:port]`, or `mock`. It has no default: nothing is sent to a console that wasn't named |
-| `--root` | The folder programs are run from and the target's `host:` files are served from |
+| `--root` | The folder programs are run from and the target's `host:` files are served from. Best a folder the project doesn't track, such as its build folder: whatever a program writes to `host:` lands there |
 | `--journal` | The journal's file: `~/.local/state/ps2mcp/journal.jsonl` by default, `none` for none |
 
 ## The tools
@@ -158,8 +164,8 @@ command in it).
 | `status` | What the target is, what it can do, and what the program on it is doing |
 | `read_memory`, `write_memory` | Values of 1, 2, 4, 8 or 16 bytes, each with one access of exactly that width: for hardware registers, in the EE's address space or the IOP's |
 | `dump_memory` | A block of memory as a hex dump, or saved to a file |
-| `measure` | A sequence of reads, writes, delays, waits and readings of the cycle counter, run back to back on the target with no traffic to the host between them |
-| `run` | Runs an ELF on the EE or a module on the IOP, and waits for it to end or to print a given text: exited, crashed (with the exception), loaded, or still running |
+| `measure` | A sequence of reads, writes, delays, waits and readings of the cycle counter, run back to back on the target with no traffic to the host between them. `count` repeats it and says which answers varied |
+| `run` | Runs an ELF on the EE or a module on the IOP, and waits for it to end or to print a given text: exited, crashed (with the exception), loaded, or still running. `folder` runs it in a folder of its own under the root, with its `host:` files there; `count` repeats it |
 | `output` | What's been printed since last asked |
 | `stop`, `reset` | Ends the program; puts the target back as it starts |
 | `breakpoint`, `halt`, `resume`, `step` | Holds a program at an instruction, or wherever it is; sends it on; steps it an instruction at a time |
@@ -198,8 +204,8 @@ Anything that answers the wire protocol is a target, so the host has one way of 
 of them:
 
 - **A console**, running the loader and the module in `console/`.
-- **An emulator** with the protocol built in as a debug server, or running the console's side
-  as a guest. Not yet written.
+- **An emulator** with the protocol built in, saying in its greeting that it's one and what it
+  can do. The first to have it isn't public yet.
 - **The mock** (`src/ps2mcp/mock.py`), for building the host's side and trying clients.
 
 | File | What it is |
@@ -239,9 +245,12 @@ In 1.0, and in [the changelog](CHANGELOG.md):
 
 Not in 1.0:
 
-- **An emulator as a target**, so the tools work end to end on PS2 code with no hardware, and
-  what a console does can be set beside what an emulator does. It wants designing with an
-  emulator's authors, not adding on.
+- **An emulator as a target in public.** The protocol has carried one since 1.0 and an emulator
+  now answers it, so what a console does is set beside what the emulator does with the same
+  tools. What's to come is saying in the protocol how such a target keeps time.
+- **Measurements in batches**: a list of DMA transfers, each with memory put in place before and
+  read back after, as one request; a named state for the GS, GIF and VIFs before a run; a
+  program run from the console's own devices, and the console handed to another loader.
 - **Memory cards and discs** behind a switch that's off by default, and hardware notes
   served beside the tools.
 - **More consoles.** Reports of other models are welcome: `status` says what a console is.

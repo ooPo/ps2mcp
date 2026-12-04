@@ -153,6 +153,39 @@ async def test_run(session, tmp_path):
     assert not session.files.open_files
 
 
+async def test_a_program_in_a_folder_of_its_own(session, tmp_path):
+    (tmp_path / "probe").mkdir()
+    (tmp_path / "probe/demo.elf").write_bytes(elf())
+    outcome = await structured("run", path="demo.elf", folder="probe")
+    assert outcome["state"] == "exited" and "host:demo.elf" in outcome["output"]
+    assert session.files.folder == tmp_path / "probe"
+    assert "no file demo.elf" in await refused("run", path="demo.elf")
+    assert "outside the server's root" in await refused("run", path="demo.elf", folder="..")
+    entry = json.loads((tmp_path / "journal.jsonl").read_text().splitlines()[-1])
+    assert entry["request"]["folder"] == "probe" and "host:demo.elf" in entry["result"]["output"]
+
+
+async def test_a_program_run_several_times(session, tmp_path):
+    (tmp_path / "demo.elf").write_bytes(elf())
+    outcome = await structured("run", path="demo.elf", count=3)
+    assert len(outcome["runs"]) == 3 and outcome["agreed"]
+    assert all(run["state"] == "exited" for run in outcome["runs"])
+    outcome = await structured("run", path="demo.elf", arguments=["--mock-hang"], timeout=0.2, count=3)
+    assert len(outcome["runs"]) == 1 and not outcome["agreed"]
+    await call("stop")
+    assert "count is from 1" in await refused("run", path="demo.elf", count=0)
+
+
+async def test_a_sequence_run_several_times(session):
+    await call("write_memory", address=0x00200000, values=[7])
+    steps = [{"op": "read", "address": 0x00200000}, {"op": "time"}]
+    outcome = await structured("measure", steps=steps, count=4)
+    assert len(outcome["runs"]) == 4
+    assert all(run["results"][0]["value"] == outcome["runs"][0]["results"][0]["value"] for run in outcome["runs"])
+    assert 0 not in outcome["varied"]
+    assert outcome["agreed"] == (not outcome["varied"])
+
+
 async def test_a_crash_comes_back_as_a_record(session, tmp_path):
     (tmp_path / "demo.elf").write_bytes(elf())
     outcome = await structured("run", path="host:demo.elf", arguments=["--mock-crash"])
