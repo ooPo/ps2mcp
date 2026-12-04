@@ -74,9 +74,12 @@ something to say. [The wire protocol](docs/protocol.md) is at version 1.0.
   finds when it starts is the kernel's doing and the same each time for the GIF, VIF1 and the
   DMA controller, but VIF0's ROW and COL are as the program before left them, and the GS is as
   the loader's screen left it. `state_test.elf` prints what's found.
-- **The console can't be handed to another loader.** Starting ps2link from a memory card with
-  the kernel's LoadExecPS2, from the loader or from a program under it, hangs the console. The
-  way back to ps2link is the console's button.
+- **The console can't be handed to another loader**, and a program that calls the kernel's
+  LoadExecPS2 hangs it. On the SCPH-30001's BIOS, 1.10, the kernel's own loader resets the IOP
+  before it loads anything, with a list of modules that has none for memory cards: ps2mcp's
+  module and `host:` go with the reset, a file on `mc0:` can't be read after it, and the
+  console falls back to its browser's start and doesn't get there. Only `rom0:` and a disc are
+  left to that call. The way back to ps2link is the console's button.
 - **The IOP has no sound module loaded.** Its SPU2 registers can be reached, the bus being set
   up for them as a sound library would, but nothing has started the SPU2.
 - **The debugger is the EE's.** There's none for the IOP, and VU1's registers aren't given. A
