@@ -240,6 +240,10 @@ async def test_what_cannot_be_run(session, tmp_path):
     (tmp_path / "notes.txt").write_text("not a program")
     # A path on the target's own devices is the target's to find, and the mock has none.
     assert "no such file" in await refused("run", path="mc0:/APPS/DEMO.ELF")
+    # And the mock can't be left for another program.
+    (tmp_path / "demo.elf").write_bytes(elf())
+    assert "this target can't do that" in await refused("hand_over", path="demo.elf")
+    assert "no file missing.elf" in await refused("hand_over", path="missing.elf")
     assert "no file missing.elf" in await refused("run", path="missing.elf")
     assert "BAD_REQUEST" in await refused("run", path="notes.txt")
     assert "outside the server's root" in await refused("run", path="../../etc/passwd")

@@ -430,7 +430,7 @@ async def run(
 
     A `path` that names one of the target's own devices, such as "mc0:/APPS/DEMO.ELF" on a
     console's memory card, is run from there, with nothing asked of the host. It runs as any
-    program does, under ps2mcp: it isn't a way to start another loader, which hangs a console.
+    program does, under ps2mcp; to start another loader in ps2mcp's place there's `hand_over`.
 
     `count` runs the program that many times and returns every outcome as `runs`, with
     `agreed` saying whether they ended the same way having printed the same. It stops early
@@ -463,6 +463,34 @@ async def run(
         asked["count"] = count
         outcome = {"runs": runs, "agreed": len(runs) == count and all(r == runs[0] for r in runs)}
     session.record("run", asked, outcome)
+    return outcome
+
+
+@tool
+async def hand_over(path: str, arguments: list[str] = []) -> dict[str, Any]:
+    """Gives the target to another program for good, and ends ps2mcp on it: the way back to
+    another loader such as ps2link, or to start a program that can't live under ps2mcp (one
+    that resets the IOP, or loads where ps2mcp is). It is not a way to run a program: for
+    that use `run`, which keeps ps2mcp there to return the program's output and outcome and
+    to debug it. After a hand-over nothing comes back, and every other tool fails until
+    something starts ps2mcp on the target again.
+
+    `path` is under the server's root, or on one of the target's own devices, such as
+    "mc0:/APPS/PS2LINK/PS2LINK.ELF". The program is loaded wherever it goes in memory and
+    started with `arguments`. Returns once the target has found the file and is about to
+    load it; whether the program then runs can only be seen from outside, as by its own
+    port answering. If a program is running, `stop` it first. Only a target with the
+    hand_over ability can do this."""
+    device, _, name = path.rpartition(":")
+    if device.lower() in ("", "host"):
+        if not session.files.path(name).is_file():
+            raise ValueError(f"hand_over: no file {name} under {session.files.root}")
+        path = f"host:{name}"
+        session.files.enter("")
+    with explained("hand_over"):
+        await session.hand_over(path, arguments)
+    outcome = {"state": "handed over", "path": path}
+    session.record("hand_over", {"path": path, "arguments": arguments}, outcome)
     return outcome
 
 

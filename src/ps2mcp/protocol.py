@@ -86,6 +86,10 @@ class Cap(enum.IntFlag):
     SEQUENCE_IOP = 1 << 13  # SEQUENCE for the IOP too
     DISPLAY = 1 << 14  # DISPLAY: the GS's display registers as written
     PAD = 1 << 15  # PAD: a controller of the target's own making
+    HAND_OVER = 1 << 16  # RUN's flag for a program that takes the target's place
+
+
+RUN_HAND_OVER = 1  # RUN's flag: the program has the target from here on, for good
 
 
 class Debug(enum.IntEnum):

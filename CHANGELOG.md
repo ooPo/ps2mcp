@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.2.0
+
+- **`hand_over`**, a new tool: gives the console to another program for good and ends ps2mcp
+  on it. It's the way back to ps2link with nobody at the console, and the way to start what
+  can't live under ps2mcp. The program is on the host or on the console's own devices, and is
+  loaded wherever it goes in memory, ps2mcp's own included. A file that isn't a program brings
+  ps2mcp back. On the SCPH-30001 it went to ps2link on the memory card and, with
+  `scripts/start-from-ps2link`, back again, and to ps2mcp itself from the host and from the card.
+- **The protocol** has a flag in RUN for it, and a capability, HAND_OVER, that says a target
+  can. Nothing else of the protocol has changed: it's still version 1.0.
+- **Why LoadExecPS2 hangs a console under ps2mcp** is in the README: the BIOS's own loader
+  resets the IOP first, and on an early BIOS can't read a memory card after.
+
 ## 1.1.0
 
 From the first reports of ps2mcp in use. The wire protocol is as in 1.0.0, and either side
@@ -24,8 +37,7 @@ works with a 1.0.0 of the other.
 - **`state_test.elf`**, a test program that prints the GIF's, VIFs' and DMA controller's
   registers as a program finds them.
 - **Said plainly**: a program left running needs `stop` before the next `run`; what `reset`
-  does and doesn't reset; that the server's root is best a folder a project doesn't track; and
-  that the console can't yet be handed to another loader.
+  does and doesn't reset; that the server's root is best a folder a project doesn't track.
 
 ## 1.0.0
 

@@ -259,6 +259,27 @@ class Session:
                     return await self.resume(deadline - asyncio.get_running_loop().time(), until, state, False)
         return await self.outcome(deadline, until, state)
 
+    async def hand_over(self, path, arguments=()):
+        """Has the target start a program in its own place. Once that's answered there's no
+        target here, and the link is closed."""
+        await self.ensure()
+        if not self.supports(p.Cap.HAND_OVER):
+            raise p.TargetError(p.Status.UNSUPPORTED)
+        payload = struct.pack("<BBH", p.Space.EE, p.RUN_HAND_OVER, 1 + len(arguments))
+        payload += b"".join(a.encode() + b"\0" for a in (path, *arguments))
+        opened = self.files.next_fd
+        await self.request(p.Type.RUN, payload, timeout=60)
+        if path.lower().startswith("host:"):
+            # The file is this side's to give: the link stays until the target has had it, or
+            # has gone, or half a minute is up.
+            deadline = asyncio.get_running_loop().time() + 30
+            while self.task and not self.task.done() and asyncio.get_running_loop().time() < deadline:
+                if self.files.next_fd != opened and not self.files.open_files:
+                    await asyncio.sleep(1)
+                    break
+                await asyncio.sleep(0.05)
+        await self.close()
+
     async def wait(self, deadline, until):
         while not self.finished.is_set() and asyncio.get_running_loop().time() < deadline:
             if until is not None and until in self.output[self.run_start :]:

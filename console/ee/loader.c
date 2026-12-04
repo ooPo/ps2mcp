@@ -90,6 +90,8 @@
 #include <loadfile.h>
 #include <setjmp.h>
 #include <sbv_patches.h>
+
+#include "handover.h"
 #include <sifcmd.h>
 #include <sifrpc.h>
 #include <stdio.h>
@@ -125,6 +127,8 @@ extern unsigned char dev9_irx[], netman_irx[], smap_irx[], ps2ip_irx[], ioptrap_
 extern unsigned int size_dev9_irx, size_netman_irx, size_smap_irx, size_ps2ip_irx, size_ioptrap_irx,
     size_ps2mcp_irx;
 extern void __start(void);
+extern unsigned char handover_elf[];
+extern unsigned int size_handover_elf;
 
 #define KEPT __attribute__((section(".data")))
 
@@ -1804,6 +1808,97 @@ static int start_program(int argc, char *argv[], int control) {
     return P2MC_IO;
 }
 
+static inline unsigned int ee_count(void) {
+    unsigned int count;
+    __asm__ volatile("mfc0 %0, $9" : "=r"(count));
+    return count;
+}
+
+// Puts handover.elf, which is inside this one, where it runs: low in memory, where nothing is
+// while no program is running. Returns its entry, or 0 if it isn't what's expected.
+static void *handover_place(void) {
+    const unsigned char *file = handover_elf;
+    unsigned int entry, phoff, phnum, i;
+
+    if (size_handover_elf < 52 || memcmp(file, "\177ELF", 4))
+        return NULL;
+    memcpy(&entry, file + 0x18, 4);
+    memcpy(&phoff, file + 0x1c, 4);
+    phnum = file[0x2c] | file[0x2d] << 8;
+    for (i = 0; i < phnum; i++) {
+        unsigned int header[8];
+        memcpy(header, file + phoff + 32 * i, sizeof(header));
+        if (header[0] != 1) // PT_LOAD
+            continue;
+        if (header[2] < 0x000a0000 || header[2] + header[5] > 0x000e0000)
+            return NULL;
+        memcpy((void *)header[2], file + header[1], header[4]);
+        memset((void *)(header[2] + header[4]), 0, header[5] - header[4]);
+    }
+    FlushCache(0);
+    FlushCache(2);
+    return (void *)entry;
+}
+
+// Gives the console to another program for good: another loader, a launcher. The loader
+// takes off what it put on the EE that a program would trip over, its watch on the GS's
+// registers and its breakpoints, and starts handover.elf with ExecPS2, which ends its
+// threads and its interrupt handlers; that loads the program and starts it. Two things do
+// stay. The kernel's handlers for the exceptions a program dies of still point at where the
+// loader was, since the kernel won't say what was there before; a loader sets its own. And
+// ps2mcp.irx is on the IOP, answering for the IOP's side, until the new program resets the
+// IOP, as loaders do.
+static __attribute__((unused)) int hand_over(int argc, char *argv[], int control) {
+    static int record[2] __attribute__((aligned(64)));
+    char line[80];
+    struct handover_back *back = (struct handover_back *)HANDOVER_BACK;
+    unsigned int since;
+    void *entry;
+    int fd;
+
+    record[0] = RECORD_STARTED;
+    record[1] = P2MC_OK;
+    if (argc)
+        card_modules(argv[0]);
+    fd = argc ? open(argv[0], O_RDONLY) : -1;
+    if (fd < 0)
+        record[1] = P2MC_NOT_FOUND;
+    else
+        close(fd);
+    entry = record[1] == P2MC_OK ? handover_place() : NULL;
+    if (record[1] == P2MC_OK && !entry)
+        record[1] = P2MC_IO;
+    if (record[1] == P2MC_OK) {
+        sprintf(line, "Handing the console to %.48s", argv[0]);
+        screen_row(ROW_NOTE, "", COLOUR_DIM, "");
+        screen_row(ROW_NOW, "Now", COLOUR_BUSY, line);
+    }
+    if (control >= 0)
+        write(control, record, sizeof(record));
+    if (record[1] != P2MC_OK)
+        return record[1];
+    if (control >= 0)
+        close(control);
+    // Half a second, for the answer to leave before a new loader resets the IOP.
+    for (since = ee_count(); ee_count() - since < 147456000;) {
+    }
+    DIntr();
+    ee_kmode_enter();
+    watch_bits = 0;
+    breakpoints_set(0);
+    display_trap_remove();
+    ee_kmode_exit();
+    EIntr();
+    back->magic = HANDOVER_MAGIC;
+    back->entry = __start;
+    back->gp = &_gp;
+    back->arguments = restart_arguments;
+    program_running = 0;
+    ended.kind = ENDED_STOPPED; // should the loader be started again: nothing ran
+    ExecPS2(entry, NULL, argc, argv);
+    return P2MC_IO;
+}
+
 // Called from the SIF's interrupt when ps2mcp.irx has a program to start.
 static void on_exec(void *data, void *unused) {
     (void)data;
@@ -1827,7 +1922,10 @@ static __attribute__((unused)) void run(int control) {
         argv[count++] = at;
         at += strlen(at) + 1;
     }
-    start_program(count, argv, control);
+    if (payload[1] & P2MC_RUN_HAND_OVER)
+        hand_over(count, argv, control);
+    else
+        start_program(count, argv, control);
 }
 
 // ---------------------------------------------------------------------------------------

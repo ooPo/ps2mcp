@@ -112,6 +112,7 @@ A target may add others, and the host keeps them all.
 | 13 | SEQUENCE_IOP | SEQUENCE for the IOP as well as the EE |
 | 14 | DISPLAY | DISPLAY: the GS's display registers as they've been written |
 | 15 | PAD | PAD: a controller of the target's own making |
+| 16 | HAND_OVER | RUN's flag for a program that takes the target's place |
 
 ### PING (0x0002)
 
@@ -156,7 +157,7 @@ than die of it.
 | Size | Field | |
 |---|---|---|
 | 1 | processor | 0 an ELF for the EE, 1 a module for the IOP |
-| 1 | | Reserved, 0 |
+| 1 | flags | Bit 0, for a target with HAND_OVER: the program is given the target for good. The rest 0 |
 | 2 | argc | How many arguments, 1 at least |
 | the rest | arguments | Each ended with a zero byte. The first is the program's path, such as `host:demo.elf` |
 
@@ -164,6 +165,15 @@ The target loads the program, from the host through FILE requests if its path is
 and replies once it has started: OK, or NOT_FOUND, BAD_REQUEST for a file that isn't a program,
 or BUSY. What the program prints then comes as TTY events, and its end as one EXIT or EXCEPTION
 event.
+
+With the hand-over flag, for the EE only, the reply is OK once the target has found the file
+and is about to load it in its own place, and nothing follows: no events, and no target, until
+something starts one there again. The path may be on `host:`, and the host then goes on
+answering FILE requests until the file is closed or the link drops. On a console the stub
+leaves the EE to a small loader low in memory, which loads the program wherever it goes and
+starts it, or starts the stub again if the file turns out not to be a program; the module on
+the IOP answers on until the program resets the IOP. A target that has no loader to be rid of,
+an emulator with the protocol built in, has no use for it and doesn't claim it.
 
 A module for the IOP is different: it's over when its start function returns, so there's no
 event to follow, and the reply's body is the module's number and what the start returned, 32

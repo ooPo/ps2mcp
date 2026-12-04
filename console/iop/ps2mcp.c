@@ -1232,7 +1232,7 @@ static int answer(int type, int length) {
         words[0] = P2MC_VERSION_MAJOR | P2MC_VERSION_MINOR << 16;
         words[1] = P2MC_KIND_CONSOLE;
         words[2] = (ee_memory ? P2MC_CAP_MEMORY_EE | P2MC_CAP_SEQUENCE | P2MC_CAP_CALL | P2MC_CAP_SCREENSHOT | P2MC_CAP_DISPLAY | P2MC_CAP_DEBUG : 0) | P2MC_CAP_PAD | P2MC_CAP_MEMORY_IOP | P2MC_CAP_LIVE | P2MC_CAP_RUN_IOP | P2MC_CAP_RUN_EE |
-                   P2MC_CAP_HOST_FILES | P2MC_CAP_RESET | (sequence_clock ? P2MC_CAP_SEQUENCE_IOP : 0);
+                   P2MC_CAP_HOST_FILES | P2MC_CAP_RESET | (ee_buffer ? P2MC_CAP_HAND_OVER : 0) | (sequence_clock ? P2MC_CAP_SEQUENCE_IOP : 0);
         words[3] = 0;
         console_gather();
         return 16 + sprintf((char *)reply.body + 16,
