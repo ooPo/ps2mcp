@@ -107,6 +107,10 @@ python3 -m venv .venv
 .venv/bin/pytest
 ```
 
+That's the repository, to build the console's side from and to change. For the server alone,
+`pip install git+https://github.com/ooPo/ps2mcp@v1.2.0` puts `ps2mcp` in whatever
+environment it's run in (Python 3.11 or later).
+
 The mock target answers the protocol with no console behind it. To give it to an MCP client,
 have the client start `.venv/bin/ps2mcp --target mock`. For Claude Code:
 
