@@ -22,6 +22,12 @@ classifiers = [
 ]
 dependencies = ["mcp>=2,<3"]
 
+[project.urls]
+Homepage = "https://github.com/ooPo/ps2mcp"
+Repository = "https://github.com/ooPo/ps2mcp"
+Issues = "https://github.com/ooPo/ps2mcp/issues"
+Changelog = "https://github.com/ooPo/ps2mcp/blob/main/CHANGELOG.md"
+
 [project.optional-dependencies]
 dev = ["pytest", "pytest-asyncio"]
 

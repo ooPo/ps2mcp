@@ -87,6 +87,8 @@ something to say. [The wire protocol](docs/protocol.md) is at version 1.0.
 ### With no console
 
 ```sh
+git clone https://github.com/ooPo/ps2mcp
+cd ps2mcp
 python3 -m venv .venv
 .venv/bin/pip install -e '.[dev]'
 .venv/bin/pytest
@@ -107,7 +109,8 @@ A PlayStation 2 with a network adapter, and some way of starting homebrew on it.
 scripts/build-console        # needs Docker
 ```
 
-builds these into `build/console`; a release has them already built, in one archive. The
+builds these into `build/console`; [a release](https://github.com/ooPo/ps2mcp/releases) has
+them already built, in one archive. The
 first two are all the console needs:
 
 | File | |

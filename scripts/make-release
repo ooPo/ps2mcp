@@ -24,7 +24,7 @@ IPCONFIG.DAT first to the console's own address, netmask and gateway: it's one l
 icon.sys and ps2mcp.icn are only for a folder of ps2mcp's own at the top of a memory card:
 with them beside the other two, the console's browser shows the folder by name, with an icon.
 
-The computer's side, and everything else: see the project's README.
+The computer's side, and everything else: https://github.com/ooPo/ps2mcp
 EOF
 (cd build && python3 -m zipfile -c "$name.zip" "$name")
 ls -l "build/$name.zip"
