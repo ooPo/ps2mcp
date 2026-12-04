@@ -8,6 +8,10 @@ protocol are as in 1.0.0.
 - **`run` and `measure` take a `count`**, to repeat a program or a sequence and return every
   answer, with whether they agreed. Where timing comes into it a console doesn't always
   answer the same way twice.
+- **`transfer`**, a new tool: a list of packets sent by DMA to VIF0, VIF1 or the GIF, each
+  with memory filled before and read back after, and a packet that's never finished reported
+  with what was there all the same. It's made of `measure`'s steps, so it needs nothing new
+  of a target. 350 packets take six seconds on a console.
 - **`run` takes a `folder`** under the server's root, where the program and its `host:` files
   are looked for, so one program's files are kept apart from another's.
 - **What a program printed is kept in the journal**, with the `run` or `output` it came from.

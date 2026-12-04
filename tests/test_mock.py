@@ -186,6 +186,25 @@ async def test_a_sequence_run_several_times(session):
     assert outcome["agreed"] == (not outcome["varied"])
 
 
+async def test_transfers(session, tmp_path):
+    packets = [[0x01000101, 0x6C010000, n, n], [0, 0, 0, 0, 0, 0, 0, n]] if (n := 5) else []
+    outcome = await structured(
+        "transfer", channel="vif1", packets=packets, count=2, note="a try",
+        fill=[{"address": 0x1100C000, "quadwords": 2, "words": [1, 2, 3, 4]}],
+        read=[{"address": 0x1100C000, "quadwords": 2}, {"address": 0x00200000, "quadwords": 1}],
+    )  # fmt: skip
+    assert outcome["agreed"] and len(outcome["runs"]) == 2
+    first, second = outcome["runs"][0]
+    assert "failed" not in first and first["stat"] == "0x00000000"
+    assert first["read"][0] == {"address": "0x1100c000", "values": ["0x00000004000000030000000200000001"] * 2}
+    assert first["read"][1]["values"] == ["0x00000005000000056c01000001000101"]
+    assert second["read"][1]["values"] == ["0x00000000000000000000000000000000"]
+    entry = json.loads((tmp_path / "journal.jsonl").read_text().splitlines()[-1])
+    assert entry["kind"] == "transfer" and entry["note"] == "a try"
+    assert "whole quadwords" in await refused("transfer", channel="vif1", packets=[[1, 2, 3]])
+    assert "channel is one of" in await refused("transfer", channel="spu", packets=[[0] * 4])
+
+
 async def test_a_crash_comes_back_as_a_record(session, tmp_path):
     (tmp_path / "demo.elf").write_bytes(elf())
     outcome = await structured("run", path="host:demo.elf", arguments=["--mock-crash"])

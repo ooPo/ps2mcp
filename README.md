@@ -165,6 +165,7 @@ command in it).
 | `read_memory`, `write_memory` | Values of 1, 2, 4, 8 or 16 bytes, each with one access of exactly that width: for hardware registers, in the EE's address space or the IOP's |
 | `dump_memory` | A block of memory as a hex dump, or saved to a file |
 | `measure` | A sequence of reads, writes, delays, waits and readings of the cycle counter, run back to back on the target with no traffic to the host between them. `count` repeats it and says which answers varied |
+| `transfer` | Sends a list of packets by DMA to VIF0, VIF1 or the GIF, each with memory set before and read back after: 350 of them in six seconds on a console |
 | `run` | Runs an ELF on the EE or a module on the IOP, and waits for it to end or to print a given text: exited, crashed (with the exception), loaded, or still running. `folder` runs it in a folder of its own under the root, with its `host:` files there; `count` repeats it |
 | `output` | What's been printed since last asked |
 | `stop`, `reset` | Ends the program; puts the target back as it starts |
@@ -248,9 +249,8 @@ Not in 1.0:
 - **An emulator as a target in public.** The protocol has carried one since 1.0 and an emulator
   now answers it, so what a console does is set beside what the emulator does with the same
   tools. What's to come is saying in the protocol how such a target keeps time.
-- **Measurements in batches**: a list of DMA transfers, each with memory put in place before and
-  read back after, as one request; a named state for the GS, GIF and VIFs before a run; a
-  program run from the console's own devices, and the console handed to another loader.
+- **A named state** for the GS, GIF and VIFs before a run; a program run from the console's own
+  devices, and the console handed to another loader.
 - **Memory cards and discs** behind a switch that's off by default, and hardware notes
   served beside the tools.
 - **More consoles.** Reports of other models are welcome: `status` says what a console is.

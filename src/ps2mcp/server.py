@@ -265,6 +265,138 @@ async def measure(
     return result
 
 
+# The EE's DMA channels that take a packet from memory, and what's at the far end of each.
+CHANNELS = {
+    "vif0": {"dma": 0x10008000, "stat": 0x10003800, "reset": (0x10003810, 1), "busy": 0x3},
+    "vif1": {"dma": 0x10009000, "stat": 0x10003C00, "reset": (0x10003C10, 1), "busy": 0x3},
+    "gif": {"dma": 0x1000A000, "stat": 0x10003020, "reset": (0x10003000, 1), "busy": 0xC00},
+}
+MAX_PACKETS = 4096
+
+
+def quadwords(words, what):
+    """32-bit words, four to a quadword, as the 128-bit values a sequence writes."""
+    words = [number(word) & 0xFFFFFFFF for word in words]
+    if not words or len(words) % 4:
+        raise ValueError(f"transfer: {what} is whole quadwords, four 32-bit words each")
+    return [
+        sum(word << (32 * i) for i, word in enumerate(words[at : at + 4]))
+        for at in range(0, len(words), 4)
+    ]
+
+
+@tool
+async def transfer(
+    channel: str, packets: list[list[int | str]], read: list[dict[str, Any]] = [],
+    fill: list[dict[str, Any]] = [], before: list[dict[str, Any]] = [], reset: bool = True,
+    buffer: int | str = 0x00200000, timeout: int | str = 10_000_000, count: int = 1,
+    note: str = "",
+) -> dict[str, Any]:  # fmt: skip
+    """Sends packets by DMA to VIF0, VIF1 or the GIF, one at a time, and returns memory read
+    back after each: for finding out what a packet does, across hundreds that differ in one
+    number. It's built of `measure`'s steps, one sequence a packet, so nothing of the link
+    comes between a packet's start and its results.
+
+    `channel` is "vif0", "vif1" or "gif". Each of `packets` is a list of 32-bit words, four to
+    a quadword, sent from memory in the channel's normal mode (no chain). For each packet,
+    in this order:
+      1. `fill`: blocks of memory set to a known pattern, each {"address": A, "quadwords": N,
+         "words": [w0, w1, w2, w3]}, so that a write that didn't happen doesn't look like one
+         that did. A VU's data memory is 0x11004000 (VU0) or 0x1100c000 (VU1).
+      2. the far end is reset (VIF's FBRST or the GIF's CTRL, bit 0), unless `reset` is false.
+         A VIF's CYCLE, MODE, MASK, ROW and COL survive that: set them in the packet.
+      3. `before`: writes, each {"address": A, "width": W, "value": V}, as `measure`'s.
+      4. the packet is put at `buffer`, the channel started, and the channel and then the
+         far end waited for, up to `timeout` cycles each.
+      5. `read`: blocks to return, each {"address": A, "quadwords": N}.
+
+    Returns `packets`, one entry for each: `channel_waited` and `idle_waited` in cycles,
+    `stat` (the VIF's or GIF's STAT after), and `read`, the blocks as 128-bit values. A packet
+    the far end never finished has `failed`, and its `stat` and `read` all the same. A VU's
+    code memory isn't touched between packets: one upload serves many.
+
+    `buffer` is where packets are put, in the EE's memory: with a program running, somewhere
+    it doesn't use. `count` does the whole list that many times and returns each as `runs`,
+    with `agreed` saying whether every `stat` and `read` was the same each time; the waits,
+    being times, aren't compared."""
+    end = CHANNELS.get(channel.lower())
+    if end is None:
+        raise ValueError(f"transfer: channel is one of {list(CHANNELS)}")
+    if not 1 <= count <= MAX_COUNT or not 1 <= len(packets) <= MAX_PACKETS:
+        raise ValueError(f"transfer: 1 to {MAX_PACKETS} packets, and a count from 1 to {MAX_COUNT}")
+    at = number(buffer) & 0x1FFFFFF0
+    try:
+        first = []
+        for block in fill:
+            (pattern,) = quadwords(block["words"], "a fill's words")
+            first += [
+                {"op": "write", "address": number(block["address"]) + 16 * i, "width": 16, "value": pattern}
+                for i in range(number(block["quadwords"]))
+            ]  # fmt: skip
+        if reset:
+            first.append({"op": "write", "address": end["reset"][0], "value": end["reset"][1]})
+        first += [dict(step, op="write") for step in before]
+        after = [{"op": "read", "address": end["stat"], "label": "stat"}]
+        for block in read:
+            after += [
+                {"op": "read", "address": number(block["address"]) + 16 * i, "width": 16}
+                for i in range(number(block["quadwords"]))
+            ]
+    except (KeyError, TypeError) as error:
+        raise ValueError(f"transfer: a block or a write is missing or has a bad {error}") from None
+    sequences = []
+    for packet in packets:
+        data = quadwords(packet, "a packet")
+        sequences.append(
+            [{"op": "write", "address": end["dma"], "value": 0}]
+            + first
+            + [{"op": "write", "address": (at | 0x20000000) + 16 * i, "width": 16, "value": q}
+               for i, q in enumerate(data)]
+            + [
+                {"op": "write", "address": end["dma"] + 0x10, "value": at},
+                {"op": "write", "address": end["dma"] + 0x20, "value": len(data)},
+                {"op": "write", "address": end["dma"], "value": 0x101},
+                {"op": "wait", "address": end["dma"], "mask": 0x100, "value": 0, "timeout": timeout},
+                {"op": "wait", "address": end["stat"], "mask": end["busy"], "value": 0, "timeout": timeout},
+            ]
+            + after
+        )  # fmt: skip
+
+    def blocks(values):
+        out = []
+        for block in read:
+            size = number(block["quadwords"])
+            out.append({"address": hexadecimal(number(block["address"]), 4), "values": values[:size]})
+            values = values[size:]
+        return out
+
+    runs = []
+    for _ in range(count):
+        answers = []
+        for steps in sequences:
+            with explained("transfer"):
+                results, _, failure = await session.measure(steps)
+                waits = [r["waited"] for r in results if r["op"] == "wait"]
+                answer: dict[str, Any] = dict(zip(("channel_waited", "idle_waited"), waits))
+                if failure is not None:  # what's there is still wanted: ask again, for that alone
+                    answer["failed"] = str(failure)
+                    results, _, _ = await session.measure(after)
+            values = [r["value"] for r in results if r["op"] == "read"]
+            answer["stat"] = values[0] if values else None
+            answer["read"] = blocks(values[1:])
+            answers.append(answer)
+        runs.append(answers)
+    asked = {"channel": channel.lower(), "packets": packets, "read": read, "fill": fill,
+             "before": before, "reset": reset, "buffer": hexadecimal(at, 4)}  # fmt: skip
+    result: dict[str, Any] = {"packets": runs[0]}
+    if count > 1:
+        asked["count"] = count
+        seen = [[(a["stat"], a["read"], a.get("failed")) for a in run] for run in runs]
+        result = {"runs": runs, "agreed": all(run == seen[0] for run in seen)}
+    session.record("transfer", asked, result, note)
+    return result
+
+
 @tool
 async def run(
     path: str, arguments: list[str] = [], timeout: float = 30, until: str | None = None,

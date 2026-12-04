@@ -60,6 +60,8 @@ class Memory:
         address &= 0xFFFFFFFF
         if space == p.Space.EE and 0x70000000 <= address and address + length <= 0x70004000:
             return self.scratchpad, address - 0x70000000
+        if space == p.Space.EE and 0x20000000 <= address < 0x40000000:
+            address &= 0x1FFFFFFF  # the EE's uncached views of its memory
         if not (address < 0x20000000 or 0x80000000 <= address < 0xC0000000):
             raise Fail(p.Status.BAD_ADDRESS)
         physical = address & 0x1FFFFFFF
@@ -88,6 +90,8 @@ class Memory:
             store[at : at + len(data)] = data
             return
         space, physical = at
+        if space == p.Space.EE and physical in (0x10008000, 0x10009000, 0x1000A000) and len(data) >= 2:
+            data = bytes([data[0], data[1] & ~1]) + data[2:]  # a DMA transfer is over at once
         for i, byte in enumerate(data):
             self.registers[(space, physical + i)] = byte
 
