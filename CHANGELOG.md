@@ -6,8 +6,8 @@
   nearly does, with nobody at the console. ps2mcp ends with it, and comes back only where
   the console starts ps2mcp by itself; `wait` says how long to keep trying. The loader's
   resident asks the IOP to start again and goes to the processor's reset vector. The same
-  steps as a program brought an SCPH-30001 up as its button does, from its own kernel and
-  from another put in its place; as the tool it hasn't run on a console.
+  tool brought an SCPH-30001 back in 21 seconds, to a ps2mcp its memory card's launcher
+  started, and in 23 from under another kernel that took the request itself.
 - **The protocol**: RESET's mode 1 asks for it, and a capability, REBOOT, says a target
   can. A third bit of SMFLG, 0x800, carries it to the EE, where a kernel that watches the
   flags for ps2mcp can take it when no resident is left. Still version 1.0.
