@@ -28,7 +28,7 @@ the hardware does** so that it can be written down.
 
 ## Status
 
-This is version 1.2.0. Everything below has run on a PlayStation 2, a SCPH-30001, over its
+This is version 1.2.1. Everything below has run on a PlayStation 2, a SCPH-30001, over its
 network adapter, and on that one console only: another model, or another BIOS, may yet have
 something to say. [The wire protocol](docs/protocol.md) is at version 1.0.
 
@@ -108,7 +108,7 @@ python3 -m venv .venv
 ```
 
 That's the repository, to build the console's side from and to change. For the server alone,
-`pip install git+https://github.com/ooPo/ps2mcp@v1.2.0` puts `ps2mcp` in whatever
+`pip install git+https://github.com/ooPo/ps2mcp@v1.2.1` puts `ps2mcp` in whatever
 environment it's run in (Python 3.11 or later).
 
 The mock target answers the protocol with no console behind it. To give it to an MCP client,

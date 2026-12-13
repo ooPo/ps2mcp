@@ -1,6 +1,6 @@
 # Changelog
 
-## To come
+## 1.2.1
 
 From ps2mcp in use under another kernel, where three things cost tries at the console. The
 protocol is still version 1.0, and either side works with a 1.2.0 of the other.
