@@ -115,6 +115,7 @@ class MockTarget:
         self.pc = self.end = self.cause = 0
         self.registers = {}
         self.server = None
+        self.serving = False
 
     async def start(self, host="127.0.0.1", port=0):
         self.server = await asyncio.start_server(self._connected, host, port)
@@ -126,7 +127,15 @@ class MockTarget:
             await self.server.wait_closed()
 
     async def _connected(self, reader, writer):
-        await Connection(self, reader, writer).serve()
+        if self.serving:  # one host at a time, as a console
+            writer.write(p.Frame(p.Type.HELLO, p.FLAG_EVENT, 0, p.STATUS.pack(p.Status.BUSY)).pack())
+            writer.close()
+            return
+        self.serving = True
+        try:
+            await Connection(self, reader, writer).serve()
+        finally:
+            self.serving = False
 
 
 class Connection:
@@ -201,6 +210,8 @@ class Connection:
         identity = dict(IDENTITY)
         if self.target.max_payload:
             identity["max_payload"] = self.target.max_payload
+        if self.target.running:
+            identity["program"] = "running"
         return p.HELLO_REPLY.pack(*p.VERSION, p.Kind.MOCK, CAPABILITIES) + p.identity_text(identity)
 
     async def ping(self, payload):

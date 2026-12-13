@@ -1238,10 +1238,11 @@ static int answer(int type, int length) {
         return 16 + sprintf((char *)reply.body + 16,
                             "stub=ps2mcp " VERSION "\niop_prid=0x%08x\niop_ram=%u\nmax_payload=%u\n"
                             "model=%s\nromver=%s\ndrive_controller=%d.%d.%d\n"
-                            "ee_prid=0x%08x\nee_fcr0=0x%08x\ngs_revision=0x%02x\ngs_id=0x%02x\n",
+                            "ee_prid=0x%08x\nee_fcr0=0x%08x\ngs_revision=0x%02x\ngs_id=0x%02x\n%s",
                             processor_id(), (unsigned int)QueryMemSize(), MAX_PAYLOAD, console.model,
                             console.romver, console.drive[0], console.drive[1], console.drive[2],
-                            ee_says[0], ee_says[1], ee_says[2], ee_says[3]);
+                            ee_says[0], ee_says[1], ee_says[2], ee_says[3],
+                            ee_buffer && !ee_idle ? "program=running\n" : "");
     }
     case P2MC_PING:
         if (length > (int)sizeof(reply.body))
@@ -1386,6 +1387,48 @@ static void configure_network(void) {
     ps2ip_setconfig(&info);
 }
 
+// One host at a time. The listener takes every connection: the first is the server's, and
+// one that comes while that's open is told it's busy, with a HELLO that's an event, and
+// closed, where it used to wait unanswered for the first to go.
+static int serve_sema, serve_sock;
+static volatile int serving;
+
+static void server(void *unused) {
+    (void)unused;
+    for (;;) {
+        int sock;
+        WaitSema(serve_sema);
+        sock = serve_sock;
+        link = sock;
+        SignalSema(tty_sema); // what was printed while nobody was listening
+        serve(sock);
+        // Nothing is sent once the link is marked down, and nobody is mid-send when it closes.
+        WaitSema(send_lock);
+        link = -1;
+        SignalSema(send_lock);
+        abandon_call();
+        lwip_close(sock);
+        serving = 0;
+    }
+}
+
+static void refuse(int sock) {
+    static struct {
+        struct p2mc_header header;
+        int status;
+    } busy;
+    busy.header.magic = P2MC_MAGIC;
+    busy.header.type = P2MC_HELLO;
+    busy.header.flags = P2MC_FLAG_EVENT;
+    busy.header.id = 0;
+    busy.header.length = 4;
+    busy.status = P2MC_BUSY;
+    transmit(sock, &busy.header, sizeof(busy.header));
+    transmit(sock, &busy.status, 4);
+    DelayThread(100 * 1000); // it's on its way before the link closes
+    lwip_close(sock);
+}
+
 static void listener(void *unused) {
     struct sockaddr_in address;
     int listening;
@@ -1411,15 +1454,13 @@ static void listener(void *unused) {
             continue;
         }
         lwip_setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
-        link = sock;
-        SignalSema(tty_sema); // what was printed while nobody was listening
-        serve(sock);
-        // Nothing is sent once the link is marked down, and nobody is mid-send when it closes.
-        WaitSema(send_lock);
-        link = -1;
-        SignalSema(send_lock);
-        abandon_call();
-        lwip_close(sock);
+        if (serving) {
+            refuse(sock);
+            continue;
+        }
+        serving = 1;
+        serve_sock = sock;
+        SignalSema(serve_sema);
     }
 }
 
@@ -1491,6 +1532,7 @@ int _start(int argc, char *argv[]) {
     call_lock = semaphore(1);
     call_done = semaphore(0);
     tty_sema = semaphore(0);
+    serve_sema = semaphore(0);
     run_sema = semaphore(0);
     exec_done = semaphore(0);
 
@@ -1510,7 +1552,8 @@ int _start(int argc, char *argv[]) {
     AddDrv(&host_device);
     AddDrv(&control_device);
 
-    if (start_thread(listener, 0x40, 0x2000) < 0 || start_thread(runner, 0x48, 0x4000) < 0 ||
+    if (start_thread(listener, 0x40, 0x2000) < 0 || start_thread(server, 0x40, 0x2000) < 0 ||
+        start_thread(runner, 0x48, 0x4000) < 0 ||
         start_thread(talker, 0x44, 0x1000) < 0 || start_thread(watcher, 0x46, 0x1000) < 0)
         return MODULE_NO_RESIDENT_END;
     return MODULE_RESIDENT_END;

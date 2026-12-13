@@ -84,6 +84,10 @@ class Session:
         self.kind = p.Kind(kind).name.lower() if kind in list(p.Kind) else str(kind)
         self.capabilities = p.Cap(capabilities)
         self.identity = p.parse_identity(reply[p.HELLO_REPLY.size :])
+        # What has the target's EE, which a session that has just begun can't know otherwise:
+        # a program an earlier session left running is still there.
+        if self.identity.pop("program", None) == "running" and self.program["state"] not in ("running", "held"):
+            self.program = {"state": "running"}
         self.max_payload = min(p.MAX_PAYLOAD, int(str(self.identity.get("max_payload", p.MAX_PAYLOAD)), 0))
 
     async def close(self):
@@ -143,7 +147,14 @@ class Session:
                 self.finished.set()
 
     def event(self, frame):
-        if frame.type == p.Type.TTY:
+        if frame.type == p.Type.HELLO:
+            # The target has a host already, and closes this link.
+            for future in self.pending.values():
+                if not future.done():
+                    future.set_exception(ConnectionError(
+                        "the target is serving another connection, and takes one at a time: "
+                        "close that one first"))
+        elif frame.type == p.Type.TTY:
             self.output += frame.payload[4:].decode("utf-8", "replace")
             if len(self.output) > OUTPUT_KEPT:
                 dropped = len(self.output) - OUTPUT_KEPT

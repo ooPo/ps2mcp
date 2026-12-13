@@ -9,6 +9,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from ps2mcp import protocol as p
 from ps2mcp import sequence, server
+from ps2mcp.mock import MockTarget
 from ps2mcp.session import Session
 
 
@@ -362,6 +363,38 @@ async def test_reset_reconnects(session):
     text = (await call("reset")).content[0].text
     assert "ps2mcp-mock" in text
     assert (await structured("read_memory", address="0x00100000"))["values"] == ["0x00000000"]
+
+
+async def test_a_program_left_running_is_known_to_the_next_session(tmp_path):
+    (tmp_path / "demo.elf").write_bytes(elf())
+    mock = MockTarget()
+    port = await mock.start()
+    first = server.configure(f"127.0.0.1:{port}", tmp_path)
+    await structured("run", path="demo.elf", arguments=["--mock-hang"], timeout=0.2)
+    await first.close()
+    second = server.configure(f"127.0.0.1:{port}", tmp_path)
+    status = await structured("status")
+    assert status["program"]["state"] == "running" and "program" not in status["identity"]
+    assert "`stop` it first" in await refused("run", path="demo.elf")
+    await call("stop")
+    assert (await structured("run", path="demo.elf"))["state"] == "exited"
+    await second.close()
+    await mock.close()
+
+
+async def test_a_second_connection_is_refused(tmp_path):
+    mock = MockTarget()
+    port = await mock.start()
+    first = server.configure(f"127.0.0.1:{port}", tmp_path)
+    await call("status")
+    second = server.configure(f"127.0.0.1:{port}", tmp_path)
+    assert "serving another connection" in await refused("status")
+    await second.close()
+    await first.close()
+    third = server.configure(f"127.0.0.1:{port}", tmp_path)
+    await call("status")
+    await third.close()
+    await mock.close()
 
 
 async def test_screenshot(session):

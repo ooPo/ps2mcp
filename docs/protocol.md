@@ -90,6 +90,7 @@ revision of the hardware from another, and a line costs it a `sprintf`:
 | `drive_controller` | The drive controller's version: `1.2.4` |
 | `iop_prid` | The IOP's processor revision |
 | `ee_ram`, `iop_ram` | Bytes of memory |
+| `program` | `running`, if a program an earlier session left has the EE: the line is there only then |
 | `max_payload` | The most payload the target takes or sends in a frame, if that's less than 16 MiB. The host splits what it reads and writes of memory to fit |
 
 A target may add others, and the host keeps them all.
@@ -282,6 +283,7 @@ Frames from the target with the EVENT flag and an id of 0.
 | 0x0502 | EXIT | The program's exit code, signed |
 | 0x0503 | EXCEPTION | Below |
 | 0x0702 | HELD | Nothing. A program is held: DEBUG says where and why |
+| 0x0001 | HELLO | A status, BUSY. Sent to a host that connects while the target has another, in place of any reply; the target then closes the link |
 
 An EXCEPTION is a program dying of an exception it didn't handle. One that's held for the
 debugger instead sends HELD, and no EXCEPTION:

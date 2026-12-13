@@ -1,5 +1,21 @@
 # Changelog
 
+## To come
+
+From ps2mcp in use under another kernel, where three things cost tries at the console. The
+protocol is still version 1.0, and either side works with a 1.2.0 of the other.
+
+- **`reset` is taken however the loader was started.** A loader that starts and finds
+  RESET's bit of SMFLG still set starts as it did the first time. A kernel that starts the
+  loader again itself, for a program that left no resident, can then answer `reset` as well
+  as `stop`.
+- **A new session knows a program is running.** The target's HELLO says so, in a line of
+  its identity, `program=running`, and `status` and `run` go by it. Before, a session
+  that had just begun took the console for idle.
+- **A second connection is refused, and told why.** A console serves one host at a time;
+  another that connected got no answer and looked like a console that had stopped. It's
+  now sent a HELLO as an event, with BUSY, and the link is closed.
+
 ## 1.2.0
 
 - **`hand_over`**, a new tool: gives the console to another program for good and ends ps2mcp

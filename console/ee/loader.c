@@ -71,7 +71,9 @@
 // doesn't know it puts the kernel's entry back, and the program goes on unwatched.
 //
 // A RESET clears `warm` first, so the loader starts as it did the first time: the IOP afresh,
-// the modules loaded again.
+// the modules loaded again. The loader may also be started by something that isn't its own
+// resident, a kernel that watches SMFLG for it when a program has left no resident behind:
+// so a loader that starts and finds RESET's bit still set starts as the first time too.
 //
 // What it can't do: stop a program that keeps interrupts off, takes the vertical blank's
 // interrupt away, or writes over the loader, which is at the top of memory where a heap of
@@ -2386,8 +2388,14 @@ static void selftest(int was_warm) {
 
 int main(int argc, char *argv[]) {
     ee_sema_t sema;
-    int was_warm = warm, control = -1;
+    int was_warm, control = -1;
     char text[160];
+
+#if !defined(SELFTEST) && !defined(PREVIEW)
+    if (SMFLG & FLAG_RESET) // a RESET that nothing of the loader's was there to take
+        warm = 0;
+#endif
+    was_warm = warm;
 
     // Before anything is drawn: the loader's own screen is watched as a program's is.
     install_hooks();
