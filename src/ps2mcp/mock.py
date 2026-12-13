@@ -30,6 +30,7 @@ MAX_STEPS = 10_000_000
 CAPABILITIES = (
     p.Cap.MEMORY_EE | p.Cap.MEMORY_IOP | p.Cap.RUN_EE | p.Cap.SEQUENCE | p.Cap.SCREENSHOT
     | p.Cap.LIVE | p.Cap.DETERMINISTIC | p.Cap.HOST_FILES | p.Cap.RESET | p.Cap.DEBUG | p.Cap.PAD
+    | p.Cap.REBOOT
 )  # fmt: skip
 
 IDENTITY = {

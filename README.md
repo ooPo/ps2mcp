@@ -28,7 +28,7 @@ the hardware does** so that it can be written down.
 
 ## Status
 
-This is version 1.2.1. Everything below has run on a PlayStation 2, a SCPH-30001, over its
+This is version 1.2.2. Everything below has run on a PlayStation 2, a SCPH-30001, over its
 network adapter, and on that one console only: another model, or another BIOS, may yet have
 something to say. [The wire protocol](docs/protocol.md) is at version 1.0.
 
@@ -181,6 +181,7 @@ command in it).
 | `output` | What's been printed since last asked |
 | `stop`, `reset` | Ends the program; puts the target back as it starts |
 | `hand_over` | Gives the console to another program for good, ps2link on a memory card say, and ends ps2mcp on it. Not a way to run a program: nothing comes back |
+| `reboot` | Starts the console again from its ROM, as its reset button nearly does, and ends ps2mcp on it. It comes back only on a console set up to start ps2mcp by itself |
 | `breakpoint`, `halt`, `resume`, `step` | Holds a program at an instruction, or wherever it is; sends it on; steps it an instruction at a time |
 | `watchpoint` | Holds a program when it loads from or stores to an address, or only when it's a given value: what touches a variable, or a hardware register |
 | `registers`, `set_register` | A held program's registers, read and changed: the general ones, the FPU's, COP0's, VU0's |

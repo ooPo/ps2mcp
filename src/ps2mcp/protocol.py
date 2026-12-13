@@ -87,8 +87,10 @@ class Cap(enum.IntFlag):
     DISPLAY = 1 << 14  # DISPLAY: the GS's display registers as written
     PAD = 1 << 15  # PAD: a controller of the target's own making
     HAND_OVER = 1 << 16  # RUN's flag for a program that takes the target's place
+    REBOOT = 1 << 17  # RESET's mode 1: the target started again from its ROM
 
 
+RESET_REBOOT = 1  # RESET's mode: the whole target from its ROM, ps2mcp gone with it
 RUN_HAND_OVER = 1  # RUN's flag: the program has the target from here on, for good
 
 

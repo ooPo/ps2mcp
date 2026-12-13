@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.2.2
+
+- **`reboot`**, a new tool: starts the console again from its ROM, as its reset button
+  nearly does, with nobody at the console. ps2mcp ends with it, and comes back only where
+  the console starts ps2mcp by itself; `wait` says how long to keep trying. The loader's
+  resident asks the IOP to start again and goes to the processor's reset vector. The same
+  steps as a program brought an SCPH-30001 up as its button does, from its own kernel and
+  from another put in its place; as the tool it hasn't run on a console.
+- **The protocol**: RESET's mode 1 asks for it, and a capability, REBOOT, says a target
+  can. A third bit of SMFLG, 0x800, carries it to the EE, where a kernel that watches the
+  flags for ps2mcp can take it when no resident is left. Still version 1.0.
+
 ## 1.2.1
 
 From ps2mcp in use under another kernel, where three things cost tries at the console. The

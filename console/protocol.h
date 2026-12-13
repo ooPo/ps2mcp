@@ -5,7 +5,7 @@
 
 #define P2MC_MAGIC 0x434D3250 // "P2MC", read as a little-endian word
 // The console's side's own version: the loader's and the module's, which are built together.
-#define P2MC_STUB_VERSION "1.2.1"
+#define P2MC_STUB_VERSION "1.2.2"
 
 // What the module knows of the console it's on, which the loader reads from its ps2mcp:
 // device to show, and HELLO's identity has too.
@@ -77,6 +77,11 @@ enum {
 #define P2MC_CAP_DISPLAY (1 << 14)
 #define P2MC_CAP_PAD (1 << 15)
 #define P2MC_CAP_HAND_OVER (1 << 16)
+#define P2MC_CAP_REBOOT (1 << 17)
+
+// RESET's modes.
+#define P2MC_RESET_STUB 0
+#define P2MC_RESET_REBOOT 1
 
 // RUN's flags.
 #define P2MC_RUN_HAND_OVER 1

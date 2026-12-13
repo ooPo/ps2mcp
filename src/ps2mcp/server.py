@@ -710,6 +710,28 @@ async def reset() -> str:
 
 
 @tool
+async def reboot(wait: float = 0) -> dict[str, Any]:
+    """Starts the target again from its ROM, as a console's reset button nearly does, and ends
+    ps2mcp on it. It's for getting a console's own start back with nobody at the console:
+    after a program that replaced the kernel, say. To get ps2mcp's loader back use `reset`,
+    which is quicker and stays connected.
+
+    After it every other tool fails until something starts ps2mcp on the target again. A
+    console set up to start ps2mcp by itself comes back: `wait` is how many seconds to
+    keep trying to connect, and `back` says whether it did. With no `wait` it returns at once.
+    It needs something on the EE to answer: ps2mcp's own resident, or a kernel that watches
+    for it. A program that keeps interrupts off still needs the button. Only a target with
+    the reboot ability can do this."""
+    with explained("reboot"):
+        back = await session.reboot(wait)
+    outcome = {"state": "rebooted", "back": back}
+    if back:
+        outcome["stub"] = session.identity.get("stub")
+    session.record("reboot", {"wait": wait}, outcome)
+    return outcome
+
+
+@tool
 async def screenshot(
     base: int | str | None = None, buffer_width: int | None = None, format: str | None = None,
     x: int | None = None, y: int | None = None, width: int | None = None, height: int | None = None,

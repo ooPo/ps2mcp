@@ -114,6 +114,7 @@ A target may add others, and the host keeps them all.
 | 14 | DISPLAY | DISPLAY: the GS's display registers as they've been written |
 | 15 | PAD | PAD: a controller of the target's own making |
 | 16 | HAND_OVER | RUN's flag for a program that takes the target's place |
+| 17 | REBOOT | RESET's mode 1: the target started again from its ROM |
 
 ### PING (0x0002)
 
@@ -122,7 +123,9 @@ The reply's body is the request's payload.
 ### RESET (0x0003)
 
 Puts the target back as it starts: any program ended, the stubs idle. The payload is a mode, 32
-bits, 0 for now. The target replies and then resets, which on a console takes the network down:
+bits: 0 for that, and 1, of a target with the REBOOT ability, for the whole target started
+again from its ROM, with ps2mcp gone from it unless the target starts it by itself. A mode
+a target doesn't know is BAD_REQUEST. The target replies and then resets, which on a console takes the network down:
 **the link closes**, and the host connects and says HELLO again, trying for as long as a
 console takes to come back.
 

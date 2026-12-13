@@ -397,6 +397,14 @@ async def test_a_second_connection_is_refused(tmp_path):
     await mock.close()
 
 
+async def test_reboot(session):
+    await call("write_memory", address="0x00100000", values=[1])
+    assert "reboot" in (await structured("status"))["capabilities"]
+    outcome = await structured("reboot", wait=5)
+    assert outcome["state"] == "rebooted" and outcome["back"] and "ps2mcp-mock" in outcome["stub"]
+    assert (await structured("read_memory", address="0x00100000"))["values"] == ["0x00000000"]
+
+
 async def test_screenshot(session):
     image = (await call("screenshot")).content[0]
     assert image.type == "image" and image.mime_type == "image/png"

@@ -551,6 +551,30 @@ class Session:
                 delay = min(delay * 2, 2)
         await self.ensure()
 
+    async def reboot(self, wait=0.0):
+        """Starts the target again from its ROM, which ends ps2mcp on it. Returns whether it
+        answered again within `wait` seconds, as it does if it starts ps2mcp by itself."""
+        if not self.supports(p.Cap.REBOOT):
+            raise p.TargetError(p.Status.UNSUPPORTED, b"")
+        await self.request(p.Type.RESET, struct.pack("<I", p.RESET_REBOOT))
+        self.program = {"state": "idle"}
+        if self.task:
+            try:
+                await asyncio.wait_for(asyncio.shield(self.task), 5)
+            except (asyncio.TimeoutError, asyncio.CancelledError):
+                pass
+        if self.writer:
+            self.writer.close()
+        self.writer = None
+        deadline = asyncio.get_running_loop().time() + wait
+        while asyncio.get_running_loop().time() < deadline:
+            try:
+                await self.ensure()
+                return True
+            except (ConnectionError, TimeoutError):
+                await asyncio.sleep(1)
+        return False
+
     async def screenshot(self, rectangle=None):
         """The picture as (width, height, RGBA bytes). `rectangle`, for a target that can't
         tell what's being shown, says where in the GS's memory to look: (base, buffer width in

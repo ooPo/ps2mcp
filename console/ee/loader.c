@@ -70,6 +70,9 @@
 // itself if the instruction was in a branch's delay slot. If it meets an instruction it
 // doesn't know it puts the kernel's entry back, and the program goes on unwatched.
 //
+// A REBOOT is the third bit: the same thread starts the whole console again from its ROM
+// (reboot_console), and ps2mcp isn't there after unless the console starts it by itself.
+//
 // A RESET clears `warm` first, so the loader starts as it did the first time: the IOP afresh,
 // the modules loaded again. The loader may also be started by something that isn't its own
 // resident, a kernel that watches SMFLG for it when a program has left no resident behind:
@@ -121,6 +124,7 @@
 #define FLAG_STOP 0x100
 #define FLAG_RESET 0x200
 #define FLAG_REQUEST 0x400
+#define FLAG_REBOOT 0x800
 
 #define MEMORY_MAX 16384
 
@@ -1118,7 +1122,7 @@ static volatile int selftest_countdown KEPT = 0;
 #endif
 
 static int on_vertical_blank(int cause) {
-    unsigned int flags = SMFLG & (FLAG_STOP | FLAG_RESET | FLAG_REQUEST);
+    unsigned int flags = SMFLG & (FLAG_STOP | FLAG_RESET | FLAG_REQUEST | FLAG_REBOOT);
     (void)cause;
     if (debug_held) { // the held program's own thread is watching, in debug_landing
         ExitHandler();
@@ -1188,6 +1192,50 @@ static __attribute__((unused)) void pads_close(unsigned int ports) {
     }
 }
 
+// REBOOT: the console started again from its ROM, as its reset button nearly does, with
+// ps2mcp gone from it. A reset starts both processors, and a program can only start one, so
+// the IOP is asked first, with the command a kernel's own loader sends it, and waited for,
+// though not for ever: a ROM whose IOP was left running was seen, in an emulator, to wait
+// on it and never start. Then, in kernel mode, to the processor's reset vector with Status
+// as a reset leaves it. On the SCPH-30001 it brought the console up as its button does.
+static void reboot_console(void) {
+    static unsigned int packet[32] __attribute__((aligned(64)));
+    static const char how[] = "rom0:UDNL rom0:EELOADCNF";
+    unsigned int *out = (unsigned int *)UNCACHED_SEG(packet);
+    SifDmaTransfer_t transfer;
+    int id, i;
+
+    memset(out, 0, sizeof(packet));
+    out[0] = 16 + 22 * 4;
+    out[2] = 0x80000003; // the IOP's own command for starting again
+    out[4] = sizeof(how);
+    memcpy(&out[6], how, sizeof(how));
+    transfer.src = packet;
+    transfer.dest = (void *)SifGetReg(2); // where the IOP takes commands
+    transfer.size = 16 + 22 * 4;
+    transfer.attr = 0x44; // the IOP is told, and its transfer ends
+    SifSetReg(4, 0x70000); // the IOP's flags put down: the one seen after is the new IOP's
+    for (i = 0, id = 0; i < 1000 && !id; i++) {
+        DIntr();
+        id = sceSifSetDma(&transfer, 1);
+        EIntr();
+    }
+    for (i = 0; i < 20000000 && !(SifGetReg(4) & 0x40000); i++) {
+    }
+    DIntr();
+    ee_kmode_enter();
+    __asm__ volatile(".set push\n.set noreorder\n"
+                     "lui $8, 0x0040\n" // the ROM's vectors, and the error level
+                     "ori $8, $8, 0x0004\n"
+                     "mtc0 $8, $12\n"
+                     "sync.p\n"
+                     "lui $8, 0xbfc0\n"
+                     "jr $8\n"
+                     "nop\n.set pop\n");
+    for (;;) {
+    }
+}
+
 static void end_program(unsigned int flags) {
     if (flags & FLAG_RESET)
         warm = 0;
@@ -1209,6 +1257,8 @@ static void stopper(void *unused) {
         flags = stop_flags;
         stop_flags = 0;
         EIntr();
+        if (flags & FLAG_REBOOT)
+            reboot_console();
         if (flags & (FLAG_STOP | FLAG_RESET))
             break;
         if (flags & FLAG_REQUEST)
@@ -1635,10 +1685,12 @@ static void debug_landing(void) {
     selftest_debug();
 #else
     while (!debug_go) {
-        unsigned int flags = SMFLG & (FLAG_STOP | FLAG_RESET | FLAG_REQUEST);
+        unsigned int flags = SMFLG & (FLAG_STOP | FLAG_RESET | FLAG_REQUEST | FLAG_REBOOT);
         if (!flags)
             continue;
         SMFLG = flags;
+        if (flags & FLAG_REBOOT)
+            reboot_console();
         if (flags & (FLAG_STOP | FLAG_RESET)) {
             debug_held = 0;
             end_program(flags);
@@ -2427,7 +2479,7 @@ int main(int argc, char *argv[]) {
     SifAddCmdHandler(SIF_EXEC, on_exec, NULL);
     FlushCache(0); // nothing of exec_buffer is left in the cache to be written over the IOP's
 #ifndef SELFTEST
-    SMFLG = FLAG_STOP | FLAG_RESET | FLAG_REQUEST; // nothing asked of an earlier program is meant for this one
+    SMFLG = FLAG_STOP | FLAG_RESET | FLAG_REQUEST | FLAG_REBOOT; // nothing asked of an earlier program is meant for this one
     // The resident is there before anything is asked of the IOP, which may not answer: a
     // padman asked to close a port, a module that doesn't load. Its thread comes before this
     // one, so RESET starts the loader afresh wherever this one is waiting.

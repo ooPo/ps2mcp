@@ -458,6 +458,7 @@ static iop_device_t host_device = {"host", IOP_DT_FS, 1, "the host's files", &ho
 // The bits of the SIF's SMFLG register the loader's resident looks at, sixty times a second.
 #define FLAG_STOP 0x100
 #define FLAG_RESET 0x200
+#define FLAG_REBOOT 0x800
 #define FLAG_REQUEST 0x400
 
 struct ended {
@@ -469,7 +470,7 @@ struct ended {
 static int exec_done;
 static volatile int exec_status;
 static volatile int ee_idle; // the loader is there, waiting to be given a program
-static volatile int reset_wanted;
+static volatile int reset_wanted; // 1 a RESET, 2 one that's a reboot
 static volatile int run_busy; // a RUN is with the runner, unanswered
 
 // The loader is back. The host is told how the program ended, after the last of what it
@@ -1232,7 +1233,7 @@ static int answer(int type, int length) {
         words[0] = P2MC_VERSION_MAJOR | P2MC_VERSION_MINOR << 16;
         words[1] = P2MC_KIND_CONSOLE;
         words[2] = (ee_memory ? P2MC_CAP_MEMORY_EE | P2MC_CAP_SEQUENCE | P2MC_CAP_CALL | P2MC_CAP_SCREENSHOT | P2MC_CAP_DISPLAY | P2MC_CAP_DEBUG : 0) | P2MC_CAP_PAD | P2MC_CAP_MEMORY_IOP | P2MC_CAP_LIVE | P2MC_CAP_RUN_IOP | P2MC_CAP_RUN_EE |
-                   P2MC_CAP_HOST_FILES | P2MC_CAP_RESET | (ee_buffer ? P2MC_CAP_HAND_OVER : 0) | (sequence_clock ? P2MC_CAP_SEQUENCE_IOP : 0);
+                   P2MC_CAP_HOST_FILES | P2MC_CAP_RESET | (ee_buffer ? P2MC_CAP_HAND_OVER | P2MC_CAP_REBOOT : 0) | (sequence_clock ? P2MC_CAP_SEQUENCE_IOP : 0);
         words[3] = 0;
         console_gather();
         return 16 + sprintf((char *)reply.body + 16,
@@ -1302,7 +1303,14 @@ static int answer(int type, int length) {
     case P2MC_RESET:
         if (!ee_buffer)
             return P2MC_UNSUPPORTED;
-        reset_wanted = 1; // once it's been answered
+        {
+            int mode = 0;
+            if (length >= 4)
+                memcpy(&mode, request, 4);
+            if (mode != P2MC_RESET_STUB && mode != P2MC_RESET_REBOOT)
+                return P2MC_BAD_REQUEST;
+            reset_wanted = mode == P2MC_RESET_REBOOT ? 2 : 1; // once it's been answered
+        }
         return 0;
     default:
         return P2MC_UNSUPPORTED;
@@ -1370,8 +1378,8 @@ static void serve(int sock) {
         if (reset_wanted) {
             // The resident on the EE starts the loader as it first started, which resets the
             // IOP and this module with it.
+            sceSifSetSMFlag(reset_wanted == 2 ? FLAG_REBOOT : FLAG_RESET);
             reset_wanted = 0;
-            sceSifSetSMFlag(FLAG_RESET);
         }
     }
 }
