@@ -17,8 +17,8 @@ ps2mcp's own work: a kernel can make it easier, and none can do it for it.
 
 ## What's known
 
-Watched in Project Emotion's emulator under Sony's BIOS, with ten games; the tables and
-the scripts that made them are in Project Tabula, `docs/game-iop.md`.
+Watched in Project Emotion's emulator under Sony's BIOS, with ten games; the tables,
+and the scripts that made them, are in [game-iop.md](game-iop.md).
 
 - **A game's IOP takes the six the way the loader already loads them,** from the EE's
   memory: all ten images, nine with no patch, the oldest after the patch the loader

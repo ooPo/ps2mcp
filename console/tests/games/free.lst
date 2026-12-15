@@ -1,0 +1,8 @@
+stdio_IMPORTS_start
+I_printf
+stdio_IMPORTS_end
+
+sysmem_IMPORTS_start
+I_QueryTotalFreeMemSize
+I_QueryMaxFreeMemSize
+sysmem_IMPORTS_end

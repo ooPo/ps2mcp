@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+"""Asks an IOP restarted with a game's own image of modules, from the game's disc, whether it
+takes ps2mcp's modules from the EE's memory: console/tests/games/after.c, under Sony's BIOS in
+Project Emotion's emulator, for staying through a game (docs/games.md). The image's name is what the game was
+seen to ask for (scripts/game-iop).
+
+    scripts/game-iop-load <game> '<the restart's text>'
+    scripts/game-iop-load <game> ''      no restart: the ROM's own modules
+
+Between the modules a small one says how much of the IOP's memory is free, so that what each
+takes, its size and what it asks for as it starts, can be read off.
+
+The modules are taken as the loader takes them: PS2SDK's from the toolchain's image, ps2mcp's
+own from build/console (scripts/build-console). Nothing of the disc is kept. Never run on a console.
+"""
+import pathlib
+import subprocess
+import sys
+import tomllib
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+EMOTION = ROOT.parent / "project-emotion"
+BUILD = r'''
+set -e
+out=build/gameiop
+mkdir -p $out/host
+for module in ps2dev9 netman smap ps2ip-nm ioptrap; do cp $PS2SDK/iop/irx/$module.irx $out/host/; done
+src=console/tests/games
+flags="-D_IOP -fno-builtin -G0 -Os -Wall -msoft-float -mno-explicit-relocs -I$PS2SDK/iop/include -I$PS2SDK/common/include -I$src"
+mipsel-none-elf-gcc $flags -c $src/free.c -o $out/free.o
+{ echo "#include \"irx_imports.h\""; cat $src/free.lst; } > $out/free-imports.c
+mipsel-none-elf-gcc $flags -fno-toplevel-reorder -c $out/free-imports.c -o $out/free-imports.o
+mipsel-none-elf-gcc -T$PS2SDK/iop/startup/linkfile -Os -o $out/free.elf $out/free.o $out/free-imports.o -nostdlib -dc -r
+mipsel-none-elf-strip --strip-unneeded --remove-section=.pdr --remove-section=.comment -o $out/free.stripped.elf $out/free.elf
+iopfixup -o $out/host/free.irx $out/free.stripped.elf
+mips64r5900el-ps2-elf-gcc -O2 -G0 -Wall -D_EE -I$PS2SDK/ee/include -I$PS2SDK/common/include -T$PS2SDK/ee/startup/linkfile -L$PS2SDK/ee/lib -Wl,-zmax-page-size=128 console/tests/games/after.c -o $out/after.elf -lpatches -lkernel
+'''
+
+
+def main():
+    if len(sys.argv) != 3:
+        sys.exit(__doc__)
+    name, text = sys.argv[1:]
+    game = tomllib.loads((EMOTION / "scripts/games.toml").read_text())[name]
+    host = ROOT / "build/gameiop/host"
+    subprocess.run([ROOT / "scripts/ps2dev", "sh", "-c", BUILD], cwd=ROOT, check=True)
+    (host / "ps2mcp.irx").write_bytes((ROOT / "build/console/ps2mcp.irx").read_bytes())
+    (host / "image.txt").write_text(text + "\n")
+    run = subprocess.run(
+        [EMOTION / "build/release/src/ps2emu", "--bios", EMOTION / "bios/SCPH-30001_BIOS_USA_110.BIN",
+         "--software-gs", "--iop-console-port", "--host", host, "--disc", EMOTION / "roms/discs" / game["disc"],
+         "--stop-on", "after: all finished", "--elf", ROOT / "build/gameiop/after.elf", "9000000000"],
+        capture_output=True, text=True, errors="replace", cwd=EMOTION)
+    lines = [line.split("console: ", 1)[1] for line in (run.stdout + run.stderr).splitlines() if "console: " in line]
+    print(f"{name}:")
+    if "--show" in sys.argv:
+        print("\n".join(lines))
+    for line in lines:
+        if "after: " in line or "listening" in line:
+            print("  " + line[line.index("after: "):] if "after: " in line else "  " + line)
+
+
+main()
