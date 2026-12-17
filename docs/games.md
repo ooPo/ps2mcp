@@ -32,6 +32,39 @@ and the scripts that made them, are in [game-iop.md](game-iop.md).
 - **One game of ten brings its own adapter driver and network stack.** Both can't have the
   adapter.
 
+## What a program can leave for the next
+
+What Sony's kernel keeps when one program starts another decides where a part of ps2mcp on
+the EE can live. From Project Tabula's records of the SCPH-30001, and from
+`scripts/game-keep` in the emulator under BIOS 1.10 and 1.60 (2026-12-17), which gave the
+same answers under both:
+
+| | ExecPS2 | LoadExecPS2 |
+|---|---|---|
+| Memory | Kept, under the program and above it | Cleared from 0x80000 up, the scratchpad too |
+| An interrupt handler | No longer called | (its memory is cleared) |
+| A function given with SetSyscall | Kept | Kept |
+| The IOP | Left as it is | Started again |
+
+- **A handler added on the way into the next program is called from then on.** ExecPS2
+  was given a few instructions of the first program's that add a handler for the vertical
+  blank and go on to the next program's start. After that program's own start-up code had
+  run, the handler was called 36 times in the while it had been called 36 times in before;
+  started plainly, it was called 0 times. It held a second time.
+- **So a program ps2mcp starts itself can carry a handler of ps2mcp's with nothing of the
+  kernel changed:** the loader has the program in memory, leaves its own part beside it,
+  and starts it by ExecPS2 through that part. Where beside it is to choose: a game may
+  use any memory from 0x100000 up, and Sony's kernel has its own loader at 0x82000.
+- **That covers a game's first program, not one it starts itself.** A game that starts
+  another by LoadExecPS2 clears the part away with the rest. One of the ten does at each
+  program it starts. Staying through that needs the one thing that outlasts it, a function
+  given with SetSyscall, and code where the clearing doesn't reach, which is the kernel's
+  own memory: a change to the running kernel, and Naomi's say before any console.
+
+Not asked yet: whether a handler stays through what a game's own start does after the
+start-up code, its restart of the IOP above all, and which interrupt serves: the one the
+IOP raises is the one a game's own link uses.
+
 ## The work it means here
 
 | | What | Open |
