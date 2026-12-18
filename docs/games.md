@@ -544,6 +544,41 @@ that memory held code before, the IOP could run what it remembers. The emulator 
 such cache. And three seconds is a guess: a service that has the call but is slower than
 that would be given the handler too, and the module might be loaded twice.
 
+### On a console for the first time (2026-12-18)
+
+An unmodified SCPH-70011 (BIOS 2.00), started from its card into ps2mcp by FreeMcBoot,
+with an original demo disc of Final Fantasy XII in its drive. The same disc's image was
+tried in the emulator first, under the 1.10 BIOS and under this console's 2.00, and
+answered in both 35 s after the asking with every read and write right.
+
+`scripts/update-console` put this build in place of the 1.2.2 running, with no hand on
+the console. Then the one try Naomi agreed to: `start_game`, two reads, and no more.
+
+| | The console | The emulator, the same disc and BIOS |
+|---|---|---|
+| ps2mcp as it was last answered | 2 s after the asking | |
+| and first didn't | 9 s after | 9 s |
+| It answered from beside the game | within the three minutes waited (the time wasn't noted) | 35 s |
+| HELLO | `mode=game`, SCPH-70011, 4,096 bytes a message | the same |
+| The IOP's free memory, and its largest piece | 384,256 and 359,424 | 384,512 and 359,680 |
+| 256 bytes of the IOP's memory at 0x1000 | read, 173 not zero | |
+| 256 bytes of the EE's at 0x100000, through the part | read, 44 not zero | |
+
+So on a console's own kernel and IOP, under FreeMcBoot: the part that stays is called,
+the game's IOP loads the six modules from the EE's memory, the adapter comes up beside
+the game, and a request for the EE's memory is answered from the interrupt handler. The
+free memory is within 256 bytes of the emulator's. The game went on (Naomi's eyes are the
+proof of that, not the tool's).
+
+One thing differed: **a connection made straight after closing the last was refused**,
+and one a few seconds later was taken. The network piece has one connection's worth of
+everything and takes a moment to listen again; the emulator's runs keep one connection
+open and never met it. A host that closes and comes back should try again.
+
+Not tried there: anything past those two reads. Not the kernel's memory, the scratchpad,
+the registers or the ROM through the part; not a write; not the controller; not a long
+stay; not the handler for an early loading service; and no other game or console.
+
 **What isn't there:** a way back to the full ps2mcp but the console's reset, and the
 things listed under what's still untried above.
 

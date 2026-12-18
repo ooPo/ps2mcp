@@ -164,7 +164,8 @@ async def ask(emulator, image, launch):
 
 def inside(name, seconds, image, launch):
     """In the network of its own: the emulator, its tap device given an address, and the host."""
-    game = tomllib.loads((EMOTION / "scripts/games.toml").read_text())[name]
+    # A name that isn't one of the list's is a disc image's, with no steps to play it
+    game = tomllib.loads((EMOTION / "scripts/games.toml").read_text()).get(name, {"disc": name})
     steps = [part for step in game.get("steps", []) for part in ("--step", step)]
     log = ROOT / f"build/gamestay/net-{name}.log"
     with open(log, "w") as out:
