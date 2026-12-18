@@ -38,6 +38,7 @@ kernels_load:
     .word   0                       # 28: where the kernel's word for ExecPS2 is
     .word   0                       # 32: and for LoadExecPS2
     .word   0                       # 36: set once the part's own loading has failed
+    .word   stay_halt               # 40: where the processor's breakpoint is to come, for the starter
 1:  addiu   $sp, $sp, -64
     sd      $a0, 0($sp)
     sd      $a1, 8($sp)
@@ -118,6 +119,178 @@ stay_stage:
 1:  b       1b
     nop
     .comm   stay_stage_stack, 0x1000, 16
+
+# Holding the game (stay.c, "Holding the game"). stay_halt is where the processor's
+# breakpoint exception comes, by the jump the starter puts at the kernel's vector for it,
+# 0x80000100. It's an exception of the second level, with ErrorEPC where it was and ERL
+# set, under which the low half of the address space is memory as it is with no cache
+# between; so it's made one of the first level first, EXL in ERL's place and EPC what
+# ErrorEPC was. k0 is free: the breakpoint is for user mode alone. Every register is kept
+# in stay_frame, and stay_on_halt says where to go: nowhere, and everything is put back as
+# stay_on_halt left it and gone on with, or to stay_landing, out of the exception, in the
+# game's own thread.
+#
+# stay_frame: the 32 general registers, 16 bytes each, then Status, Cause, EPC and a word
+# of nothing, 4 bytes each, and HI and LO, 8 each: the protocol's frame.
+    .set push
+    .set noat
+    .globl stay_halt
+stay_halt:
+    mfc0    $k0, $12
+    ori     $k0, $k0, 6
+    xori    $k0, $k0, 4
+    mtc0    $k0, $12
+    sync.p
+    mfc0    $k0, $30
+    mtc0    $k0, $14
+    sync.p
+    lui     $k0, %hi(stay_frame)
+    addiu   $k0, $k0, %lo(stay_frame)
+    sq      $0, 0x000($k0)
+    sq      $1, 0x010($k0)
+    sq      $2, 0x020($k0)
+    sq      $3, 0x030($k0)
+    sq      $4, 0x040($k0)
+    sq      $5, 0x050($k0)
+    sq      $6, 0x060($k0)
+    sq      $7, 0x070($k0)
+    sq      $8, 0x080($k0)
+    sq      $9, 0x090($k0)
+    sq      $10, 0x0a0($k0)
+    sq      $11, 0x0b0($k0)
+    sq      $12, 0x0c0($k0)
+    sq      $13, 0x0d0($k0)
+    sq      $14, 0x0e0($k0)
+    sq      $15, 0x0f0($k0)
+    sq      $16, 0x100($k0)
+    sq      $17, 0x110($k0)
+    sq      $18, 0x120($k0)
+    sq      $19, 0x130($k0)
+    sq      $20, 0x140($k0)
+    sq      $21, 0x150($k0)
+    sq      $22, 0x160($k0)
+    sq      $23, 0x170($k0)
+    sq      $24, 0x180($k0)
+    sq      $25, 0x190($k0)
+    sq      $26, 0x1a0($k0)
+    sq      $27, 0x1b0($k0)
+    sq      $28, 0x1c0($k0)
+    sq      $29, 0x1d0($k0)
+    sq      $30, 0x1e0($k0)
+    sq      $31, 0x1f0($k0)
+    mfc0    $t0, $12
+    sw      $t0, 0x200($k0)
+    mfc0    $t0, $13
+    sw      $t0, 0x204($k0)
+    mfc0    $t0, $14
+    sw      $t0, 0x208($k0)
+    sw      $zero, 0x20c($k0)
+    mfhi    $t0
+    sd      $t0, 0x210($k0)
+    mflo    $t0
+    sd      $t0, 0x218($k0)
+    lui     $sp, %hi(stay_halt_stack + 0x800)
+    addiu   $sp, $sp, %lo(stay_halt_stack + 0x800)
+    jal     stay_on_halt
+    move    $a0, $k0
+    beqz    $v0, stay_resume
+    nop
+    mtc0    $v0, $14
+    sync.p
+    lui     $sp, %hi(stay_landing_stack + 0x800)
+    addiu   $sp, $sp, %lo(stay_landing_stack + 0x800)
+    eret
+    nop
+
+# Everything as stay_frame has it, its Status and EPC too, and on from there. Entered in
+# kernel mode with interrupts off; the frame's Status has the exception level set, which
+# makes this the inside of an exception to return from.
+stay_resume:
+    lui     $k0, %hi(stay_frame)
+    addiu   $k0, $k0, %lo(stay_frame)
+    lw      $t0, 0x200($k0)
+    mtc0    $t0, $12
+    sync.p
+    ld      $t0, 0x210($k0)
+    mthi    $t0
+    ld      $t0, 0x218($k0)
+    mtlo    $t0
+    lw      $t0, 0x208($k0)
+    mtc0    $t0, $14
+    sync.p
+    lq      $1, 0x010($k0)
+    lq      $2, 0x020($k0)
+    lq      $3, 0x030($k0)
+    lq      $4, 0x040($k0)
+    lq      $5, 0x050($k0)
+    lq      $6, 0x060($k0)
+    lq      $7, 0x070($k0)
+    lq      $8, 0x080($k0)
+    lq      $9, 0x090($k0)
+    lq      $10, 0x0a0($k0)
+    lq      $11, 0x0b0($k0)
+    lq      $12, 0x0c0($k0)
+    lq      $13, 0x0d0($k0)
+    lq      $14, 0x0e0($k0)
+    lq      $15, 0x0f0($k0)
+    lq      $16, 0x100($k0)
+    lq      $17, 0x110($k0)
+    lq      $18, 0x120($k0)
+    lq      $19, 0x130($k0)
+    lq      $20, 0x140($k0)
+    lq      $21, 0x150($k0)
+    lq      $22, 0x160($k0)
+    lq      $23, 0x170($k0)
+    lq      $24, 0x180($k0)
+    lq      $25, 0x190($k0)
+    lq      $28, 0x1c0($k0)
+    lq      $29, 0x1d0($k0)
+    lq      $30, 0x1e0($k0)
+    lq      $31, 0x1f0($k0)
+    sync.p
+    eret
+    nop
+    .set pop
+
+# Where a game's thread that's held waits: its priority is raised over every other
+# thread's, so that none of the game's runs, and it turns in stay_held until it's sent on,
+# with interrupts on, so that the part's handler goes on being called and answers the host
+# as it does while the game runs. Then its priority is put back, and everything else from
+# the frame. The kernel's calls are made by number: GetThreadId, ReferThreadStatus (the
+# priority is the seventh word of what it fills) and ChangeThreadPriority.
+    .globl stay_landing
+stay_landing:
+    ei
+    li      $v1, 0x2F
+    syscall
+    move    $s0, $v0
+    move    $a0, $s0
+    la      $a1, stay_thread
+    li      $v1, 0x30
+    syscall
+    la      $t0, stay_thread
+    lw      $s1, 24($t0)
+    move    $a0, $s0
+    li      $a1, 0
+    li      $v1, 0x29
+    syscall
+    jal     stay_held
+    nop
+    move    $a0, $s0
+    move    $a1, $s1
+    li      $v1, 0x29
+    syscall
+    mfc0    $t0, $12                # Kernel mode, with interrupts off, in the one write
+    li      $t1, -0x1A
+    and     $t0, $t0, $t1
+    mtc0    $t0, $12
+    sync.p
+    b       stay_resume
+    nop
+    .comm   stay_frame, 0x220, 16
+    .comm   stay_thread, 0x40, 16
+    .comm   stay_halt_stack, 0x800, 16
+    .comm   stay_landing_stack, 0x800, 16
 
 # The kernel's calls the part makes from its handler: each by its number made negative,
 # which is the form a handler makes one in.

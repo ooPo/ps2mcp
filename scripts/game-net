@@ -41,7 +41,7 @@ OURS, THEIRS = "192.168.0.1", "192.168.0.10"
 STAY_AT, SCRATCH = 0x000D0000, 0x00090080  # Where the part that stays is, and thirty-two bytes nothing uses
 
 
-async def ask(emulator, image, launch):
+async def ask(emulator, image, launch, reboot=0):
     """What the host saw, as lines."""
     sys.path.insert(0, str(ROOT / "src"))
     from ps2mcp import protocol as p
@@ -129,6 +129,8 @@ async def ask(emulator, image, launch):
         said.append(f"the host: a read through the EE FAILED: {error}")
     right = wrong = ee_right = ee_wrong = 0
     failure = None
+    holds = []  # What each hold of the game came to
+    connected = time.monotonic()
     free = []  # The IOP's free memory at each asking, in all and in its largest piece
     while emulator.poll() is None:
         try:
@@ -143,6 +145,30 @@ async def ask(emulator, image, launch):
                 ee_right += 1
             else:
                 ee_wrong += 1
+            if right % 8 == 3 and session.supports(p.Cap.DEBUG):
+                # The game held, looked at where it is, and sent on
+                outcome = await session.halt(timeout=3)
+                if outcome["state"] != "held":
+                    holds.append("not held in 3 s")
+                else:
+                    first = await session.frame()
+                    await asyncio.sleep(0.5)
+                    second = await session.frame()
+                    word = await session.read(p.Space.EE, first["pc"] & 0xFFFFFFFC, 4, 1)
+                    await session.set_register("t0", first["t0"])
+                    third = await session.frame()
+                    outcome = await session.resume(timeout=0.2)
+                    still = (await session.debug(p.Debug.STATE))[0]
+                    holds.append("right" if first == second == third and len(word) == 4 and not still
+                                 and 0x80000 <= first["pc"] < 0x2000000 and first["sp"] & 0xFFFFFFFF >= 0x100000 else
+                                 f"WRONG: pc {first['pc']:08x} then {second['pc']:08x}, sp {first['sp'] & 0xFFFFFFFF:08x}, "
+                                 f"{'still held after' if still else 'sent on'}")
+                    holds[-1] += f" at {first['pc']:08x}"
+            if reboot and time.monotonic() - connected > reboot:
+                answered = await session.reboot(wait=0)
+                said.append(f"the host: asked for the console to be started again {time.monotonic() - connected:.0f} s after "
+                            f"connecting: {'it answered again' if answered else 'nothing answers after, as with no ps2mcp for it to start'}")
+                break
             if right % 5 == 1:
                 hello = await session.request(p.Type.HELLO, struct.pack("<HH", *p.VERSION))
                 identity = p.parse_identity(hello[p.HELLO_REPLY.size:])
@@ -156,6 +182,13 @@ async def ask(emulator, image, launch):
     said.append(f"the host: a second apart, {right} small reads through the IOP right and {wrong} wrong, "
                 f"{ee_right} writes to the EE read back right and {ee_wrong} wrong"
                 + (f", until one FAILED: {failure}" if failure else ", to the run's end"))
+    if holds:
+        places = sorted({hold.split(" at ")[1] for hold in holds if " at " in hold})
+        said.append(f"the host: the game held {len(holds)} times: {sum(h.startswith('right') for h in holds)} right"
+                    + "".join(f"; {h}" for h in holds if not h.startswith("right"))
+                    + f"; at {len(places)} different places" + (f", {places[0]} the lowest and {places[-1]} the highest" if places else ""))
+    elif not session.supports(p.Cap.DEBUG):
+        said.append("the host: holding the game ISN'T offered")
     if free:
         said.append(f"the host: the IOP's free memory, asked {len(free)} times: first {free[0][0]:,} in all and {free[0][1]:,} in "
                     f"its largest piece, last {free[-1][0]:,} and {free[-1][1]:,}, least {min(f[0] for f in free):,} and "
@@ -163,7 +196,7 @@ async def ask(emulator, image, launch):
     return said
 
 
-def inside(name, seconds, image, launch):
+def inside(name, seconds, image, launch, reboot=0):
     """In the network of its own: the emulator, its tap device given an address, and the host."""
     # A name that isn't one of the list's is a disc image's, with no steps to play it
     game = tomllib.loads((EMOTION / "scripts/games.toml").read_text()).get(name, {"disc": name})
@@ -178,9 +211,11 @@ def inside(name, seconds, image, launch):
     time.sleep(1)
     for command in (["ip", "addr", "replace", OURS + "/24", "dev", "tap0"], ["ip", "link", "set", "tap0", "up"]):
         subprocess.run(command, check=True)
-    said = asyncio.run(ask(emulator, image, launch))
+    said = asyncio.run(ask(emulator, image, launch, reboot))
     emulator.wait()
     lines = log.read_text(errors="replace").splitlines()
+    if os.environ.get("KEEP_LOG"):
+        (ROOT / f"build/gamestay/kept-{name}.log").write_text("\n".join(lines))
     log.unlink()
     modules = []
     for line in lines:
@@ -208,6 +243,11 @@ def inside(name, seconds, image, launch):
         print(f"  the IOP's least free memory: {least[0]:,} in all and {least[1]:,} in its largest piece")
     for line in said:
         print("  " + line)
+    if any("stay: the console is started again" in line for line in lines):
+        at = next(i for i, line in enumerate(lines) if "stay: the console is started again" in line)
+        after = [line for line in lines[at + 1:] if "stay: " in line]
+        print(f"  the part started the console again from its ROM; the part said {len(after)} things after, and the emulator "
+              f"{len(lines) - at - 1} lines")
     for line in lines:
         if "no game started: " in line:
             print("  the loader: " + line.split("ps2mcp: ")[-1].strip())
@@ -222,11 +262,12 @@ def main():
     parser.add_argument("--settle", type=int, default=20)
     parser.add_argument("--bios", type=pathlib.Path, default=EMOTION / "bios/ps2-0110a-20000727.bin")
     parser.add_argument("--launch", action="store_true")
+    parser.add_argument("--reboot", type=int, default=0, help="seconds after the host connects to start the console again")
     parser.add_argument("--inside", action="store_true", help=argparse.SUPPRESS)
     options = parser.parse_args()
     image = options.bios.resolve()
     if options.inside:
-        inside(options.games[0], options.seconds, image, options.launch)
+        inside(options.games[0], options.seconds, image, options.launch, options.reboot)
         return
     names = options.games or list(tomllib.loads((EMOTION / "scripts/games.toml").read_text()))
     if not (ROOT / "build/console/mcpnet_irx.c").exists():
@@ -235,7 +276,7 @@ def main():
                     + (ROOT / "console/tests/games/stay/build.sh").read_text()], cwd=ROOT, check=True)
     one = lambda name: subprocess.run(
         ["unshare", "-Urn", sys.executable, __file__, "--inside", name, "--seconds", str(options.seconds), "--bios", image,
-         *(["--launch"] if options.launch else [])],
+         "--reboot", str(options.reboot), *(["--launch"] if options.launch else [])],
         capture_output=True, text=True).stdout + ""
     with concurrent.futures.ThreadPoolExecutor(5) as pool:
         for output in pool.map(one, names):

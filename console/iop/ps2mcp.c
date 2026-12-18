@@ -1246,7 +1246,7 @@ static int answer(int type, int length) {
         // Beside a game the EE's side is the part that stays, which reads and writes memory
         // and does nothing else yet
 #ifdef GAME
-        words[2] = (ee_memory ? P2MC_CAP_MEMORY_EE : 0) | P2MC_CAP_PAD | P2MC_CAP_MEMORY_IOP | P2MC_CAP_LIVE |
+        words[2] = (ee_memory ? P2MC_CAP_MEMORY_EE | P2MC_CAP_DEBUG | P2MC_CAP_REBOOT : 0) | P2MC_CAP_PAD | P2MC_CAP_MEMORY_IOP | P2MC_CAP_LIVE |
 #else
         words[2] = (ee_memory ? P2MC_CAP_MEMORY_EE | P2MC_CAP_SEQUENCE | P2MC_CAP_CALL | P2MC_CAP_SCREENSHOT | P2MC_CAP_DISPLAY | P2MC_CAP_DEBUG : 0) | P2MC_CAP_PAD | P2MC_CAP_MEMORY_IOP | P2MC_CAP_LIVE |
 #endif
@@ -1269,7 +1269,11 @@ static int answer(int type, int length) {
                             console.romver, console.drive[0], console.drive[1], console.drive[2],
                             ee_says[0], ee_says[1], ee_says[2], ee_says[3],
                             (unsigned int)QueryTotalFreeMemSize(), (unsigned int)QueryMaxFreeMemSize(),
+#ifdef GAME
+                            "program=running\n"); // the game, which a halt holds
+#else
                             ee_buffer && !ee_idle ? "program=running\n" : "");
+#endif
     }
     case P2MC_PING:
         if (length > (int)sizeof(reply.body))
@@ -1327,12 +1331,21 @@ static int answer(int type, int length) {
     case P2MC_STOP:
         return stop_program();
     case P2MC_RESET:
+#ifdef GAME
+        if (!ee_memory)
+            return P2MC_UNSUPPORTED;
+#else
         if (!ee_buffer)
             return P2MC_UNSUPPORTED;
+#endif
         {
             int mode = 0;
             if (length >= 4)
                 memcpy(&mode, request, 4);
+#ifdef GAME
+            if (mode == P2MC_RESET_STUB)
+                return P2MC_UNSUPPORTED; // beside a game there's no loader to start again: a reboot is the way back
+#endif
             if (mode != P2MC_RESET_STUB && mode != P2MC_RESET_REBOOT)
                 return P2MC_BAD_REQUEST;
             reset_wanted = mode == P2MC_RESET_REBOOT ? 2 : 1; // once it's been answered

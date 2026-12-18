@@ -203,6 +203,23 @@ static const char* game_hook(void) {
     if (!part[7]) {
         return "the kernel's ExecPS2 wasn't found in its memory, and it's lost";
     }
+    // And the jump to the part at the kernel's vector for the processor's breakpoint, which
+    // nothing raises until the host asks for the game to be held (stay.c)
+    {
+        volatile unsigned int* const vector = (volatile unsigned int*)0x80000100;
+        const unsigned int to = part[10];
+        DIntr();
+        ee_kmode_enter();
+        vector[0] = vector[1] = 0;              // As PS2SDK's own begins: nothing, twice
+        vector[2] = 0x3c1a0000 | to >> 16;      // lui k0
+        vector[3] = 0x375a0000 | (to & 0xffff); // ori k0, k0
+        vector[4] = 0x03400008;                 // jr k0
+        vector[5] = 0;
+        ee_kmode_exit();
+        EIntr();
+        FlushCache(0);
+        FlushCache(2);
+    }
     static char text[160];
     sprintf(text, "game: the kernel's ExecPS2 was %08x at %08x and its LoadExecPS2 %08x at %08x, and the part's are in their places\n",
             part[3], part[7], part[5], part[8]);

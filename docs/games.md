@@ -789,6 +789,47 @@ game's own, which none of the ten showed.
 **What isn't there:** a way back to the full ps2mcp but the console's reset, and the
 things listed under what's still untried above.
 
+### Holding the game, its registers, and the way back (2026-12-18, the emulator only)
+
+**`halt`, `registers`, a register set, and `resume` work beside a game**, as they do for a
+program the loader started, and by the same means: the processor's instruction
+breakpoint, set for user mode on every address under 32 MiB. The exception comes to
+`stay_halt` in the part (`console/game/entry.S`), by a jump at the kernel's vector for
+it, 0x80000100, which the starter writes as it starts a game and at no other time. Every
+general register, HI, LO, Status, Cause and where it was are kept, and the game's thread
+is sent to wait in the part above every other thread, with interrupts on: the game's
+handlers go on being called, the part's with them, and it answers the host as before.
+
+**A handler is in user mode too**, on the kernel's stack with interrupts off (Status
+0x70030C10, stack 0x81F70, called from 0x81FEC under BIOS 1.10), and the breakpoint is
+set from the part's own handler, so that's what it finds first. The loader's way, to take
+the breakpoint off and set it again at the next vertical blank, would find the handler
+every time. So an instruction caught in a handler is gone on with in kernel mode, where
+the breakpoint doesn't look, and the breakpoint stays: the handler ends, the kernel
+returns to a thread, and the thread is held.
+
+**So a game is held where the vertical blank found it**, which for most is one place,
+the turn it waits in: of the ten, eight were held at the same instruction every time,
+Ōkami at five places and Tekken Tag at six.
+
+**`reboot` works beside a game**: ps2mcp.irx puts its bit up, and the part, from its
+handler, has the IOP start again with the command a kernel's loader sends it and goes to
+the processor's reset vector, as the loader does it. In the emulator the ROM starts over
+from its first line. It's the way back from a game without the console's button, to
+whatever the console starts by itself, which on a console set up to start ps2mcp is
+ps2mcp. `reset` isn't taken beside a game: there's no loader there to start again.
+
+**All ten games**, `scripts/game-net --launch --seconds 150`, each held every eight
+seconds: 216 holds, all right (the registers the same at two readings half a second
+apart, a register written, the game sent on and found running), every read and write
+between them right, and the games' own steps come as before.
+
+Not offered beside a game: a step, a watch, the host's own breakpoints (a break
+instruction of the game's would go to the kernel as it always did), and the registers a
+frame hasn't, the FPU's, COP0's and VU0's. A game whose threads all wait is held when one
+runs. A thread that runs with interrupts off in Status, which none of the ten has, would
+be taken for a handler and never held.
+
 ### A driver for both stacks, kept for if it's wanted
 
 *Decided 2026-12-18: not now.* A game with Sony's network stack could keep its network

@@ -39,6 +39,8 @@ enum {
     SCRATCH = 0x00090080,         // Thirty-two bytes the trial's asker writes its tally to
     TABLE = 0x00090100,           // The starter's table of the modules
     FLAG_REQUEST = 0x400,         // The bit of the link's flags ps2mcp.irx sets for a request
+    FLAG_REBOOT = 0x800,          // And for the console to be started again from its ROM
+    FLAG_HELD = 0x100,            // The bit of the flags the other way that says the game is held
     MOST = 16384,                 // The most a request reads or writes
     PROGRAMS_MEMORY = 0x00080000, MAIN_MEMORY = 0x02000000, // Where the kernel's memory ends, and all of it
     IOP_IS_UP = 0x40000,          // The flag a program waits on after it restarts the IOP
@@ -529,6 +531,149 @@ static void access(u8* at, u8* data, u32 width, u32 count, u32 writing) {
     }
 }
 
+// ---------------------------------------------------------------------------------------
+// Holding the game. The host's HALT has the processor's instruction breakpoint set on
+// every address under 32 MiB, for user mode, which is how the loader holds a program it
+// started (console/ee/loader.c): the next instruction a thread of the game's does raises
+// the exception, stay_halt (entry.S) keeps every register, and the thread is sent to
+// stay_landing in place of where it was, to wait there above every other thread. The
+// game's interrupt handlers go on being called, this part's with them, and it answers the
+// host as before: memory, the registers kept, and when to go on.
+//
+// A handler is called in user mode too, with interrupts off and on a stack of the
+// kernel's, and it isn't a thread's to hold. The breakpoint finds the part's own handler
+// first, since that's where it's set. So an instruction caught there is gone on with in
+// kernel mode, where the breakpoint doesn't look, and it stays set: the handler finishes,
+// the kernel returns to a thread, and that's where the game is held.
+//
+// The jump at the kernel's vector is put there by the starter, as a game is started.
+struct Frame {
+    u32 registers[32][4];
+    u32 status, cause, epc, bad_address;
+    unsigned long long hi, lo;
+};
+extern struct Frame stay_frame;
+static volatile u32 held, go;
+static u32 holds, passed;
+enum { DEBUG_STATE = 0, DEBUG_FLAGS = 1, DEBUG_REGISTERS = 2, DEBUG_CONTINUE = 3, DEBUG_HALT = 5 };
+#define HELD_FLAGS (*(volatile u32*)0x1000F220)
+
+void stay_landing(void);
+
+// The breakpoint: off, or on for every instruction a program does under 32 MiB. In kernel mode.
+static void breakpoint(u32 on) {
+    __asm__ volatile("mtbpc %0\n sync.p\n mtiab $0\n mtiabm %1\n sync.p\n mtbpc %2\n sync.p"
+                     : : "r"(1u << 15), "r"(0xFE000000), "r"(on ? 1u << 31 | 1u << 26 | 1u << 17 : 1u << 15));
+}
+
+// Called by stay_halt, in the kernel, with the registers in the frame
+void* stay_on_halt(struct Frame* frame) {
+    if (!(frame->status & 1) || frame->registers[29][0] < 0x00100000 || held) {
+        frame->status &= ~0x18u; // A handler: on in kernel mode
+        ++passed;
+        return 0;
+    }
+    breakpoint(0);
+    frame->cause &= ~0x7Cu; // No exception's code: a halt
+    if (frame->cause & 1u << 30) { // In a delay slot, said as the first level says it
+        frame->cause |= 1u << 31;
+    }
+    held = 1;
+    return stay_landing;
+}
+
+// Called by stay_landing, in the game's thread
+void stay_held(void) {
+    go = 0;
+    ++holds;
+    HELD_FLAGS = FLAG_HELD;
+    while (!go) {
+    }
+    held = 0;
+}
+
+// The debugger's request: the answer is four words and the frame
+static void answer_debug(struct Asked* asked, struct Reply* reply) {
+    reply->status = OK;
+    switch (asked->address) {
+    case DEBUG_STATE:
+    case DEBUG_FLAGS: break; // There's nothing to hold a game at but a halt
+    case DEBUG_REGISTERS:
+        if (!held || go) {
+            reply->status = BAD_REQUEST;
+        } else {
+            const u32 status = stay_frame.status; // The exception's own, which the going on needs
+            for (u32 i = 0; i < sizeof stay_frame; ++i) {
+                ((u8*)&stay_frame)[i] = asked->data[i];
+            }
+            stay_frame.status = status;
+        }
+        break;
+    case DEBUG_CONTINUE:
+        if (!held || go) {
+            reply->status = BAD_REQUEST;
+        } else {
+            go = 1;
+        }
+        break;
+    case DEBUG_HALT:
+        if (!held) {
+            const u32 status = kernel_mode();
+            breakpoint(1);
+            mode_back(status);
+        }
+        break;
+    default: reply->status = UNSUPPORTED; // A step, a watch, and the registers a frame hasn't
+    }
+    u32* words = (u32*)reply->data;
+    words[0] = held && !go;
+    words[1] = holds;
+    words[2] = 0;
+    words[3] = 1; // The game is a program that's running
+    for (u32 i = 0; i < sizeof stay_frame; ++i) {
+        reply->data[16 + i] = ((const u8*)&stay_frame)[i];
+    }
+    reply->length = 16 + sizeof stay_frame;
+}
+
+// The console started again from its ROM, as the loader does it (reboot_console): the IOP
+// is asked first, with the command a kernel's own loader sends it, and waited for, though
+// not for ever; then, in kernel mode, to the processor's reset vector with Status as a
+// reset leaves it. From the handler, with nothing of the game's asked: it's what gets the
+// console back from a game without its button, to whatever it starts by itself.
+static void reboot(void) {
+    static u32 command[32] __attribute__((aligned(64)));
+    static const char how[] = "rom0:UDNL rom0:EELOADCNF";
+    u32* out = PAST_CACHE(command);
+    for (u32 i = 0; i < 32; ++i) {
+        out[i] = 0;
+    }
+    out[0] = 16 + 22 * 4;
+    out[2] = 0x80000003; // The IOP's own command for starting again
+    out[4] = sizeof how;
+    for (u32 i = 0; i < sizeof how; ++i) {
+        ((char*)&out[6])[i] = how[i];
+    }
+    say("stay: the console is started again from its ROM\n");
+    struct Transfer transfer = {command, (void*)stay_get_reg(IOP_BUFFER), 16 + 22 * 4, WITH_INTERRUPT};
+    IOP_FLAGS = 0x70000; // The IOP's flags put down: the one seen after is the new IOP's
+    for (u32 i = 0; i < 1000 && !stay_set_dma(&transfer, 1); ++i) {
+    }
+    for (volatile u32 i = 0; i < 20000000 && !(IOP_FLAGS & IOP_IS_UP); ++i) {
+    }
+    kernel_mode();
+    __asm__ volatile(".set push\n.set noreorder\n"
+                     "lui $8, 0x0040\n" // The ROM's vectors, and the error level
+                     "ori $8, $8, 0x0004\n"
+                     "mtc0 $8, $12\n"
+                     "sync.p\n"
+                     "lui $8, 0xbfc0\n"
+                     "jr $8\n"
+                     "nop\n.set pop\n");
+    for (;;) {
+    }
+}
+
 // A request of ps2mcp.irx's, if its bit is up
 static void answer_request(void) {
     if (!(IOP_FLAGS & FLAG_REQUEST)) {
@@ -541,7 +686,9 @@ static void answer_request(void) {
     reply->sequence = asked->sequence;
     reply->length = 0;
     u8* at = 0;
-    if (asked->what > 1) {
+    if (asked->what == 5) {
+        answer_debug(asked, reply);
+    } else if (asked->what > 1) {
         reply->status = UNSUPPORTED;
     } else if ((width > 2 && width != 4 && width != 8 && width != 16) || count > MOST || length > MOST) {
         reply->status = BAD_REQUEST;
@@ -601,6 +748,10 @@ int stay_tick(int cause) {
     } else {
         load_modules();
         if (state == SERVING) {
+            if (IOP_FLAGS & FLAG_REBOOT) {
+                IOP_FLAGS = FLAG_REBOOT;
+                reboot();
+            }
             answer_request();
         }
     }
