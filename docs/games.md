@@ -142,7 +142,7 @@ without the part.
   from memory, the call ps2mcp's loader makes PS2SDK's patch for
   ([game-iop.md](game-iop.md)): the part gets memory, sends the bytes and asks, and nothing
   starts. The part would have to make that patch itself; it's called throughout, and
-  answers nothing there.
+  answers nothing there. (It does since: "An early game's loading service", below.)
 
 What this isn't yet:
 
@@ -468,7 +468,8 @@ timer wasn't looked at. The build for a game offers no sequences, so it takes no
 now, and it leaves the SPU2's place on the bus as the game has put it. **With that Tekken
 5 is the seventh:** asked for under the loader, it answered from beside the game 53 s
 later and 422 reads and writes a second apart were right to the end. The other six were
-as before in the same run, and the three left are Gran Turismo 4, Tekken Tag and Sonic.
+as before in the same run, and the three left are Gran Turismo 4, Tekken Tag and Sonic
+(Tekken Tag answers since: "An early game's loading service", below).
 
 A game's IOP is the game's. The controller's hook, the console's device taken over and
 the handlers for a bad address are still put in beside a game, and each is a thing of the
@@ -503,6 +504,45 @@ which is the game restarting the IOP, and if nothing has answered from beside th
 the end of its wait it reports that: either the old one never went quiet (the game may not
 have started), or it did so many seconds after the asking and nothing came after (still
 starting, a program of the game's own started since, or the modules refused).
+
+**An early game's loading service** (2026-12-18). Tekken Tag Tournament's IOP image is
+from 1999, and its loading service hasn't the call that loads a module from memory: the
+call comes back with no answer, and nothing starts. The module loader under the service
+can do it, though. The listing of the libraries registered on that IOP, read from the EE,
+has `modload` at version 1.1 giving sixteen functions, the tenth and eighth of them the
+ones PS2SDK's header names LoadModuleBuffer and StartModule. Only the service doesn't
+offer them.
+
+So the part gives the service a handler of its own. When the first module's load has had
+no answer for three seconds, the part asks the IOP for a little memory, and writes there
+some sixty instructions of the IOP's (`console/game/lmb.S`, ours) through the EE's view
+of the IOP's memory at 0x1C000000. It finds the module loader's table by its name, fills
+in the two functions' addresses and the handler the service had, and writes the new
+handler's address into the service's record, which is at the address the bind gave. The
+handler answers call 6 as a later service does, with the module's number and what its
+start gave back, and passes any other call to the handler that was there. Then the load
+is asked for again, and the rest goes as in any game.
+
+In the emulator, Tekken Tag Tournament then loads all six modules and answers from beside
+the game: **eight of the ten games** in `scripts/game-net --launch --seconds 150`, with
+462 reads and writes right there and none wrong, and the seven others as they were. Each
+of those took as long to answer as before, to a second or three, so none was given the
+handler, which costs three seconds; the script says so outright from now on. In the trial
+without an adapter (`scripts/game-stay ttt`) its IOP has 189 KB free with everything
+loaded.
+
+Three things were learned the slow way. The IOP's processor has a loaded value only an
+instruction after the load, and the handler's first form jumped through a register it had
+just loaded: to address 1. The handler grew past the 256 bytes first asked for, and its
+last instruction, the one that gives the stack back, was written over by the IOP's own
+record of the next piece of memory. And the part's own interrupt handler has to be in
+kernel mode to see the IOP's memory, as for the kernel's.
+
+**Untried on a console, and with two things to doubt there.** The IOP keeps a cache of
+instructions, and nothing here empties it for the memory the handler is written to: if
+that memory held code before, the IOP could run what it remembers. The emulator has no
+such cache. And three seconds is a guess: a service that has the call but is slower than
+that would be given the handler too, and the module might be loaded twice.
 
 **What isn't there:** a way back to the full ps2mcp but the console's reset, and the
 things listed under what's still untried above.

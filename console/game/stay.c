@@ -49,6 +49,7 @@ enum {
     NO_ANSWER = (s32)0xA5A5A5A5, // Left where a call's answer goes, to tell when one has come
     WITH_INTERRUPT = 0x44, // A transfer's flags for a command: PS2SDK's SIF_DMA_ERT | SIF_DMA_INT_O
     PATIENCE = 300,               // Fields before a bind is tried again
+    QUICK = 180,                  // Fields the first module's load is given before the service is taken not to have the call
     // SETTLE, from the build: fields after the IOP is up before the modules are loaded
     NO_FLAG = 600,                // Fields with the flag down before the IOP is taken to be up without it
     LONG = 1200,                  // Fields a module is given to start in
@@ -117,9 +118,10 @@ s32 stay_set_dma(struct Transfer* transfers, s32 count);
 s32 stay_get_reg(s32 number);
 
 extern u8 stay_entry[], stay_fixed_end[];
-enum { WAITING, BINDING_MEMORY, BINDING_LOADER, ASKING_MEMORY, LOADING, FREEING, SERVING, GAVE_UP };
+enum { WAITING, BINDING_MEMORY, BINDING_LOADER, ASKING_MEMORY, LOADING, FREEING, SERVING, GAVE_UP, ASKING_FOR_HANDLER };
 static const char* const names[] = {"waiting", "binding the memory's service", "binding the loading service",
-                                    "asking for memory", "loading", "giving memory back", "serving", "gave up"};
+                                    "asking for memory", "loading", "giving memory back", "serving", "gave up",
+                                    "asking for memory for a handler"};
 static u32 ticks, sum_at_first, modules_at_first, state, since, answered, loads, module, module_at, flag_was, flag_since;
 static struct Client memory_client __attribute__((aligned(64)));
 static struct Client loader_client __attribute__((aligned(64)));
@@ -131,6 +133,7 @@ static s32 memory[4] __attribute__((aligned(64)));
 static s32 given[4] __attribute__((aligned(64)));
 static s32 loaded[4] __attribute__((aligned(64)));
 static s32 freed[4] __attribute__((aligned(64)));
+static s32 handler_at[4] __attribute__((aligned(64)));
 static u32 done[4] __attribute__((aligned(64)));
 #define ANSWER(to) (((volatile s32*)PAST_CACHE(to))[0])
 
@@ -221,12 +224,97 @@ static void ask_memory(void) {
     state = ASKING_MEMORY, since = ticks;
 }
 
+// The processor's mode as the kernel has it, for the kernel's side of memory: a handler is
+// called as a program is, with interrupts off, and a program may say so in the status
+// register and unsay it after
+static u32 kernel_mode(void) {
+    u32 status;
+    __asm__ volatile("mfc0 %0, $12" : "=r"(status));
+    __asm__ volatile("mtc0 %0, $12\n sync.p" : : "r"(status & ~0x18u));
+    return status;
+}
+
+static void mode_back(u32 status) { __asm__ volatile("mtc0 %0, $12\n sync.p" : : "r"(status)); }
+
+// The module's bytes are on the IOP: has them loaded and started
+static void send_load(void) {
+    const struct Module* const now = this_module();
+    struct Load* asked = PAST_CACHE(&load);
+    asked->at = module_at;
+    asked->arguments_size = (s32)now->arguments_size;
+    for (u32 i = 0; i < now->arguments_size && i < sizeof asked->arguments; ++i) {
+        asked->arguments[i] = ((const char*)now->arguments_at)[i];
+    }
+    call(&loader_client, LOAD_FROM_MEMORY, &load, sizeof load, loaded, 8);
+    state = LOADING, since = ticks;
+}
+
+// An early game's loading service hasn't the call that loads from memory, and answers it
+// with nothing, though the module loader under it can. The service is given a handler of
+// ours (lmb.S) that answers that call and passes every other to the one that was there.
+// The IOP's memory is the EE's to read and write at 0x1C000000. Returns what's wrong, or
+// nothing.
+extern u8 lmb_bin[];
+extern u32 size_lmb_bin;
+static u32 handler_given;
+
+static const char* give_handler(u32 at) {
+    volatile u32* const iop = (volatile u32*)0xBC000000;
+    volatile u32* const server = (volatile u32*)(0xBC000000 + ((u32)loader_client.server & 0x1FFFFC));
+    const char* problem = 0;
+    const u32 status = kernel_mode();
+    u32 table = 0;
+    // The module loader's table of what it gives: its name after a version, then the functions
+    for (u32 i = 0; i < 0x200000 / 4 - 16 && !table; ++i) {
+        if (iop[i + 3] == 0x6C646F6D && iop[i + 4] == 0x0064616F && iop[i + 5] - 1 < 0x1FFFFF && !(iop[i + 5] & 3)) { // "modload"
+            table = i;
+        }
+    }
+    u32 functions = 0;
+    while (table && functions < 16 && iop[table + 5 + functions] - 1 < 0x1FFFFF) {
+        ++functions;
+    }
+    if ((u32)server[0] != (u32)LOADING_SERVICE) {
+        problem = "the loading service isn't where it said, for";
+    } else if (functions < 11) {
+        problem = "the IOP's module loader can't load from memory, for";
+    } else {
+        volatile u8* const to = (volatile u8*)(0xBC000000 + at);
+        for (u32 i = 0; i < size_lmb_bin; ++i) {
+            to[i] = lmb_bin[i];
+        }
+        volatile u32* const words = (volatile u32*)to;
+        words[0] = server[1];
+        words[1] = iop[table + 5 + 10]; // LoadModuleBuffer
+        words[2] = iop[table + 5 + 8];  // StartModule
+        server[1] = at + 20;
+        handler_given = at;
+    }
+    mode_back(status);
+    return problem;
+}
+
 static void give_up(const char* why) {
     say("stay: gave up, ");
     say(why);
     say(" ");
     say(this_module()->name);
+    say(" while ");
+    say(names[state]);
     say("\n");
+    if (handler_given) { // How far the IOP got in the handler it was given, and what the last step gave
+        const u32 status = kernel_mode();
+        const volatile u32* const words = (const volatile u32*)(0xBC000000 + handler_given);
+        const u32 reached = words[3], last = words[4], is = ((const volatile u32*)(0xBC000000 + ((u32)loader_client.server & 0x1FFFFC)))[1];
+        mode_back(status);
+        say("stay: the handler given reached ");
+        say_number(reached);
+        say(", the last step gave ");
+        say_number(last);
+        say(", and the service's handler is ");
+        say_number(is);
+        say("\n");
+    }
     state = GAVE_UP;
 }
 
@@ -252,14 +340,21 @@ static void load_modules(void) {
         // The bytes go as they are, and are there before the call that starts them
         struct Transfer transfer = {(void*)now->at, (void*)module_at, (s32)((now->size + 15) & ~15u), 0};
         stay_set_dma(&transfer, 1);
-        struct Load* asked = PAST_CACHE(&load);
-        asked->at = module_at;
-        asked->arguments_size = (s32)now->arguments_size;
-        for (u32 i = 0; i < now->arguments_size && i < sizeof asked->arguments; ++i) {
-            asked->arguments[i] = ((const char*)now->arguments_at)[i];
+        send_load();
+    } else if (state == LOADING && !handler_given && module == 0 && ticks - since >= QUICK && ANSWER(loaded) == NO_ANSWER) {
+        // The first module unanswered for three seconds: a service that hasn't the call
+        say("stay: the loading service doesn't answer a load from memory: giving it a handler that does\n");
+        ((s32*)PAST_CACHE(memory))[0] = (s32)((size_lmb_bin + 15) & ~15u);
+        call(&memory_client, GIVE_MEMORY, memory, 16, handler_at, 16);
+        state = ASKING_FOR_HANDLER, since = ticks;
+    } else if (state == ASKING_FOR_HANDLER && ANSWER(handler_at) != NO_ANSWER) {
+        const u32 at = (u32)ANSWER(handler_at);
+        const char* problem = at ? give_handler(at) : "the IOP had no memory for a handler, for";
+        if (problem) {
+            give_up(problem);
+            return;
         }
-        call(&loader_client, LOAD_FROM_MEMORY, &load, sizeof load, loaded, 8);
-        state = LOADING, since = ticks;
+        send_load();
     } else if (state == LOADING && ANSWER(loaded) != NO_ANSWER) {
         say("stay: loaded ");
         say(now->name);
@@ -281,7 +376,8 @@ static void load_modules(void) {
         }
     } else if ((state == BINDING_MEMORY || state == BINDING_LOADER) && ticks - since >= PATIENCE) {
         state = WAITING, since = ticks; // A bind sent too soon is lost: again
-    } else if ((state == ASKING_MEMORY || state == LOADING || state == FREEING) && ticks - since >= LONG) {
+    } else if ((state == ASKING_MEMORY || state == LOADING || state == FREEING || state == ASKING_FOR_HANDLER) &&
+               ticks - since >= LONG) {
         give_up("no answer for");
     }
 }
@@ -355,11 +451,9 @@ static void answer_request(void) {
         // A handler is called as a program is, with interrupts off: the kernel's side of
         // memory is reached by saying so in the status register, as a program may, and
         // unsaying it after
-        u32 status;
-        __asm__ volatile("mfc0 %0, $12" : "=r"(status));
-        __asm__ volatile("mtc0 %0, $12\n sync.p" : : "r"(status & ~0x18u));
+        const u32 status = kernel_mode();
         access(at, asked->what == 1 ? asked->data : reply->data, width, count, asked->what == 1);
-        __asm__ volatile("mtc0 %0, $12\n sync.p" : : "r"(status));
+        mode_back(status);
         reply->status = OK;
         reply->length = asked->what == 1 ? 0 : length;
     }

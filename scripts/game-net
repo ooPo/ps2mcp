@@ -190,6 +190,8 @@ def inside(name, seconds, image, launch):
     last = int(fields[-1].split("stay: field ")[1].split()[0], 16) / 59.94 if fields else 0
     print(f"{name}:")
     print("  modules: " + (", ".join(modules) or "none loaded"))
+    if any("giving it a handler" in line for line in lines):
+        print("  the part gave the IOP's loading service a handler of its own for a load from memory")
     for line in lines:
         if "SMAP: 100" in line or "SMAP: 10Base" in line:
             print("  the driver: " + line.split("SMAP: ")[1].strip())
