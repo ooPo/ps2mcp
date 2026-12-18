@@ -448,6 +448,28 @@ A game's IOP is the game's. The controller's hook, the console's device taken ov
 the handlers for a bad address are still put in beside a game, and each is a thing of the
 same kind to suspect first when a game misbehaves.
 
+**Ten minutes of each of the seven** (`scripts/game-net ... --launch --seconds 600`,
+2026-12-18). ps2mcp.irx now says the IOP's free memory in HELLO (`iop_free`,
+`iop_free_piece`), which the host may ask again, and the script asks every five seconds.
+Every game ran to the end with the part called throughout, and every read and write a
+second apart was right: none wrong in 268 to 2,172 of each.
+
+| Game | Reads and writes right | The IOP's free memory, KB: in all, largest piece |
+|---|---|---|
+| Final Fantasy X, its 105 steps come | 2,172 | 107, 79, the same from first to last |
+| Ōkami | 1,016 | 462, 437, the same |
+| Shadow of the Colossus | 1,388 | 137, 108, the same |
+| Jak and Daxter | 755 | 60, 35, the same |
+| Tekken 5 | 2,013 | 78, 50, the same |
+| Katamari Damacy, its 212 steps come | 1,365 | 659, 632 at first and last; least 528, 501 |
+| Disgaea | 268 | 72, 30, the same |
+
+These are more than the earlier runs had free: no asker is loaded (18 KB), and ps2mcp.irx
+takes no timer. **Only Katamari Damacy's changed in ten minutes**, and it has the most to
+spare. But only Final Fantasy X and Katamari Damacy have steps that play them; the other
+five sit at their titles and opening films, where a game asks nothing new of its IOP. What
+Jak and Daxter or Disgaea ask for when a level loads isn't seen here.
+
 **When a game won't have it** nothing on the console is left to say so: the loader has
 gone, and the part has no way to the host but the modules that didn't load. So the host
 says what it saw. `start_game` notes when the ps2mcp that was there stopped answering,

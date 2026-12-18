@@ -90,6 +90,7 @@ revision of the hardware from another, and a line costs it a `sprintf`:
 | `drive_controller` | The drive controller's version: `1.2.4` |
 | `iop_prid` | The IOP's processor revision |
 | `ee_ram`, `iop_ram` | Bytes of memory |
+| `iop_free`, `iop_free_piece` | Bytes of the IOP's memory nothing has, at this HELLO: in all, and in the largest piece. A HELLO may be sent again for them |
 | `program` | `running`, if a program an earlier session left has the EE: the line is there only then |
 | `max_payload` | The most payload the target takes or sends in a frame, if that's less than 16 MiB. The host splits what it reads and writes of memory to fit |
 | `mode` | `game` from a target that's beside a game it was asked to start, and able to do less. Otherwise absent |

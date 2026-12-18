@@ -28,6 +28,7 @@ import asyncio
 import concurrent.futures
 import os
 import pathlib
+import struct
 import subprocess
 import sys
 import time
@@ -105,6 +106,7 @@ async def ask(emulator, image, launch):
         said.append(f"the host: a read through the EE FAILED: {error}")
     right = wrong = ee_right = ee_wrong = 0
     failure = None
+    free = []  # The IOP's free memory at each asking, in all and in its largest piece
     while emulator.poll() is None:
         try:
             got = await session.read(p.Space.IOP, 0x1FC00000 + 64 * (right % 1000), 0, 64)
@@ -118,6 +120,11 @@ async def ask(emulator, image, launch):
                 ee_right += 1
             else:
                 ee_wrong += 1
+            if right % 5 == 1:
+                hello = await session.request(p.Type.HELLO, struct.pack("<HH", *p.VERSION))
+                identity = p.parse_identity(hello[p.HELLO_REPLY.size:])
+                if "iop_free" in identity:
+                    free.append((int(identity["iop_free"]), int(identity["iop_free_piece"])))
         except (TimeoutError, ConnectionError, RuntimeError) as error:
             if emulator.poll() is None:
                 failure = str(error)
@@ -126,6 +133,10 @@ async def ask(emulator, image, launch):
     said.append(f"the host: a second apart, {right} small reads through the IOP right and {wrong} wrong, "
                 f"{ee_right} writes to the EE read back right and {ee_wrong} wrong"
                 + (f", until one FAILED: {failure}" if failure else ", to the run's end"))
+    if free:
+        said.append(f"the host: the IOP's free memory, asked {len(free)} times: first {free[0][0]:,} in all and {free[0][1]:,} in "
+                    f"its largest piece, last {free[-1][0]:,} and {free[-1][1]:,}, least {min(f[0] for f in free):,} and "
+                    f"{min(f[1] for f in free):,}")
     return said
 
 

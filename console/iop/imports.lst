@@ -15,6 +15,8 @@ sysclib_IMPORTS_end
 
 sysmem_IMPORTS_start
 I_QueryMemSize
+I_QueryTotalFreeMemSize
+I_QueryMaxFreeMemSize
 sysmem_IMPORTS_end
 
 thbase_IMPORTS_start

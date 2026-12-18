@@ -1259,7 +1259,8 @@ static int answer(int type, int length) {
         return 16 + sprintf((char *)reply.body + 16,
                             "stub=ps2mcp " VERSION "\niop_prid=0x%08x\niop_ram=%u\nmax_payload=%u\n"
                             "model=%s\nromver=%s\ndrive_controller=%d.%d.%d\n"
-                            "ee_prid=0x%08x\nee_fcr0=0x%08x\ngs_revision=0x%02x\ngs_id=0x%02x\n%s"
+                            "ee_prid=0x%08x\nee_fcr0=0x%08x\ngs_revision=0x%02x\ngs_id=0x%02x\n"
+                            "iop_free=%u\niop_free_piece=%u\n%s"
 #ifdef GAME
                             "mode=game\n" // beside a game, with what the part that stays does of the EE's side
 #endif
@@ -1267,6 +1268,7 @@ static int answer(int type, int length) {
                             processor_id(), (unsigned int)QueryMemSize(), MAX_PAYLOAD, console.model,
                             console.romver, console.drive[0], console.drive[1], console.drive[2],
                             ee_says[0], ee_says[1], ee_says[2], ee_says[3],
+                            (unsigned int)QueryTotalFreeMemSize(), (unsigned int)QueryMaxFreeMemSize(),
                             ee_buffer && !ee_idle ? "program=running\n" : "");
     }
     case P2MC_PING:
