@@ -1563,8 +1563,13 @@ int _start(int argc, char *argv[]) {
     if (argc >= 6)
         ee_memory = (void *)strtoul(argv[5], NULL, 16);
 
+    // Beside a game neither: a timer taken and set counting is one the game may be using
+    // (Tekken 5's IOP answered nothing more once it was), no sequence is offered there to
+    // time with it, and the SPU2 is on the bus as the game has put it.
+#ifndef GAME
     sequence_setup();
     spu2_map();
+#endif
     send_lock = semaphore(1);
     call_lock = semaphore(1);
     call_done = semaphore(0);

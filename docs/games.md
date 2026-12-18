@@ -339,7 +339,8 @@ the asker's rounds came back right throughout (210 to 231 rounds in the six that
 the end).
 
 - **Tekken 5:** every module loaded, ps2mcp.irx among them, and then the part gave up
-  waiting for an answer about it. The asker never loaded. Not looked into yet.
+  waiting for an answer about it. The asker never loaded. (Found later the same day: the
+  timer ps2mcp.irx took, below.)
 - Gran Turismo 4 and Tekken Tag are as before: the one starts its main program at 5 s,
   the other's old loading service refuses a module from memory.
 - The adapter's drivers weren't resident in these runs: the emulator had no adapter then,
@@ -432,6 +433,20 @@ Jak and Daxter was refused at first. Its program has a part at 0x1DE7E80, above 
 loader is linked, and the rule was the starter's: nothing of the file above one's own
 start. The memory between the loader's heap and its stack is free, and the rule is now
 what it says in 1.
+
+**Tekken 5, found the same day.** Every module loaded and then the IOP answered nothing
+more, the part's own next call to it included. With ps2mcp.irx made to do nothing as it
+started, all was well; putting its start back a piece at a time, it was the hardware timer
+it takes and sets counting freely, to time sequences by. What Tekken 5 does with that
+timer wasn't looked at. The build for a game offers no sequences, so it takes no timer
+now, and it leaves the SPU2's place on the bus as the game has put it. **With that Tekken
+5 is the seventh:** asked for under the loader, it answered from beside the game 53 s
+later and 422 reads and writes a second apart were right to the end. The other six were
+as before in the same run, and the three left are Gran Turismo 4, Tekken Tag and Sonic.
+
+A game's IOP is the game's. The controller's hook, the console's device taken over and
+the handlers for a bad address are still put in beside a game, and each is a thing of the
+same kind to suspect first when a game misbehaves.
 
 **What isn't there:** a way back to the full ps2mcp but the console's reset; a word to the
 host when the game won't have it, which today is only nothing answering; and the things
