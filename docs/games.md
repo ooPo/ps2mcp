@@ -258,6 +258,46 @@ about 300 KB and whatever a connection asks for.
   minutes, to a title screen or just past for most; a level's sounds may ask for more.
   And the two games that start another program were measured only before it.
 
+## The plan for a monitor that fits beside a game
+
+*Agreed 2026-12-18.* What ps2mcp's take today, in KB: ps2ip 154 (86 of code, 66 of buffers
+and tables), ps2mcp.irx 113 (15 of code, 56 of buffers, 40 of stacks for five threads),
+netman 12, smap 11, ps2dev9 8, ioptrap 3: about 300 on a console.
+
+| Piece | Now | For a game | How |
+|---|---|---|---|
+| ps2dev9, smap, netman | 32 | 32 | PS2SDK's, as built |
+| The network stack | 154 | 12, a guess: 8 to 16 | A piece of our own for the one thing ps2mcp uses, a TCP connection it listens for: ARP answered, IPv4, one connection, nothing put back together or kept out of order. It gives the nine functions ps2mcp.irx imports under ps2ip's name, so ps2mcp.irx is the same over either |
+| ps2mcp.irx | 113 | 49, measured | Its build for a game, below |
+| ioptrap | 3 | 3 | Kept, so a bad address on the IOP is a FAULT and not the IOP's end |
+| | **about 300** | **about 96** | Against 120 aimed at and 170 in the tightest game |
+
+The wire protocol and the host stay as they are: a UDP link would be smaller still and
+would change both.
+
+The order: ps2mcp.irx's build for a game (done, below); the network piece, written to be
+compiled for a PC too and tried there against packets made for it, since the emulator has
+no adapter; both loaded by the part beside the ten games; and only then the network piece
+on a console, in ordinary use under the loader with no game, in ps2ip's place.
+
+### ps2mcp.irx for a game (`-DGAME`, `build/console/ps2mcp-game.irx`)
+
+- A payload of 4 KB at most where it was 16, which the host is told in HELLO as it always
+  was: three buffers of 4 KB for three of 16, and 1 KB for what's printed where it was 4.
+- No RUN, and no `host:` or `ps2mcp:` device: a game that's running has no use for them,
+  and HELLO's capabilities say so. Their thread, the runner, goes with them, and the other
+  four have 14 KB of stacks between them where the five had 40.
+- The rest as it is: memory on both sides, the controller, sequences, what's printed.
+
+Its code, data and zeroed memory are 28 KB where they were 71. **On a game's IOP it takes
+48,640 bytes where it took 112,896:** free memory in Ōkami and in Katamari Damacy was
+217,856 less with netman, ps2ip, ioptrap and it loaded than with none, and the other three
+take 169,216. In both games all loaded and stayed, and the asker's rounds came back right.
+
+That's 20 KB more than its size, of which the stacks are 14. The rest isn't accounted for.
+**The stacks' sizes are untried:** nothing connects to it in the emulator, so no thread
+has run its deepest. They're to be looked at when the network piece carries a connection.
+
 ## The work it means here
 
 | | What | Open |

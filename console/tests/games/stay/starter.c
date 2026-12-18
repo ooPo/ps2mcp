@@ -2,7 +2,8 @@
 // Emotion's emulator under Sony's BIOS, for scripts/game-stay. It reads the disc's
 // SYSTEM.CNF for the game's program, loads that where it asks to be, puts the part under
 // it at 0xD0000 with the modules it will have the IOP load from 0x91000 (ps2mcp's six, as
-// the loader has them inside it, and the trial's asker) and a table of them, and starts the
+// the loader has them inside it but for ps2mcp.irx, which is its build for a game, and the
+// trial's asker) and a table of them, and starts the
 // game by ExecPS2 through the part's way in. It's linked high in memory, at 0x1F00000. A large
 // game's program reaches there, with memory it wants cleared: the starter loads what's
 // under itself, and leaves the clearing of what isn't, and the start, to a few
@@ -16,8 +17,8 @@
 
 extern unsigned char stay_bin[], answer_irx[], go_bin[];
 extern unsigned int size_stay_bin, size_answer_irx, size_go_bin;
-extern unsigned char dev9_irx[], netman_irx[], smap_irx[], ps2ip_irx[], ioptrap_irx[], ps2mcp_irx[];
-extern unsigned int size_dev9_irx, size_netman_irx, size_smap_irx, size_ps2ip_irx, size_ioptrap_irx, size_ps2mcp_irx;
+extern unsigned char dev9_irx[], netman_irx[], smap_irx[], ps2ip_irx[], ioptrap_irx[], ps2mcp_game_irx[];
+extern unsigned int size_dev9_irx, size_netman_irx, size_smap_irx, size_ps2ip_irx, size_ioptrap_irx, size_ps2mcp_game_irx;
 extern char _ftext[];
 
 // What's under where programs load, from the kernel's end: the mailbox and the answer's
@@ -147,7 +148,7 @@ int main(void) {
     add("smap", smap_irx, size_smap_irx, 0);
     add("ps2ip", ps2ip_irx, size_ps2ip_irx, 0);
     add("ioptrap", ioptrap_irx, size_ioptrap_irx, 0);
-    add("ps2mcp", ps2mcp_irx, size_ps2mcp_irx, arguments());
+    add("ps2mcp", ps2mcp_game_irx, size_ps2mcp_game_irx, arguments());
 #else
     (void)arguments;
 #endif

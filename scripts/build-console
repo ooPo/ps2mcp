@@ -30,6 +30,13 @@ irx() {
 }
 
 irx ps2mcp console/iop/ps2mcp.c console/iop/imports.lst $out/ps2mcp.irx
+# The module for the IOP of a game: smaller, with what a running game has no use for left out,
+# which leaves functions unused.
+plain=$iop; iop="$iop -DGAME -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable"
+irx ps2mcp-game console/iop/ps2mcp.c console/iop/imports.lst $out/ps2mcp-game.irx
+iop=$plain
+bin2c $out/ps2mcp-game.irx $out/ps2mcp_game_irx.c ps2mcp_game_irx
+mipsel-none-elf-size $out/ps2mcp.iop.elf $out/ps2mcp-game.iop.elf
 irx hello_iop console/tests/hello_iop.c console/tests/hello_iop.lst $out/tests/hello_iop.irx
 
 bin2c $PS2SDK/iop/irx/ps2dev9.irx $out/dev9_irx.c dev9_irx

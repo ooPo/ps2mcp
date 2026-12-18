@@ -19,6 +19,12 @@
 // hands a reply to a host: request to the thread waiting for it. The runner does RUN, which
 // can't be done on the listener: loading a program reads host: files, whose replies the
 // listener has to be free to read. The talker sends what tty: has been given.
+//
+// Built with -DGAME it's the module for a game's IOP, where most games leave under 200 KB
+// (docs/games.md): a quarter of the payload, so its three buffers are 4 KB each, no RUN and
+// no host: or ps2mcp: device, which a game that's running has no use for, and so no
+// runner, and smaller stacks. The rest is as it is: memory on both sides, the controller,
+// sequences, and what the game prints.
 
 #include <cdvdman.h>
 #include <intrman.h>
@@ -47,10 +53,15 @@
 IRX_ID(MODNAME, 1, 0);
 
 // The most payload a frame carries either way. The host is told, and asks for no more.
+#ifdef GAME
+#define MAX_PAYLOAD 4096
+#define TTY_RING 1024
+#else
 #define MAX_PAYLOAD 16384
+#define TTY_RING 4096
+#endif
 #define FILE_CHUNK 8192
 #define RUN_MAX 512
-#define TTY_RING 4096
 
 static unsigned char request[MAX_PAYLOAD] __attribute__((aligned(4)));
 
@@ -1232,8 +1243,11 @@ static int answer(int type, int length) {
             return P2MC_BAD_REQUEST;
         words[0] = P2MC_VERSION_MAJOR | P2MC_VERSION_MINOR << 16;
         words[1] = P2MC_KIND_CONSOLE;
-        words[2] = (ee_memory ? P2MC_CAP_MEMORY_EE | P2MC_CAP_SEQUENCE | P2MC_CAP_CALL | P2MC_CAP_SCREENSHOT | P2MC_CAP_DISPLAY | P2MC_CAP_DEBUG : 0) | P2MC_CAP_PAD | P2MC_CAP_MEMORY_IOP | P2MC_CAP_LIVE | P2MC_CAP_RUN_IOP | P2MC_CAP_RUN_EE |
-                   P2MC_CAP_HOST_FILES | P2MC_CAP_RESET | (ee_buffer ? P2MC_CAP_HAND_OVER | P2MC_CAP_REBOOT : 0) | (sequence_clock ? P2MC_CAP_SEQUENCE_IOP : 0);
+        words[2] = (ee_memory ? P2MC_CAP_MEMORY_EE | P2MC_CAP_SEQUENCE | P2MC_CAP_CALL | P2MC_CAP_SCREENSHOT | P2MC_CAP_DISPLAY | P2MC_CAP_DEBUG : 0) | P2MC_CAP_PAD | P2MC_CAP_MEMORY_IOP | P2MC_CAP_LIVE |
+#ifndef GAME
+                   P2MC_CAP_RUN_IOP | P2MC_CAP_RUN_EE | P2MC_CAP_HOST_FILES |
+#endif
+                   P2MC_CAP_RESET | (ee_buffer ? P2MC_CAP_HAND_OVER | P2MC_CAP_REBOOT : 0) | (sequence_clock ? P2MC_CAP_SEQUENCE_IOP : 0);
         words[3] = 0;
         console_gather();
         return 16 + sprintf((char *)reply.body + 16,
@@ -1341,7 +1355,12 @@ static void serve(int sock) {
                 continue;
             if (header.type == P2MC_RUN) {
                 // The runner's, which answers it when it's done.
+#ifdef GAME
+                result = P2MC_UNSUPPORTED;
+                if (0) {
+#else
                 if (run_busy) {
+#endif
                     result = P2MC_BUSY;
                 } else if (header.length < 5 || header.length > RUN_MAX) {
                     result = P2MC_BAD_REQUEST;
@@ -1556,6 +1575,12 @@ int _start(int argc, char *argv[]) {
     AddDrv(&tty_device);
     open("tty00:", O_RDONLY);
     open("tty00:", O_WRONLY);
+#ifdef GAME
+    if (start_thread(listener, 0x40, 0x1000) < 0 || start_thread(server, 0x40, 0x2000) < 0 ||
+        start_thread(talker, 0x44, 0x1000) < 0 || start_thread(watcher, 0x46, 0x800) < 0)
+        return MODULE_NO_RESIDENT_END;
+    return MODULE_RESIDENT_END;
+#endif
     DelDrv("host");
     AddDrv(&host_device);
     AddDrv(&control_device);
