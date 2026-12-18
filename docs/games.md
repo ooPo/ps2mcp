@@ -733,11 +733,68 @@ console with no adapter. The game would then find no adapter, ps2mcp's own `dev9
 find the name free, and the rest would go as in the other nine. It would cost the game
 its network play while ps2mcp is beside it, and it means being on the loading service
 within the first seconds of an IOP, where the part now waits twenty for it to settle.
-None of that needs the emulator's adapter to be any better than it is. Not built: it's
-Naomi's to say.
+None of that needs the emulator's adapter to be any better than it is.
+
+### ps2mcp's driver for the bay in place of a game's, and the game's Ethernet driver refused (2026-12-18, the emulator)
+
+Naomi's choice, over refusing the game's `DEV9.IRX`: the bay's driver is one both sides
+can share, since PS2SDK's has Sony's name, version and functions and two more, so a
+game's other modules for the bay find what they ask for. What can't be shared is the
+Ethernet driver above it, one chip with one set of tables and interrupts, and the two
+answer to different network stacks. So the game's is refused, and the game has no
+network while ps2mcp is beside it.
+
+**The part's handler is now in front of every game's loading service**, not only an early
+game's, from within a second of an IOP coming up (`console/game/lmb.S`):
+
+- A load by name of a file with `DEV9.IRX` in its name is answered by loading ps2mcp's
+  `dev9`, whose bytes the part has left in the IOP's memory, once. The part takes them
+  back after the settling, and loads its own `dev9` then only if the game never asked.
+- A load by name of a file with `SMAP.IRX` in its name is answered as a module that
+  started and left, with nothing loaded. That's the name of Gran Turismo 4's Ethernet
+  driver, which it loads after the list above was taken.
+- A load from memory is answered by the handler where the service hasn't the call, as
+  before, and every other call goes on to the service's own.
+
+**Two forms of this stopped the game, and say what's safe.**
+- *The part acting within a second of a program's start.* The program was about to
+  restart the IOP, and what was asked of an IOP then stopped the restart. The part is
+  early only on an IOP it has just seen come up; after a program's start, as at the
+  first, it waits the twenty seconds.
+- *The part loading its `dev9` itself, early.* A call of the part's to the loading
+  service fell across the game's own, which were going one after another through the
+  same service: a service has one place for what's sent it, and a program's library
+  sends one call at a time, which the part's calls go round. So the loading is done by
+  the handler, on the service's own thread, in the game's own turn. The part's one early
+  call is to the memory's service, for the two pieces it leaves.
+
+**PS2SDK's netman registers a second library, `netdev`**, the name of the library of
+Sony's stack that an Ethernet driver registers with, so a driver written for Sony's can
+be used with it. Gran Turismo 4's `INET.IRX` has a `netdev` there first, netman's
+registering fails, and netman leaves, which is why it had always left in this game and
+taken the modules after it with it. Nothing of ps2mcp's uses that library, so in the copy
+a game's IOP is given, the name is changed in the table that gives it
+(`game_rename_netdev()`).
+
+**All ten games answer** in `scripts/game-net --launch --seconds 150`. Gran Turismo 4:
+ps2mcp's `dev9` in place of the game's, one file refused, 160 reads and writes right and
+none wrong, 644 KB of the IOP free, and its 20 steps come as without ps2mcp. The other
+nine as they were; none asks for a `dev9` or an Ethernet driver of its own.
+
+What isn't known: what the game does in its network menus with its driver refused; a
+game that wants `dev9` for a hard disk, which should find ps2mcp's as good as its own and
+hasn't been tried; and whether one early call to the memory's service can fall across a
+game's own, which none of the ten showed.
 
 **What isn't there:** a way back to the full ps2mcp but the console's reset, and the
 things listed under what's still untried above.
+
+### A driver for both stacks, kept for if it's wanted
+
+*Decided 2026-12-18: not now.* A game with Sony's network stack could keep its network
+beside ps2mcp if one Ethernet driver served both: ps2mcp's, registered with Sony's
+`netdev` as well as with netman. Sony's side of that isn't in any public header, and
+would have to be learned from what a game's driver and its stack say to each other.
 
 ### Two ways to make it smaller, kept for if they're needed
 

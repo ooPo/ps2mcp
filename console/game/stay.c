@@ -48,8 +48,9 @@ enum {
     LOADING_SERVICE = (s32)0x80000006, LOAD_FROM_MEMORY = 6,
     NO_ANSWER = (s32)0xA5A5A5A5, // Left where a call's answer goes, to tell when one has come
     WITH_INTERRUPT = 0x44, // A transfer's flags for a command: PS2SDK's SIF_DMA_ERT | SIF_DMA_INT_O
-    PATIENCE = 300,               // Fields before a bind is tried again
-    QUICK = 180,                  // Fields the first module's load is given before the service is taken not to have the call
+    PATIENCE = 60,                // Fields before a bind is tried again
+    EARLY = 20,                   // Fields after the IOP is up before the first bind
+    QUICK = 180,                  // Fields a module's load is given before the service is taken not to have the call
     // SETTLE, from the build: fields after the IOP is up before the modules are loaded
     NO_FLAG = 600,                // Fields with the flag down before the IOP is taken to be up without it
     LONG = 1200,                  // Fields a module is given to start in
@@ -118,12 +119,13 @@ s32 stay_set_dma(struct Transfer* transfers, s32 count);
 s32 stay_get_reg(s32 number);
 
 extern u8 stay_entry[], stay_fixed_end[];
-enum { WAITING, BINDING_MEMORY, BINDING_LOADER, ASKING_MEMORY, LOADING, FREEING, SERVING, GAVE_UP, ASKING_FOR_HANDLER };
+enum { WAITING, BINDING_MEMORY, BINDING_LOADER, ASKING_MEMORY, LOADING, FREEING, SERVING, GAVE_UP, ASKING_FOR_HANDLER, SETTLING, ASKING_TO_LEAVE, TAKING_BACK };
 static const char* const names[] = {"waiting", "binding the memory's service", "binding the loading service",
                                     "asking for memory", "loading", "giving memory back", "serving", "gave up",
-                                    "asking for memory for a handler"};
+                                    "asking for memory for a handler", "letting the game settle",
+                                    "asking for memory to leave a driver in", "taking a driver back"};
 u32 stay_starts; // Programs started through the way in (entry.S)
-static u32 starts_seen;
+static u32 starts_seen, up_at, fresh, left;
 static u32 ticks, sum_at_first, modules_at_first, state, since, answered, loads, module, module_at, flag_was, flag_since;
 static struct Client memory_client __attribute__((aligned(64)));
 static struct Client loader_client __attribute__((aligned(64)));
@@ -136,6 +138,7 @@ static s32 given[4] __attribute__((aligned(64)));
 static s32 loaded[4] __attribute__((aligned(64)));
 static s32 freed[4] __attribute__((aligned(64)));
 static s32 handler_at[4] __attribute__((aligned(64)));
+static s32 left_at[4] __attribute__((aligned(64)));
 static u32 done[4] __attribute__((aligned(64)));
 #define ANSWER(to) (((volatile s32*)PAST_CACHE(to))[0])
 
@@ -261,6 +264,13 @@ extern u8 lmb_bin[];
 extern u32 size_lmb_bin;
 static u32 handler_given;
 
+// A game's own files that are answered as modules that left (lmb.S): its driver for the
+// network adapter's Ethernet, which ps2mcp's own has. The game then finds no network, and
+// that's the price of ps2mcp beside it. Twelve bytes each with the end.
+// The first is the game's driver for the bay, which ps2mcp's goes in place of.
+static const char refused[][12] = {"DEV9.IRX", "SMAP.IRX"};
+static u32 can_answer_six, answers_six;
+
 static const char* give_handler(u32 at) {
     volatile u32* const iop = (volatile u32*)0xBC000000;
     volatile u32* const server = (volatile u32*)(0xBC000000 + ((u32)loader_client.server & 0x1FFFFC));
@@ -279,8 +289,6 @@ static const char* give_handler(u32 at) {
     }
     if ((u32)server[0] != (u32)LOADING_SERVICE) {
         problem = "the loading service isn't where it said, for";
-    } else if (functions < 11) {
-        problem = "the IOP's module loader can't load from memory, for";
     } else {
         volatile u8* const to = (volatile u8*)(0xBC000000 + at);
         for (u32 i = 0; i < size_lmb_bin; ++i) {
@@ -288,13 +296,58 @@ static const char* give_handler(u32 at) {
         }
         volatile u32* const words = (volatile u32*)to;
         words[0] = server[1];
-        words[1] = iop[table + 5 + 10]; // LoadModuleBuffer
-        words[2] = iop[table + 5 + 8];  // StartModule
-        server[1] = at + 20;
+        can_answer_six = functions >= 11;
+        if (can_answer_six) {
+            words[1] = iop[table + 5 + 10]; // LoadModuleBuffer
+            words[2] = iop[table + 5 + 8];  // StartModule
+        }
+        for (u32 name = 0; name < sizeof refused / sizeof refused[0] && name < 4; ++name) {
+            for (u32 i = 0; i < 12; ++i) {
+                to[24 + name * 12 + i] = (u8)refused[name][i];
+            }
+        }
+        server[1] = at + 84;
         handler_given = at;
     }
     mode_back(status);
     return problem;
+}
+
+// The word of the handler given that has it answer a load from memory itself
+static void answer_six(void) {
+    const u32 status = kernel_mode();
+    ((volatile u32*)(0xBC000000 + handler_given))[5] = 1;
+    mode_back(status);
+    answers_six = 1;
+}
+
+// ps2mcp's driver for the bay, left in the IOP's memory for the handler given to load in
+// place of a game's own
+static void leave_ours(u32 at) {
+    const u32 status = kernel_mode();
+    ((volatile u32*)(0xBC000000 + handler_given))[19] = at;
+    mode_back(status);
+}
+
+// Takes it back: the module's number if the handler loaded it, 0 if it wasn't asked for
+static u32 take_ours_back(void) {
+    const u32 status = kernel_mode();
+    volatile u32* const words = (volatile u32*)(0xBC000000 + handler_given);
+    words[19] = 0;
+    const u32 is = words[20];
+    mode_back(status);
+    return is;
+}
+
+// How many loads the handler given has answered as modules that left
+static u32 refusals(void) {
+    if (!handler_given) {
+        return 0;
+    }
+    const u32 status = kernel_mode();
+    const u32 count = ((volatile u32*)(0xBC000000 + handler_given))[18];
+    mode_back(status);
+    return count;
 }
 
 static void give_up(const char* why) {
@@ -324,15 +377,69 @@ static void give_up(const char* why) {
 // The modules, one step a field at most
 static void load_modules(void) {
     const struct Module* const now = this_module();
-    if (state == WAITING && ticks - since >= SETTLE) {
-        say(sum_of_modules() == modules_at_first ? "stay: the modules are whole\n" : "stay: the modules are WRITTEN OVER\n");
+    const u32 count = ((const struct Table*)TABLE)->count;
+    // Early only on an IOP seen to come up: one that's been there a while may be about to
+    // be restarted by a program just started, and what's asked of it then stops the restart
+    if (state == WAITING && ticks - since >= (fresh ? EARLY : SETTLE)) {
         bind(&memory_client, MEMORY_SERVICE);
         state = BINDING_MEMORY, since = ticks;
     } else if (state == BINDING_MEMORY && memory_client.server) {
         bind(&loader_client, LOADING_SERVICE);
         state = BINDING_LOADER, since = ticks;
     } else if (state == BINDING_LOADER && loader_client.server) {
-        ask_memory(); // From the first module, or where a program's start broke in
+        if (handler_given) {
+            state = SETTLING, since = ticks; // A program's start broke in: nothing new for this IOP
+        } else {
+            ((s32*)PAST_CACHE(memory))[0] = (s32)((size_lmb_bin + 15) & ~15u);
+            call(&memory_client, GIVE_MEMORY, memory, 16, handler_at, 16);
+            state = ASKING_FOR_HANDLER, since = ticks;
+        }
+    } else if (state == ASKING_FOR_HANDLER && ANSWER(handler_at) != NO_ANSWER) {
+        const u32 at = (u32)ANSWER(handler_at);
+        const char* problem = at ? give_handler(at) : "the IOP had no memory for a handler, for";
+        if (problem) {
+            give_up(problem);
+            return;
+        }
+        say("stay: the loading service has the part's handler in front of it\n");
+        // The bay's driver is left with the handler now, for if the game asks for its own,
+        // and everything is loaded once the game has settled
+        if (can_answer_six && module == 0 && count && now->name[0] == 'd' && now->name[1] == 'e' && now->name[2] == 'v' && now->name[3] == '9') {
+            ((s32*)PAST_CACHE(memory))[0] = (s32)now->size;
+            call(&memory_client, GIVE_MEMORY, memory, 16, left_at, 16);
+            state = ASKING_TO_LEAVE, since = ticks;
+        } else {
+            state = SETTLING, since = ticks;
+        }
+    } else if (state == ASKING_TO_LEAVE && ANSWER(left_at) != NO_ANSWER) {
+        left = (u32)ANSWER(left_at);
+        if (left) {
+            struct Transfer transfer = {(void*)now->at, (void*)left, (s32)((now->size + 15) & ~15u), 0};
+            stay_set_dma(&transfer, 1);
+            leave_ours(left);
+        }
+        state = SETTLING, since = ticks;
+    } else if (state == SETTLING && ticks - up_at >= SETTLE && left) {
+        // What was left is taken back and its memory given back. If the handler loaded it,
+        // the bay's driver is in and the rest follow.
+        const u32 is = take_ours_back();
+        if (is) {
+            say("stay: the game asked for its own driver for the bay and was given ps2mcp's, ");
+            say_number(is);
+            say("\n");
+            module = 1;
+        }
+        ((s32*)PAST_CACHE(memory))[0] = (s32)left;
+        call(&memory_client, FREE_MEMORY, memory, 16, freed, 16);
+        left = 0;
+        state = TAKING_BACK, since = ticks;
+    } else if ((state == SETTLING && ticks - up_at >= SETTLE) || (state == TAKING_BACK && ANSWER(freed) != NO_ANSWER)) {
+        say(sum_of_modules() == modules_at_first ? "stay: the modules are whole\n" : "stay: the modules are WRITTEN OVER\n");
+        if (module < count) {
+            ask_memory(); // From the next module, or where a program's start broke in
+        } else {
+            module = 0, ++loads, state = SERVING;
+        }
     } else if (state == ASKING_MEMORY && ANSWER(given) != NO_ANSWER) {
         module_at = (u32)ANSWER(given);
         if (!module_at) {
@@ -343,19 +450,10 @@ static void load_modules(void) {
         struct Transfer transfer = {(void*)now->at, (void*)module_at, (s32)((now->size + 15) & ~15u), 0};
         stay_set_dma(&transfer, 1);
         send_load();
-    } else if (state == LOADING && !handler_given && module == 0 && ticks - since >= QUICK && ANSWER(loaded) == NO_ANSWER) {
-        // The first module unanswered for three seconds: a service that hasn't the call
-        say("stay: the loading service doesn't answer a load from memory: giving it a handler that does\n");
-        ((s32*)PAST_CACHE(memory))[0] = (s32)((size_lmb_bin + 15) & ~15u);
-        call(&memory_client, GIVE_MEMORY, memory, 16, handler_at, 16);
-        state = ASKING_FOR_HANDLER, since = ticks;
-    } else if (state == ASKING_FOR_HANDLER && ANSWER(handler_at) != NO_ANSWER) {
-        const u32 at = (u32)ANSWER(handler_at);
-        const char* problem = at ? give_handler(at) : "the IOP had no memory for a handler, for";
-        if (problem) {
-            give_up(problem);
-            return;
-        }
+    } else if (state == LOADING && !answers_six && can_answer_six && ticks - since >= QUICK && ANSWER(loaded) == NO_ANSWER) {
+        // Unanswered for three seconds: a service that hasn't the call
+        say("stay: the loading service doesn't answer a load from memory: the part's handler does from now\n");
+        answer_six();
         send_load();
     } else if (state == LOADING && ANSWER(loaded) != NO_ANSWER) {
         say("stay: loaded ");
@@ -369,16 +467,16 @@ static void load_modules(void) {
         call(&memory_client, FREE_MEMORY, memory, 16, freed, 16);
         state = FREEING, since = ticks;
     } else if (state == FREEING && ANSWER(freed) != NO_ANSWER) {
-        if (++module < ((const struct Table*)TABLE)->count) {
+        ++module;
+        if (module < count) {
             ask_memory();
         } else {
-            module = 0;
-            ++loads;
-            state = SERVING;
+            module = 0, ++loads, state = SERVING;
         }
     } else if ((state == BINDING_MEMORY || state == BINDING_LOADER) && ticks - since >= PATIENCE) {
         state = WAITING, since = ticks; // A bind sent too soon is lost: again
-    } else if ((state == ASKING_MEMORY || state == LOADING || state == FREEING || state == ASKING_FOR_HANDLER) &&
+    } else if ((state == ASKING_MEMORY || state == LOADING || state == FREEING || state == ASKING_FOR_HANDLER ||
+                state == ASKING_TO_LEAVE || state == TAKING_BACK) &&
                ticks - since >= LONG) {
         give_up("no answer for");
     }
@@ -483,8 +581,9 @@ int stay_tick(int cause) {
         starts_seen = stay_starts;
         say("stay: the game started a program, and the part is called again\n");
         if (state != WAITING && state != SERVING && state != GAVE_UP) {
-            state = WAITING, since = ticks;
+            state = WAITING, since = ticks, up_at = ticks;
         }
+        fresh = 0;
     }
     // The flag is put up by the IOP's modules of a game's image, and an early game's put
     // none up: where it has been down for a good while, the IOP is taken to be up without it
@@ -496,8 +595,9 @@ int stay_tick(int cause) {
         if (state != WAITING) {
             say("stay: the IOP is restarted\n");
         }
-        state = WAITING, since = ticks;
-        module = 0, handler_given = 0; // Nothing of ours is on a new IOP
+        state = WAITING, since = ticks, up_at = ticks;
+        module = 0, handler_given = 0, answers_six = 0, left = 0; // Nothing of ours is on a new IOP
+        fresh = 1;
     } else {
         load_modules();
         if (state == SERVING) {
@@ -524,6 +624,8 @@ int stay_tick(int cause) {
                 say_number(tally[4 + i]);
             }
         }
+        say(", refused ");
+        say_number(refusals());
         say(sum() == sum_at_first ? " whole\n" : " WRITTEN OVER\n");
     }
     __asm__("sync.l; ei");

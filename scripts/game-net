@@ -195,8 +195,11 @@ def inside(name, seconds, image, launch):
     for line in lines:
         if "game: " in line and ("looked for" in line or "found in its memory" in line or "the kernel" in line):
             print("  the start: " + line.split("game: ")[1].strip())
-    if any("giving it a handler" in line for line in lines):
-        print("  the part gave the IOP's loading service a handler of its own for a load from memory")
+    if any("the part's handler does from now" in line for line in lines):
+        print("  the part's handler on the IOP's loading service answers a load from memory itself")
+    refused = [line.split(", refused ")[1].split()[0] for line in lines if "stay: field " in line and ", refused " in line]
+    if refused and int(refused[-1], 16):
+        print(f"  files of the game's answered as modules that left: {int(refused[-1], 16)}")
     for line in lines:
         if "SMAP: 100" in line or "SMAP: 10Base" in line:
             print("  the driver: " + line.split("SMAP: ")[1].strip())

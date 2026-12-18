@@ -210,6 +210,23 @@ static const char* game_hook(void) {
     return NULL;
 }
 
+// PS2SDK's netman registers two libraries: its own, and one named netdev, the name of the
+// library of Sony's network stack that an Ethernet driver registers with, so that a driver
+// written for Sony's can be used with it. A game with Sony's stack has a netdev already,
+// netman's second registering fails, and netman leaves (Gran Turismo 4: docs/games.md).
+// Nothing of ps2mcp's uses that second library, so in the copy the game's IOP is given its
+// name is changed, in the table that gives it. Called with netman the module just added.
+static void game_rename_netdev(void) {
+    const struct game_table* table = (const struct game_table*)GAME_TABLE_AT;
+    const struct game_module* module = &table->module[table->count - 1];
+    unsigned char* bytes = (unsigned char*)module->at;
+    for (unsigned int at = 0; at + 20 <= module->size; at += 4) {
+        if (*(unsigned int*)(bytes + at) == 0x41C00000 && !memcmp(bytes + at + 12, "netdev\0", 8)) {
+            memcpy(bytes + at + 12, "netmcp\0", 8);
+        }
+    }
+}
+
 // After game_check() has found nothing wrong. The addresses are the console's, its netmask
 // and its gateway, as text; extra is one more module for the IOP, or nothing.
 static void game_go(const char* const addresses[3], int how, const char* extra_name, const unsigned char* extra,
@@ -265,6 +282,7 @@ static void game_go(const char* const addresses[3], int how, const char* extra_n
         length += sprintf(to + length, "%x", GAME_MAILBOX) + 1;
         game_add("dev9", dev9_irx, size_dev9_irx, 0);
         game_add("netman", netman_irx, size_netman_irx, 0);
+        game_rename_netdev();
         game_add("smap", smap_irx, size_smap_irx, 0);
         game_add("mcpnet", mcpnet_irx, size_mcpnet_irx, 0);
         game_add("ioptrap", ioptrap_irx, size_ioptrap_irx, 0);
