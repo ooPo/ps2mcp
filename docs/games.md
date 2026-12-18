@@ -592,9 +592,15 @@ in the emulator, and the kernel's memory, the scratchpad, the ROM and two regist
 from there without a fault. The IOP's free memory was the same after as before, to the
 byte, and the game went on.
 
-Not tried there: a write of any kind; the registers past those two, and the GS's; the
-controller; a stay longer than this; the handler for an early loading service; and no
-other game or console.
+**Writes, for three minutes** (a third try agreed to). Four random bytes written through
+the EE to the part's own scratch at 0x90080 and read back, and 64 bytes of the IOP's
+memory read, once a second: 175 writes read back right and none wrong, 175 reads of the
+IOP the same each time, and the IOP's free memory the same at each of eighteen askings.
+The four bytes were put back as they were found.
+
+Not tried there: a write to anything but that scratch; the registers past those two, and
+the GS's; the controller; a stay of hours; the handler for an early loading service; and
+no other game or console.
 
 **What isn't there:** a way back to the full ps2mcp but the console's reset, and the
 things listed under what's still untried above.
