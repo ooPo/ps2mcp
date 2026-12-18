@@ -36,7 +36,22 @@ plain=$iop; iop="$iop -DGAME -Wno-unused-function -Wno-unused-variable -Wno-unus
 irx ps2mcp-game console/iop/ps2mcp.c console/iop/imports.lst $out/ps2mcp-game.irx
 iop=$plain
 bin2c $out/ps2mcp-game.irx $out/ps2mcp_game_irx.c ps2mcp_game_irx
-mipsel-none-elf-size $out/ps2mcp.iop.elf $out/ps2mcp-game.iop.elf
+# The network piece for the IOP of a game, in the place of ps2ip.irx: two sources and a table of
+# what it gives.
+net="-D_IOP -fno-builtin -G0 -Os -Wall -Werror -msoft-float -mno-explicit-relocs -std=gnu11 \
+    -I$PS2SDK/iop/include -I$PS2SDK/common/include -Iconsole/net"
+mipsel-none-elf-gcc $net -c console/net/net.c -o $out/mcpnet-net.o
+mipsel-none-elf-gcc $net -c console/net/module.c -o $out/mcpnet-module.o
+mipsel-none-elf-gcc $net -fno-toplevel-reorder -c console/net/exports.c -o $out/mcpnet-exports.o
+{ echo "#include \"irx_imports.h\""; cat console/net/imports.lst; } > $out/mcpnet-imports.c
+mipsel-none-elf-gcc $net -fno-toplevel-reorder -c $out/mcpnet-imports.c -o $out/mcpnet-imports.o
+mipsel-none-elf-gcc -T$PS2SDK/iop/startup/linkfile -Os -o $out/mcpnet.iop.elf $out/mcpnet-module.o $out/mcpnet-net.o \
+    $out/mcpnet-exports.o $out/mcpnet-imports.o -nostdlib -dc -r
+mipsel-none-elf-strip --strip-unneeded --remove-section=.pdr --remove-section=.comment \
+    --remove-section=.mdebug.abi32 --remove-section=.gnu.attributes -o $out/mcpnet.stripped.elf $out/mcpnet.iop.elf
+iopfixup --rb --irx1 --allow-zero-text -o $out/mcpnet.irx $out/mcpnet.stripped.elf
+bin2c $out/mcpnet.irx $out/mcpnet_irx.c mcpnet_irx
+mipsel-none-elf-size $out/ps2mcp.iop.elf $out/ps2mcp-game.iop.elf $out/mcpnet.iop.elf
 irx hello_iop console/tests/hello_iop.c console/tests/hello_iop.lst $out/tests/hello_iop.irx
 
 bin2c $PS2SDK/iop/irx/ps2dev9.irx $out/dev9_irx.c dev9_irx

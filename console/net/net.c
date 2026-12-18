@@ -471,17 +471,20 @@ void net_time(unsigned now) {
 // ---------------------------------------------------------------------------------------
 // The connection, for what uses it.
 
-void net_start(const unsigned char mac[6], const unsigned char address[4], unsigned short port) {
+void net_start(void) {
     for (u32 i = 0; i < sizeof net; ++i) {
         ((u8*)&net)[i] = 0;
     }
+}
+
+void net_is(const unsigned char mac[6], const unsigned char address[4], unsigned short port) {
     copy(net.mac, mac, 6);
     copy(net.address, address, 4);
     net.port = port;
-    net.first = get32(mac + 2);
+    net.first += get32(mac + 2);
 }
 
-void net_set_address(const unsigned char address[4]) { copy(net.address, address, 4); }
+int net_takes(void) { return net.state == CONNECTED && net.open && !net.closing; }
 
 int net_open(void) { return net.open; }
 int net_lost(void) { return net.lost; }
@@ -503,7 +506,7 @@ unsigned net_take(void* to, unsigned most) {
 }
 
 unsigned net_give(const void* from, unsigned size) {
-    if (net.state != CONNECTED || !net.open || net.closing) {
+    if (!net_takes()) {
         return 0;
     }
     const u32 room = NET_TO_SEND - (net.to_send_in - net.to_send_out), taken = size < room ? size : room;

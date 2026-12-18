@@ -21,9 +21,10 @@ enum {
     NET_TO_SEND = 4096,  // Bytes given and not yet acknowledged
 };
 
-// The address it answers to, the hardware's and the network's, and the port it listens on
-void net_start(const unsigned char mac[6], const unsigned char address[4], unsigned short port);
-void net_set_address(const unsigned char address[4]);
+// Before anything else, once. Then who it is: the address it answers to, the hardware's
+// and the network's, and the port it listens on, which may be said again when one changes.
+void net_start(void);
+void net_is(const unsigned char mac[6], const unsigned char address[4], unsigned short port);
 // Tells the wire who has the address, as a machine does when its link comes up
 void net_announce(void);
 // A frame that came, from its first byte
@@ -42,6 +43,8 @@ int net_ended(void);
 int net_lost(void);
 // Bytes to send: how many were taken, which is fewer when there's no room yet
 unsigned net_give(const void* from, unsigned size);
+// Whether bytes can be given at all: not once the connection is lost or hung up
+int net_takes(void);
 void net_hang_up(void);
 
 // What the machine gives it. Memory for a frame to send, NET_FRAME bytes, or 0 when there's

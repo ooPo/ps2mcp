@@ -267,17 +267,17 @@ netman 12, smap 11, ps2dev9 8, ioptrap 3: about 300 on a console.
 | Piece | Now | For a game | How |
 |---|---|---|---|
 | ps2dev9, smap, netman | 32 | 32 | PS2SDK's, as built |
-| The network stack | 154 | 12, a guess: 8 to 16 | A piece of our own for the one thing ps2mcp uses, a TCP connection it listens for: ARP answered, IPv4, one connection, nothing put back together or kept out of order. It gives the nine functions ps2mcp.irx imports under ps2ip's name, so ps2mcp.irx is the same over either |
+| The network stack | 154 | 33, measured (12 was the guess) | A piece of our own for the one thing ps2mcp uses, a TCP connection it listens for: ARP answered, IPv4, one connection, nothing put back together or kept out of order. It gives the nine functions ps2mcp.irx imports under ps2ip's name, so ps2mcp.irx is the same over either |
 | ps2mcp.irx | 113 | 49, measured | Its build for a game, below |
 | ioptrap | 3 | 3 | Kept, so a bad address on the IOP is a FAULT and not the IOP's end |
-| | **about 300** | **about 96** | Against 120 aimed at and 170 in the tightest game |
+| | **about 300** | **about 117** | Against 120 aimed at and 170 in the tightest game |
 
 The wire protocol and the host stay as they are: a UDP link would be smaller still and
 would change both.
 
 The order: ps2mcp.irx's build for a game (done, below); the network piece, written to be
-compiled for a PC too and tried there against packets made for it, since the emulator has
-no adapter; both loaded by the part beside the ten games; and only then the network piece
+compiled for a PC too and tried there against Linux's own TCP, since the emulator had
+no adapter then (done, below); both loaded by the part beside the ten games (done, below); and only then the network piece
 on a console, in ordinary use under the loader with no game, in ps2ip's place.
 
 ### ps2mcp.irx for a game (`-DGAME`, `build/console/ps2mcp-game.irx`)
@@ -297,6 +297,77 @@ take 169,216. In both games all loaded and stayed, and the asker's rounds came b
 That's 20 KB more than its size, of which the stacks are 14. The rest isn't accounted for.
 **The stacks' sizes are untried:** nothing connects to it in the emulator, so no thread
 has run its deepest. They're to be looked at when the network piece carries a connection.
+
+### The network piece (`console/net`, `build/console/mcpnet.irx`)
+
+One file of C with no memory of its own to ask for (`net.c`), and the glue that makes it a
+module under netman (`module.c`). It answers ARP and ping, and carries the one TCP
+connection ps2mcp listens for: no fragments, nothing kept that comes out of order, one
+segment sent again when the other end says three times it's missing one or a timer runs
+out, a shut window asked after. A second host is refused outright while one is connected,
+where ps2ip let it connect and ps2mcp told it "busy". It gives the functions ps2mcp.irx
+imports, under ps2ip's name and numbers, so ps2mcp.irx is the same file over either.
+
+**On this PC** (`scripts/net-test`, in a network of its own with a tap device, no root):
+18 of 18 against Linux's TCP, under the address and undefined-behaviour checkers. Ping
+with a kilobyte; 1,000 small exchanges at 0.56 ms; a megabyte each way the same; a second
+connection refused and the first going on; twenty connections in a row; one after a reset
+and one after a host that went without a word; 300,000 bytes through windows that shut for
+three seconds; 100,000 bytes with every seventh frame lost one way, every fifth the other,
+and every ninth and eighth both; a reader taking 100 bytes at a time.
+
+**On a game's IOP** it takes 32,768 bytes: 28 KB of code, data and zeroed memory, of which
+six frames of 1.5 KB are 9, and two threads' stacks. With netman, ioptrap and ps2mcp.irx's
+build for a game that's 97 KB of ours, and 116 with the adapter's two drivers.
+
+**Beside the ten games** (`scripts/game-stay --seconds 150 --settle 20`, 2026-12-18), with
+it in ps2ip's place and ps2mcp.irx's build for a game:
+
+| | ps2ip and ps2mcp.irx as they were | mcpnet and the build for a game |
+|---|---|---|
+| All loaded, ps2mcp.irx too | Ōkami, Katamari Damacy, Sonic | those, and Final Fantasy X, Shadow of the Colossus, Jak and Daxter, Disgaea |
+| Refused for memory | Final Fantasy X, Shadow of the Colossus, Jak and Daxter, Tekken 5, Disgaea | none |
+
+Least free after all were in, in KB, in all and in the largest piece: Katamari Damacy 529
+and 497, Ōkami 460 and 423, Shadow of the Colossus 135 and 97, Final Fantasy X 105 and
+80, Disgaea 69 and 18, Jak and Daxter 57 and 21. Each game ran as it does without, and
+the asker's rounds came back right throughout (210 to 231 rounds in the six that ran to
+the end).
+
+- **Tekken 5:** every module loaded, ps2mcp.irx among them, and then the part gave up
+  waiting for an answer about it. The asker never loaded. Not looked into yet.
+- Gran Turismo 4 and Tekken Tag are as before: the one starts its main program at 5 s,
+  the other's old loading service refuses a module from memory.
+- **The adapter's drivers weren't resident in these runs**: the emulator had no adapter
+  then, so ps2dev9 left and smap was refused for want of it, and the glue between the piece
+  and netman carried no frame. With them the six games above would have 19 KB less, which
+  Jak and Daxter's largest piece (21) and Disgaea's (18) only just allow.
+
+**Still untried:** the module's glue to netman with a frame passing through it, and so
+ps2mcp.irx's stacks at their deepest. The emulator has an adapter as of 2026-12-18
+(Project Emotion's `docs/network-adapter.md`), which is where that's to be tried first,
+and on a console after, in ordinary use under the loader with no game.
+
+### Two ways to make it smaller, kept for if they're needed
+
+*Decided 2026-12-18: not now.* The set is inside the 120 KB aimed at, and these stay open
+for a game that proves tighter deep into play than in its first minutes. The figures are
+estimates, to 10 KB or so, for everything of ours without the adapter's two.
+
+- **One module for the monitor, the network piece, netman's part and ioptrap's:** about 75
+  KB where the four are 97. Little of it is a module's own overhead. It's what being one
+  allows: bytes that come and go are held once where they're held twice (8), threads are
+  shared (1 to 3), netman's 12 becomes the few functions smap uses of it, given under
+  netman's name (10), and ioptrap's 3 the one hook used (2). Nothing changes on the wire.
+  Against it: each joining is glue that nothing here can run without an adapter, and
+  separate pieces are proven one at a time.
+- **UDP in place of TCP, in that one module:** about 40 KB. Nothing is held for a stream
+  (8), a message is one frame so the most it carries is 1.4 KB where it was 4 (8), TCP's
+  code goes (4), one thread does it all (5 to 8), and fewer frames are kept (3). Against
+  it: the wire protocol and the host change, with a second way to carry the protocol to
+  keep; the host sends again what's unanswered and the console must know a repeat and not
+  do it twice; what a game prints may be lost; and one host at a time needs another way
+  to be said.
 
 ## The work it means here
 

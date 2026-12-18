@@ -76,7 +76,8 @@ int main(int argc, char** argv) {
         perror("harness: the tap device");
         return 1;
     }
-    net_start(mac, address, 19779);
+    net_start();
+    net_is(mac, address, 19779);
     net_announce();
     for (;;) {
         struct pollfd waiting = {tap, POLLIN, 0};
