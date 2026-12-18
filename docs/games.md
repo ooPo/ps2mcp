@@ -567,8 +567,8 @@ the console. Then the one try Naomi agreed to: `start_game`, two reads, and no m
 So on a console's own kernel and IOP, under FreeMcBoot: the part that stays is called,
 the game's IOP loads the six modules from the EE's memory, the adapter comes up beside
 the game, and a request for the EE's memory is answered from the interrupt handler. The
-free memory is within 256 bytes of the emulator's. The game went on (Naomi's eyes are the
-proof of that, not the tool's).
+free memory is within 256 bytes of the emulator's. The game went on: Naomi, at the console, said it
+was running fine and still going some minutes after.
 
 One thing differed: **a connection made straight after closing the last was refused**,
 and one a few seconds later was taken. The network piece has one connection's worth of
