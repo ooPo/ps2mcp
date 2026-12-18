@@ -127,6 +127,41 @@ static void game_add(const char* name, const unsigned char* bytes, unsigned int 
     game_next_module = (game_next_module + size + 63) & ~63u;
 }
 
+// Gives the kernel the part's stay_exec in place of its own ExecPS2, so that a program the
+// game starts itself comes through the part's way in too (entry.S). The part needs the
+// kernel's own, and the kernel has no call that says where it is: the kernel's memory is
+// copied, the call is given, and the one word of it that became ours is where the
+// kernel's own was. Done as a game is started and at no other time: ps2mcp as it
+// ordinarily runs leaves the kernel as it found it. Returns what's wrong, or nothing.
+static unsigned int game_kernel_was[0x80000 / 4];
+
+static const char* game_hook(void) {
+    const unsigned int ours = ((unsigned int*)GAME_STAY_AT)[4] | 0x80000000;
+    volatile unsigned int* const kernel = (volatile unsigned int*)0x80000000;
+    unsigned int found = 0, at = 0;
+    ee_kmode_enter();
+    for (unsigned int i = 0; i < 0x80000 / 4; ++i) {
+        game_kernel_was[i] = kernel[i];
+    }
+    ee_kmode_exit();
+    SetSyscall(7, (void*)ours);
+    ee_kmode_enter();
+    for (unsigned int i = 0; i < 0x80000 / 4; ++i) {
+        if (kernel[i] == ours && game_kernel_was[i] != ours) {
+            ++found, at = i;
+        }
+    }
+    ee_kmode_exit();
+    if (found != 1) {
+        sprintf(game_problem, "the kernel's ExecPS2 was looked for in its memory and found %u times", found);
+        return game_problem;
+    }
+    ((unsigned int*)GAME_STAY_AT)[3] = game_kernel_was[at];
+    printf("game: the kernel's ExecPS2 is at %08x, by the word at %08x, and the part's is given in its place\n",
+           game_kernel_was[at], 0x80000000 + at * 4);
+    return NULL;
+}
+
 // After game_check() has found nothing wrong. The addresses are the console's, its netmask
 // and its gateway, as text; extra is one more module for the IOP, or nothing.
 static void game_go(const char* const addresses[3], int how, const char* extra_name, const unsigned char* extra,
@@ -197,6 +232,13 @@ static void game_go(const char* const addresses[3], int how, const char* extra_n
     strcpy((char*)GAME_NAME_AT, game_name);
     ((char**)(GAME_NAME_AT + 0x100))[0] = (char*)GAME_NAME_AT;
     ((char**)(GAME_NAME_AT + 0x100))[1] = 0;
+    if (!(how & GAME_PLAIN)) {
+        const char* problem = game_hook();
+        if (problem) { // ExecPS2 is ours by now and goes nowhere: nothing can be started
+            printf("game: %s\n", problem);
+            SleepThread();
+        }
+    }
     list[0] = how & GAME_PLAIN ? header.entry : GAME_STAY_AT;
     list[1] = GAME_NAME_AT + 0x100;
     list[2] = pieces;

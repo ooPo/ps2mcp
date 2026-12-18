@@ -602,6 +602,45 @@ Not tried there: a write to anything but that scratch; the registers past those 
 the GS's; the controller; a stay of hours; the handler for an early loading service; and
 no other game or console.
 
+### Through a program the game starts itself: ExecPS2 (2026-12-18, the emulator only)
+
+Naomi agreed to a change to the running kernel for this, in the emulator, and asked that
+it be made only when it's needed: **ps2mcp as it ordinarily runs leaves the kernel as it
+found it, and the change is made by the start of a game.**
+
+A game that starts another program by ExecPS2 keeps its memory and loses its handlers
+(above), the part's with them. So `game_go()` gives the kernel a few instructions of the
+part's in place of its own ExecPS2, with SetSyscall. They keep the start the game asked
+for, and have the kernel's own ExecPS2 start the program at the part's way in instead,
+which adds the handler again as it did for the first program and goes on to that start.
+
+**The kernel has no call that says where its own ExecPS2 is**, and the part needs it. So
+the starter copies the kernel's 512 KB, gives the call, and looks for the one word that
+became ours: what the copy has there is the kernel's own. Under BIOS 1.10 that's one word
+and no more, and nothing of the kernel's insides is assumed but that its table of calls
+is in its memory. If it isn't found once the start stops there and says so, since ExecPS2
+is ours by then and goes nowhere.
+
+The part counts the programs started through its way in. One started while modules were
+being loaded has the loading begin again at its module after the settling, since the
+answers under way went to a library that's gone; one started while it serves changes
+nothing, as the IOP is as it was.
+
+**Gran Turismo 4** starts its main program this way at 5 s. With the change the part is
+called to the run's end (148 s of 150, where it had been 5), through that start and the
+restart of the IOP after it, and in the trial without an adapter the EE's side answered
+666 requests. The games tried again with it, Final Fantasy X, Disgaea and Sonic's first
+22 s, are as they were.
+
+**But ps2mcp doesn't answer beside Gran Turismo 4, and for another reason: it's the one
+game of the ten with its own network.** Its IOP has Sony's `dev9`, version 1.9 with
+fourteen functions, and `inet`, `netdev`, `netcnf` and `inetctl` besides. ps2mcp's dev9
+finds the name taken and leaves, and its smap doesn't link against Sony's, which has two
+functions fewer (-200). The adapter is the game's there. What to do about a game that
+wants the adapter itself was an open question, and this is its first case.
+
+Sonic's program is started by LoadExecPS2, which clears memory: the next section's.
+
 **What isn't there:** a way back to the full ps2mcp but the console's reset, and the
 things listed under what's still untried above.
 

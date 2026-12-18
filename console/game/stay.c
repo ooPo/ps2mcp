@@ -122,6 +122,8 @@ enum { WAITING, BINDING_MEMORY, BINDING_LOADER, ASKING_MEMORY, LOADING, FREEING,
 static const char* const names[] = {"waiting", "binding the memory's service", "binding the loading service",
                                     "asking for memory", "loading", "giving memory back", "serving", "gave up",
                                     "asking for memory for a handler"};
+u32 stay_starts; // Programs started through the way in (entry.S)
+static u32 starts_seen;
 static u32 ticks, sum_at_first, modules_at_first, state, since, answered, loads, module, module_at, flag_was, flag_since;
 static struct Client memory_client __attribute__((aligned(64)));
 static struct Client loader_client __attribute__((aligned(64)));
@@ -161,7 +163,8 @@ static u32 sum_of(const u8* at, const u8* end) {
     return total;
 }
 
-static u32 sum(void) { return sum_of(stay_entry, stay_fixed_end); }
+// (after the way in's three words, which the starter and stay_exec write)
+static u32 sum(void) { return sum_of(stay_entry + 20, stay_fixed_end); }
 
 // The table and every module's bytes
 static u32 sum_of_modules(void) {
@@ -329,8 +332,7 @@ static void load_modules(void) {
         bind(&loader_client, LOADING_SERVICE);
         state = BINDING_LOADER, since = ticks;
     } else if (state == BINDING_LOADER && loader_client.server) {
-        module = 0;
-        ask_memory();
+        ask_memory(); // From the first module, or where a program's start broke in
     } else if (state == ASKING_MEMORY && ANSWER(given) != NO_ANSWER) {
         module_at = (u32)ANSWER(given);
         if (!module_at) {
@@ -470,8 +472,20 @@ int stay_tick(int cause) {
         sum_at_first = sum();
         modules_at_first = sum_of_modules();
         say("stay: called for the first time\n");
+        starts_seen = stay_starts;
     }
     ++ticks;
+    if (stay_starts != starts_seen) {
+        // The game started a program of its own, by ExecPS2 through stay_exec. Its memory
+        // is kept and the IOP is left as it was, so what was served goes on being served;
+        // but answers to a load under way went to a library that's gone, so that begins
+        // again at its module once the new program has settled.
+        starts_seen = stay_starts;
+        say("stay: the game started a program, and the part is called again\n");
+        if (state != WAITING && state != SERVING && state != GAVE_UP) {
+            state = WAITING, since = ticks;
+        }
+    }
     // The flag is put up by the IOP's modules of a game's image, and an early game's put
     // none up: where it has been down for a good while, the IOP is taken to be up without it
     const u32 flag = IOP_FLAGS & IOP_IS_UP;
@@ -483,6 +497,7 @@ int stay_tick(int cause) {
             say("stay: the IOP is restarted\n");
         }
         state = WAITING, since = ticks;
+        module = 0, handler_given = 0; // Nothing of ours is on a new IOP
     } else {
         load_modules();
         if (state == SERVING) {
