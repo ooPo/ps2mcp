@@ -14,6 +14,8 @@ Tried in Project Emotion's emulator only. Nothing of it has run on a console.
   holds in and which it doesn't.
 - **The protocol**: RUN's flag bit 1 asks for it, a capability, GAME, says a target can,
   and `mode=game` in HELLO's identity says a target is beside one. Still version 1.0.
+- **On a console** `start_game` was tried once: an SCPH-70011 with one demo disc, and it
+  answered from beside the game. Everything else about it is from an emulator.
 
 ## 1.2.2
 
