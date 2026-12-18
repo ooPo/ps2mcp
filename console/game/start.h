@@ -127,30 +127,57 @@ static void game_add(const char* name, const unsigned char* bytes, unsigned int 
     game_next_module = (game_next_module + size + 63) & ~63u;
 }
 
+// What the start has to say once the caller's own way of printing may be gone: on the
+// EE's serial port, which an emulator shows and a console leaves unconnected
+static void game_note(const char* text) {
+    for (; *text; ++text) {
+        *(volatile unsigned char*)0x1000F180 = (unsigned char)*text;
+    }
+}
+
 // Gives the kernel a function of the part's in place of one of its own calls (entry.S),
 // and says where the kernel's own was. The kernel has no call that says that: the
-// kernel's memory is copied, the call is given, and the one word of it that became ours
+// kernel's memory is copied, the call is given, and the one word of it that follows what's given
 // is where the kernel's own was. Returns the word's address, or 0 if it wasn't found once.
 static unsigned int game_kernel_was[0x80000 / 4];
 
 static unsigned int game_give(int number, unsigned int ours, unsigned int* kernels) {
     volatile unsigned int* const kernel = (volatile unsigned int*)0x80000000;
+    static unsigned char changed[0x80000 / 4];
     unsigned int found = 0, at = 0;
     ours |= 0x80000000;
+    DIntr(); // No interrupt is to find the thread in kernel mode
     ee_kmode_enter();
     for (unsigned int i = 0; i < 0x80000 / 4; ++i) {
         game_kernel_was[i] = kernel[i];
     }
     ee_kmode_exit();
-    SetSyscall(number, (void*)ours);
-    ee_kmode_enter();
+    EIntr();
+    // Given three times, ours the last: the kernel keeps a thread's registers in its
+    // memory too, and the first form of this found the value there as well as in the
+    // table, in seven games of ten. Only the table's word follows all three.
+    for (unsigned int round = 0; round < 3; ++round) {
+        const unsigned int given = round == 1 ? ours + 4 : ours;
+        SetSyscall(number, (void*)given);
+        DIntr();
+        ee_kmode_enter();
+        for (unsigned int i = 0; i < 0x80000 / 4; ++i) {
+            changed[i] = (round == 0 || changed[i]) && kernel[i] == given;
+        }
+        ee_kmode_exit();
+        EIntr();
+    }
     for (unsigned int i = 0; i < 0x80000 / 4; ++i) {
-        if (kernel[i] == ours && game_kernel_was[i] != ours) {
+        if (changed[i]) {
             ++found, at = i;
         }
     }
-    ee_kmode_exit();
     *kernels = game_kernel_was[at];
+    if (found != 1) {
+        static char text[96];
+        sprintf(text, "game: call %d's word was looked for in the kernel's memory and found %u times\n", number, found);
+        game_note(text);
+    }
     return found == 1 ? 0x80000000 + at * 4 : 0;
 }
 
@@ -168,8 +195,10 @@ static const char* game_hook(void) {
     if (!part[7]) {
         return "the kernel's ExecPS2 wasn't found in its memory, and it's lost";
     }
-    printf("game: the kernel's ExecPS2 was %08x at %08x and its LoadExecPS2 %08x at %08x, and the part's are in their places\n",
-           part[3], part[7], part[5], part[8]);
+    static char text[160];
+    sprintf(text, "game: the kernel's ExecPS2 was %08x at %08x and its LoadExecPS2 %08x at %08x, and the part's are in their places\n",
+            part[3], part[7], part[5], part[8]);
+    game_note(text);
     return NULL;
 }
 
@@ -244,9 +273,12 @@ static void game_go(const char* const addresses[3], int how, const char* extra_n
     ((char**)(GAME_NAME_AT + 0x100))[0] = (char*)GAME_NAME_AT;
     ((char**)(GAME_NAME_AT + 0x100))[1] = 0;
     if (!(how & GAME_PLAIN)) {
-        const char* problem = game_hook();
+            game_note("game: giving the kernel the part's two calls\n");
+    const char* problem = game_hook();
         if (problem) { // A call of the kernel's goes nowhere by now: nothing can be started
-            printf("game: %s\n", problem);
+            game_note("game: ");
+            game_note(problem);
+            game_note("\n");
             SleepThread();
         }
     }

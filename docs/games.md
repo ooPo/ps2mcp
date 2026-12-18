@@ -615,11 +615,30 @@ for, and have the kernel's own ExecPS2 start the program at the part's way in in
 which adds the handler again as it did for the first program and goes on to that start.
 
 **The kernel has no call that says where its own ExecPS2 is**, and the part needs it. So
-the starter copies the kernel's 512 KB, gives the call, and looks for the one word that
-became ours: what the copy has there is the kernel's own. Under BIOS 1.10 that's one word
-and no more, and nothing of the kernel's insides is assumed but that its table of calls
-is in its memory. If it isn't found once the start stops there and says so, since ExecPS2
-is ours by then and goes nowhere.
+the starter copies the kernel's 512 KB, gives the call, and looks for the word that
+follows what's given: what the copy has there is the kernel's own. Nothing of the
+kernel's insides is assumed but that its table of calls is in its memory. Under BIOS 1.10
+the words are at 0x8001259C for ExecPS2 and 0x80012598 for LoadExecPS2. If one isn't
+found once the start stops there and says so, since the call is ours by then and goes
+nowhere.
+
+**Two faults in the first form of that, both only from the loader and neither in the
+trial's starter**, which is why they were committed for some hours: started through
+`start_game`, seven games of the ten and then a different six never began.
+- The loops over the kernel's memory ran in kernel mode with interrupts on. An interrupt
+  that finds a thread in kernel mode doesn't come back to it properly under Sony's
+  kernel, and the loader has interrupts coming where the starter has none. The loader's
+  own kernel-mode code turns them off first, and so does this now.
+- What was given was looked for once, and the kernel keeps a thread's registers in its
+  memory too. It's given three times now, ours, another value and ours again, and only
+  the table's word follows all three.
+
+And what the start says from there on goes to the EE's serial port, not through the
+loader's printing, which may no longer have anywhere to go.
+
+With both mended, all ten in `scripts/game-net --launch --seconds 150`: the eight that
+answered answer, Gran Turismo 4's part is called to the end, and Sonic's twelve steps
+come.
 
 The part counts the programs started through its way in. One started while modules were
 being loaded has the loading begin again at its module after the settling, since the

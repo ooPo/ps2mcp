@@ -192,6 +192,9 @@ def inside(name, seconds, image, launch):
     last = int(fields[-1].split("stay: field ")[1].split()[0], 16) / 59.94 if fields else 0
     print(f"{name}:")
     print("  modules: " + (", ".join(modules) or "none loaded"))
+    for line in lines:
+        if "game: " in line and ("looked for" in line or "found in its memory" in line or "the kernel" in line):
+            print("  the start: " + line.split("game: ")[1].strip())
     if any("giving it a handler" in line for line in lines):
         print("  the part gave the IOP's loading service a handler of its own for a load from memory")
     for line in lines:
