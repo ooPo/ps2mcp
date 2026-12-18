@@ -666,8 +666,45 @@ finds the name taken and leaves, and its smap doesn't link against Sony's, which
 functions fewer (-200). The adapter is the game's there. What to do about a game that
 wants the adapter itself was an open question, and this is its first case.
 
-Staying through LoadExecPS2 itself isn't done: what the kernel clears is everything a
-part could be in but the kernel's own memory.
+### Through LoadExecPS2: the part does it itself (2026-12-18, the emulator only)
+
+What the kernel's LoadExecPS2 clears is everything a part could be in but the kernel's
+own memory, so there's no staying through it. With Naomi's word the part does the call
+itself instead (`console/game/load.c`), and the kernel's own is kept for if that fails.
+
+1. The instructions given to the kernel for LoadExecPS2 keep the file's name and the
+   arguments in the part's memory, and have the kernel's own **ExecPS2**, which ends the
+   old program and clears nothing, start a stage of the part's through its way in.
+2. The stage is then the only program there is. It clears memory from 0x100000 to the
+   top and the scratchpad, restarts the IOP with the ROM's own modules by the command
+   Sony's loader was watched to send, starts the link, has the IOP's loading service put
+   the file's program in memory (its call 1), and asks for it with ExecPS2, which comes
+   through the part's way in like any program a game starts.
+3. If the IOP doesn't load the file, the stage sets a word and asks for LoadExecPS2
+   again: the kernel is then given back its own two calls and does it, without the part.
+
+**The stage and its link are Project Tabula's EELOAD**, Naomi's own under the same
+licence, taken nearly whole (`console/game/link.h`): it was written to do what Sony's
+loader was watched to do, with no interrupt handler and nothing of PS2SDK's. So the IOP's
+restart came with it, and nothing was left out to add later. The part grew to 11.8 KB of
+instructions, 22 KB with its memory, in a place of 64 KB.
+
+**One thing Tabula's didn't have to know: Sony's kernel doesn't hand back every register
+across a call.** The compiler had kept the command being waited for in a register across
+the call that lets the next packet in; under Tabula's kernel it was still there, and
+under Sony's it wasn't, so the stage waited for ever with the program already loaded.
+Here the call is a function of its own and the compiler is told what it may lose.
+
+**Sonic** (Sega Genesis Collection), whose menu starts each game's program this way:
+the part is called to the run's end, the modules are loaded a second time on the new
+IOP, the game's twelve steps come, and the host connects and reads and writes right
+after it. **Nine of the ten games answer** in `scripts/game-net --launch --seconds 150`;
+the others are as they were, and the tenth is Gran Turismo 4, whose adapter is its own.
+
+What a game might miss: the kernel's own also initializes the GS, the timers, the DMA
+controller and the rest "with memory clear", and ours goes through ExecPS2's
+initializing, "without". Memory is cleared by the stage from 0x100000, not from 0x80000.
+One game is all it has been tried with.
 
 **What isn't there:** a way back to the full ps2mcp but the console's reset, and the
 things listed under what's still untried above.

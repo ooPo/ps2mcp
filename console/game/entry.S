@@ -13,10 +13,13 @@
 #
 # LoadExecPS2 clears programs' memory, these instructions with it, and the kernel would
 # then be left calling nothing for ExecPS2. So it's given stay_load in place of its own
-# LoadExecPS2 too, which gives the kernel back its own two and goes on to its
-# LoadExecPS2: the game starts its program as if nothing had been here, and the part is
-# gone. The words from 20: the kernel's own LoadExecPS2, where stay_load is, and where in
-# the kernel's memory its words for the two calls are.
+# LoadExecPS2 too. That keeps the file's name and arguments and has the kernel's own
+# ExecPS2, which clears nothing, start the part's own loading of the file (load.c),
+# through the way in. Should that loading fail it sets the word at 36 and asks again:
+# stay_load then gives the kernel back its own two calls and goes on to its LoadExecPS2,
+# so the game starts its program as if nothing had been here, and the part is gone. The
+# words from 20: the kernel's own LoadExecPS2, where stay_load is, and where in the
+# kernel's memory its words for the two calls are.
 
     .set noreorder
     .section .text.start, "ax"
@@ -34,6 +37,7 @@ kernels_load:
     .word   stay_load
     .word   0                       # 28: where the kernel's word for ExecPS2 is
     .word   0                       # 32: and for LoadExecPS2
+    .word   0                       # 36: set once the part's own loading has failed
 1:  addiu   $sp, $sp, -64
     sd      $a0, 0($sp)
     sd      $a1, 8($sp)
@@ -76,7 +80,26 @@ stay_exec:
     .globl stay_load
 stay_load:
     la      $t0, stay_entry
+    lw      $t1, 36($t0)
+    bnez    $t1, 2f
+    nop
+    addiu   $sp, $sp, -32
+    sd      $ra, 0($sp)
+    jal     stay_keep               # The name and the arguments, kept for stay_stage
+    nop
+    ld      $ra, 0($sp)
+    addiu   $sp, $sp, 32
+    la      $t0, stay_entry
+    la      $t1, stay_stage
+    sw      $t1, 8($t0)
+    move    $a0, $t0
+    li      $a1, 0
+    li      $a2, 0
+    li      $a3, 0
     lw      $t1, 12($t0)
+    jr      $t1
+    nop
+2:  lw      $t1, 12($t0)
     lw      $t2, 28($t0)
     sw      $t1, 0($t2)
     lw      $t1, 20($t0)
@@ -84,6 +107,17 @@ stay_load:
     sw      $t1, 0($t2)
     jr      $t1
     nop
+
+# The part's own loading of a program, as the only program there is: a stack of its own
+    .globl stay_stage
+stay_stage:
+    la      $sp, stay_stage_stack
+    addiu   $sp, $sp, 0x1000
+    jal     stay_stage_main
+    nop
+1:  b       1b
+    nop
+    .comm   stay_stage_stack, 0x1000, 16
 
 # The kernel's calls the part makes from its handler: each by its number made negative,
 # which is the form a handler makes one in.

@@ -76,7 +76,7 @@ stay="-O2 -G0 -Wall -ffreestanding -fno-builtin -fno-pic -mno-abicalls -DSETTLE=
 mipsel-none-elf-gcc -c console/game/lmb.S -o $out/lmb.o
 mipsel-none-elf-objcopy -O binary -j .text $out/lmb.o $out/lmb.bin
 bin2c $out/lmb.bin $out/lmb_bin.c lmb_bin
-mips64r5900el-ps2-elf-gcc $stay -T console/game/stay.ld console/game/entry.S console/game/stay.c $out/lmb_bin.c -o $out/stay.elf
+mips64r5900el-ps2-elf-gcc $stay -T console/game/stay.ld console/game/entry.S console/game/stay.c console/game/load.c $out/lmb_bin.c -o $out/stay.elf
 mips64r5900el-ps2-elf-objcopy -O binary $out/stay.elf $out/stay.bin
 bin2c $out/stay.bin $out/stay_bin.c stay_bin
 mips64r5900el-ps2-elf-gcc $stay -T console/game/go.ld console/game/go.S -o $out/go.elf

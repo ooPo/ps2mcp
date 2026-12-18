@@ -143,7 +143,7 @@ static unsigned int game_kernel_was[0x80000 / 4];
 
 static unsigned int game_give(int number, unsigned int ours, unsigned int* kernels) {
     volatile unsigned int* const kernel = (volatile unsigned int*)0x80000000;
-    static unsigned char changed[0x80000 / 4];
+    static unsigned int places[64]; // Where what's given has been found each time so far
     unsigned int found = 0, at = 0;
     ours |= 0x80000000;
     DIntr(); // No interrupt is to find the thread in kernel mode
@@ -161,17 +161,25 @@ static unsigned int game_give(int number, unsigned int ours, unsigned int* kerne
         SetSyscall(number, (void*)given);
         DIntr();
         ee_kmode_enter();
-        for (unsigned int i = 0; i < 0x80000 / 4; ++i) {
-            changed[i] = (round == 0 || changed[i]) && kernel[i] == given;
+        if (round == 0) {
+            for (unsigned int i = 0; i < 0x80000 / 4 && found < 64; ++i) {
+                if (kernel[i] == given && game_kernel_was[i] != given) {
+                    places[found++] = i;
+                }
+            }
+        } else {
+            unsigned int still = 0;
+            for (unsigned int i = 0; i < found; ++i) {
+                if (kernel[places[i]] == given) {
+                    places[still++] = places[i];
+                }
+            }
+            found = still;
         }
         ee_kmode_exit();
         EIntr();
     }
-    for (unsigned int i = 0; i < 0x80000 / 4; ++i) {
-        if (changed[i]) {
-            ++found, at = i;
-        }
-    }
+    at = places[0];
     *kernels = game_kernel_was[at];
     if (found != 1) {
         static char text[96];
@@ -238,7 +246,7 @@ static void game_go(const char* const addresses[3], int how, const char* extra_n
     }
     close(file);
     // The part's own zeroed memory isn't in its bytes, and what was here before left its own
-    memset((void*)GAME_STAY_AT, 0, 0x8000);
+    memset((void*)GAME_STAY_AT, 0, 0x10000);
     memcpy((void*)GAME_STAY_AT, stay_bin, size_stay_bin);
     *(unsigned int*)GAME_START_AT = header.entry;
     memset((void*)GAME_MAILBOX, 0, GAME_MODULES_AT - GAME_MAILBOX);

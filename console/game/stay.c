@@ -163,8 +163,8 @@ static u32 sum_of(const u8* at, const u8* end) {
     return total;
 }
 
-// (after the way in's seven words, which the starter and stay_exec write)
-static u32 sum(void) { return sum_of(stay_entry + 36, stay_fixed_end); }
+// (after the way in's eight words, which the starter and stay_exec write)
+static u32 sum(void) { return sum_of(stay_entry + 40, stay_fixed_end); }
 
 // The table and every module's bytes
 static u32 sum_of_modules(void) {

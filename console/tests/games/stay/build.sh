@@ -4,7 +4,7 @@ flags="-O2 -G0 -Wall -ffreestanding -fno-builtin -fno-pic -mno-abicalls -DSETTLE
 mipsel-none-elf-gcc -c $game/lmb.S -o $out/lmb.o
 mipsel-none-elf-objcopy -O binary -j .text $out/lmb.o $out/lmb.bin
 bin2c $out/lmb.bin $out/lmb_bin.c lmb_bin
-mips64r5900el-ps2-elf-gcc $flags -nostdlib -T $game/stay.ld $game/entry.S $game/stay.c $out/lmb_bin.c -o $out/stay.elf
+mips64r5900el-ps2-elf-gcc $flags -nostdlib -T $game/stay.ld $game/entry.S $game/stay.c $game/load.c $out/lmb_bin.c -o $out/stay.elf
 mips64r5900el-ps2-elf-objcopy -O binary $out/stay.elf $out/stay.bin
 bin2c $out/stay.bin $out/stay_bin.c stay_bin
 mips64r5900el-ps2-elf-nm $out/stay.elf | grep stay_fixed_end | cut -c1-8 > $out/stay.fixed
