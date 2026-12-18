@@ -152,7 +152,9 @@ int main(void) {
 #else
     (void)arguments;
 #endif
+#ifndef HOST // With it, no asker: the mailbox is ps2mcp.irx's alone, for a host that connects
     add("asker", answer_irx, size_answer_irx, 0);
+#endif
     printf("starter: the modules are %u bytes from %08x\n", next_module - MODULES_AT, MODULES_AT);
     printf("starter: %s loaded to %08x, starting at %08x through the part that stays, %u bytes at %08x\n", name, top,
            header.entry, size_stay_bin, STAY_AT);

@@ -7,8 +7,12 @@ The same start as scripts/game-stay: the game's program started with the part th
 which loads the adapter's two drivers, netman, our network piece, ioptrap and ps2mcp.irx's
 build for a game once the game has settled. Here the emulator has an adapter (--network), so
 the drivers stay and frames pass, and the host's own code (ps2mcp.session) connects from
-this PC: hello, 256 KB of the BIOS read through the IOP and compared with the image, and
-then a small read every second for as long as the game runs.
+this PC: hello, 256 KB of the BIOS read through the IOP and compared with the image, the
+part that stays read through the EE, and what of it doesn't change compared with its file, 256 KB of the game's own
+memory read, and then every second for as long as the game runs a small read through the
+IOP and four bytes written to the EE's memory and read back. The EE's side is the part that
+stays, answering ps2mcp.irx: the starter here loads no asker (-DHOST), so the mailbox is
+ps2mcp.irx's alone.
 
 Each game runs in a network of its own that nothing else is in (a user namespace, so no
 root), with the emulator's tap device as its one card. Nothing of a disc or the BIOS is
@@ -28,6 +32,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 EMOTION = ROOT.parent / "project-emotion"
 SECOND = 294_912_000
 OURS, THEIRS = "192.168.0.1", "192.168.0.10"
+STAY_AT, SCRATCH = 0x000D0000, 0x00090080  # Where the part that stays is, and thirty-two bytes nothing uses
 
 
 async def ask(emulator, image):
@@ -57,7 +62,23 @@ async def ask(emulator, image):
                     f"in {time.monotonic() - began:.1f} s")
     except (TimeoutError, ConnectionError) as error:
         said.append(f"the host: the 256 KB read FAILED: {error}")
-    right = wrong = 0
+    said.append("the host: the EE's memory is " + ("offered" if session.supports(p.Cap.MEMORY_EE) else "NOT offered"))
+    # Its code and constants: what follows them in its file changes as it runs
+    fixed = int((ROOT / "build/gamestay/stay.fixed").read_text(), 16) - STAY_AT
+    part = (ROOT / "build/gamestay/stay.bin").read_bytes()[:fixed]
+    try:
+        began = time.monotonic()
+        got = await session.read(p.Space.EE, STAY_AT, 0, len(part))
+        # The word at its eighth byte is the game's start, which the starter writes there
+        same = got[:8] == part[:8] and got[12:] == part[12:]
+        said.append(f"the host: the part that stays, the {len(part):,} bytes of it that don't change, through the EE, "
+                    f"{'the same as its file' if same else 'DIFFERENT'}, in {time.monotonic() - began:.1f} s")
+        began = time.monotonic()
+        got = await session.read(p.Space.EE, 0x00100000, 0, 0x40000)
+        said.append(f"the host: {len(got):,} bytes of the game's memory through the EE in {time.monotonic() - began:.1f} s")
+    except (TimeoutError, ConnectionError, RuntimeError) as error:
+        said.append(f"the host: a read through the EE FAILED: {error}")
+    right = wrong = ee_right = ee_wrong = 0
     failure = None
     while emulator.poll() is None:
         try:
@@ -66,12 +87,19 @@ async def ask(emulator, image):
                 right += 1
             else:
                 wrong += 1
-        except (TimeoutError, ConnectionError) as error:
+            word = os.urandom(4)
+            await session.write(p.Space.EE, SCRATCH, 0, word)
+            if await session.read(p.Space.EE, SCRATCH, 0, 4) == word:
+                ee_right += 1
+            else:
+                ee_wrong += 1
+        except (TimeoutError, ConnectionError, RuntimeError) as error:
             if emulator.poll() is None:
                 failure = str(error)
             break
         await asyncio.sleep(1)
-    said.append(f"the host: {right} small reads right and {wrong} wrong, a second apart"
+    said.append(f"the host: a second apart, {right} small reads through the IOP right and {wrong} wrong, "
+                f"{ee_right} writes to the EE read back right and {ee_wrong} wrong"
                 + (f", until one FAILED: {failure}" if failure else ", to the run's end"))
     return said
 
@@ -85,7 +113,7 @@ def inside(name, seconds, image):
         emulator = subprocess.Popen(
             [EMOTION / "build/release/src/ps2emu", "--bios", image, "--software-gs", "--iop-console-port",
              "--network", "tap0", "--disc", EMOTION / "roms/discs" / game["disc"],
-             "--elf", ROOT / "build/gamestay/starter.elf", *steps, str(seconds * SECOND)],
+             "--elf", ROOT / "build/gamestay/starterHOST.elf", *steps, str(seconds * SECOND)],
             stdout=out, stderr=subprocess.STDOUT, cwd=EMOTION)
     time.sleep(1)
     for command in (["ip", "addr", "replace", OURS + "/24", "dev", "tap0"], ["ip", "link", "set", "tap0", "up"]):

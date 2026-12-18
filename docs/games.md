@@ -367,15 +367,33 @@ each second of this PC's time to the run's end.
 Every game ran as far as it does without, with its recipe's steps all come where it has
 one. So in six of the ten the whole chain holds beside a game: the adapter's drivers,
 netman, our network piece, and ps2mcp.irx's build for a game with its smaller stacks, for
-two and a half minutes. Only the IOP's side was asked: **the EE's memory isn't reachable
-this way yet**, since ps2mcp.irx here is given no mailbox on the EE and the part that stays
-answers the asker's, not its.
+two and a half minutes. Only the IOP's side was asked in that run; the EE's is next.
+
+**The EE's memory, the same day.** ps2mcp.irx asks the EE as it does under the loader: a
+request sent to a mailbox by the link's DMA and a bit put up. Beside a game the part that
+stays takes it at each vertical blank and answers READ and WRITE. The asker used the same
+mailbox, so the starter for this run loads none (`-DHOST`), and ps2mcp.irx's build for a
+game now offers of the EE's side only its memory in HELLO, where it offered everything the
+loader's resident does. `scripts/game-net` then also reads the part that stays through the
+EE and compares what of it doesn't change with its file (but for the word the starter
+writes the game's start to), reads 256 KB of the game's memory, and each second writes
+four random bytes to the EE and reads them back.
+
+In the same six games: the part's 5,592 bytes the same as the file, the 256 KB read in 0.6
+to 3.7 s of this PC's time, and every write read back right, with every read through the
+IOP beside it (49 to 597 of each a game, none wrong). The games ran as before, steps and
+all. The other four are as they were.
+
+**What the EE's side reaches is main memory from 0x80000 up**, by any of its names. Not
+the kernel's memory below, the scratchpad, the hardware's registers or the ROM: the part
+is called as an interrupt's handler and a read by a kernel address stopped a game. One
+request is answered each vertical blank, so 4 KB sixty times a second at the most.
 
 **Jak and Daxter and Disgaea are left 33 and 45 KB**, in pieces of 18 at most. That's inside
 what they need in their first minutes and no margin to speak of for later.
 
-**Still untried:** all of it on a console; the EE's side beside a game; a game past its
-first minutes; and the emulator's adapter is itself only what PS2SDK's drivers were seen
+**Still untried:** all of it on a console; a game past its first minutes; the EE's side
+beyond memory (registers, a stop, what the game prints, a crash's report); and the emulator's adapter is itself only what PS2SDK's drivers were seen
 to use, not a measured one.
 
 ### Two ways to make it smaller, kept for if they're needed
