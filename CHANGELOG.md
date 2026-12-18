@@ -9,8 +9,8 @@ Tried in Project Emotion's emulator only. Nothing of it has run on a console.
   goes. Once the game has restarted the IOP and settled, that part has the game's IOP load
   the adapter's drivers, a network piece of ps2mcp's own in ps2ip's place (33 KB for 154)
   and a ps2mcp.irx built for a game (49 KB for 113), and the host connects again to the
-  same address. Beside a game there's the IOP's memory, the EE's main memory from 0x80000
-  and the controller, and no more yet. [docs/games.md](docs/games.md) has which games it
+  same address. Beside a game there's the IOP's memory, the EE's memory and registers at the
+  addresses known to be there, and the controller, and no more yet. [docs/games.md](docs/games.md) has which games it
   holds in and which it doesn't.
 - **The protocol**: RUN's flag bit 1 asks for it, a capability, GAME, says a target can,
   and `mode=game` in HELLO's identity says a target is beside one. Still version 1.0.

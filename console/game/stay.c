@@ -286,40 +286,82 @@ static void load_modules(void) {
     }
 }
 
+// Where a request's address is reached from the kernel's side, or nothing if it's none of
+// what's known to be there: nothing here catches a bad address, so only these are touched.
+// Main memory by any of its names (the kernel's own below 0x80000 included), through the
+// cache unless the name is one that goes past it; the scratchpad; the EE's and the GS's
+// registers; and the ROM, to read.
+static u8* reach(u32 address, u32 length, u32 writing) {
+    const u32 names_it = address >> 28, place = address & 0x1FFFFFFF, end = place + length;
+    if (address >= 0x70000000 && address + length <= 0x70004000 && address + length >= address) {
+        return (u8*)address;
+    }
+    if (names_it != 0x0 && names_it != 0x1 && names_it != 0x2 && names_it != 0x3 && names_it != 0x8 && names_it != 0x9 &&
+        names_it != 0xA && names_it != 0xB) {
+        return 0;
+    }
+    const u32 past_cache = names_it == 0x2 || names_it == 0x3 || names_it >= 0xA;
+    if (end < place) {
+        return 0;
+    }
+    if (end <= MAIN_MEMORY) {
+        return (u8*)(place | (past_cache ? 0xA0000000 : 0x80000000));
+    }
+    if (names_it == 0x2 || names_it == 0x3) {
+        return 0; // Those two are names for main memory alone
+    }
+    if ((place >= 0x10000000 && end <= 0x10010000) || (place >= 0x12000000 && end <= 0x12002000) ||
+        (place >= 0x1FC00000 && end <= 0x20000000 && !writing)) {
+        return (u8*)(place | 0xA0000000);
+    }
+    return 0;
+}
+
+// A request's accesses, each of exactly its width
+static void access(u8* at, u8* data, u32 width, u32 count, u32 writing) {
+    u8* const from = writing ? data : at;
+    u8* const to = writing ? at : data;
+    for (u32 i = 0; i < count; ++i) {
+        const u32 step = i * (width ? width : 1);
+        switch (width) {
+        case 2: *(volatile unsigned short*)(to + step) = *(volatile unsigned short*)(from + step); break;
+        case 4: *(volatile u32*)(to + step) = *(volatile u32*)(from + step); break;
+        case 8: *(volatile unsigned long long*)(to + step) = *(volatile unsigned long long*)(from + step); break;
+        case 16: __asm__ volatile("lq $8, 0(%0)\n sq $8, 0(%1)" : : "r"(from + step), "r"(to + step) : "$8", "memory"); break;
+        default: *(volatile u8*)(to + step) = *(volatile u8*)(from + step);
+        }
+    }
+}
+
 // A request of ps2mcp.irx's, if its bit is up
 static void answer_request(void) {
     if (!(IOP_FLAGS & FLAG_REQUEST)) {
         return;
     }
     IOP_FLAGS = FLAG_REQUEST; // Written from this side, a bit comes down
-    const struct Asked* asked = PAST_CACHE(MAILBOX);
+    struct Asked* asked = PAST_CACHE(MAILBOX);
     struct Reply* reply = PAST_CACHE(REPLY);
     const u32 width = asked->width, count = asked->count, length = count * (width ? width : 1);
-    // Main memory by any of its four names, reached here as a program reaches it, through
-    // the cache: a handler is called without the kernel's own addresses (one read by its
-    // name from 0x80000000 stopped the game), so the kernel's memory isn't reached at all
-    const u32 names_it = asked->address >> 29, place = asked->address & 0x1FFFFFFF;
-    u8* const at = (u8*)place;
     reply->sequence = asked->sequence;
     reply->length = 0;
+    u8* at = 0;
     if (asked->what > 1) {
         reply->status = UNSUPPORTED;
     } else if ((width > 2 && width != 4 && width != 8 && width != 16) || count > MOST || length > MOST) {
         reply->status = BAD_REQUEST;
-    } else if ((width && asked->address % width) || (names_it != 0 && names_it != 1 && names_it != 4 && names_it != 5) ||
-               place < PROGRAMS_MEMORY || place + length > MAIN_MEMORY) {
+    } else if ((width && asked->address % width) || !(at = reach(asked->address, length, asked->what == 1))) {
         reply->status = BAD_ADDRESS;
-    } else if (asked->what == 1) {
-        for (u32 i = 0; i < length; ++i) {
-            at[i] = asked->data[i];
-        }
-        reply->status = OK;
     } else {
-        for (u32 i = 0; i < length; ++i) {
-            reply->data[i] = at[i];
-        }
+        // A handler is called as a program is, with interrupts off: the kernel's side of
+        // memory is reached by saying so in the status register, as a program may, and
+        // unsaying it after
+        u32 status;
+        __asm__ volatile("mfc0 %0, $12" : "=r"(status));
+        __asm__ volatile("mtc0 %0, $12\n sync.p" : : "r"(status & ~0x18u));
+        access(at, asked->what == 1 ? asked->data : reply->data, width, count, asked->what == 1);
+        __asm__ volatile("mtc0 %0, $12\n sync.p" : : "r"(status));
         reply->status = OK;
-        reply->length = length;
+        reply->length = asked->what == 1 ? 0 : length;
     }
     ((u32*)PAST_CACHE(done))[0] = asked->sequence;
     struct Transfer transfers[2] = {{(void*)REPLY, (void*)asked->reply_to, (s32)((16 + reply->length + 15) & ~15u), 0},

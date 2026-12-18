@@ -385,10 +385,36 @@ to 3.7 s of this PC's time, and every write read back right, with every read thr
 IOP beside it (49 to 597 of each a game, none wrong). The games ran as before, steps and
 all. The other four are as they were.
 
-**What the EE's side reaches is main memory from 0x80000 up**, by any of its names. Not
-the kernel's memory below, the scratchpad, the hardware's registers or the ROM: the part
-is called as an interrupt's handler and a read by a kernel address stopped a game. One
-request is answered each vertical blank, so 4 KB sixty times a second at the most.
+**What the EE's side reached then was main memory from 0x80000 up**, by any of its names:
+a read by a kernel address had stopped a game. One request is answered each vertical
+blank, so 4 KB sixty times a second at the most.
+
+**Why, and the rest of the EE's memory** (later the same day). The status register read
+inside the handler was 0x70030C10: Sony's kernel calls a handler for an interrupt as it
+runs a program, in user mode, with interrupts off. A kernel address is an address error
+there. A program may write that register, and with the two mode bits cleared the handler
+read the kernel's first word, the scratchpad, the ROM and a register by their kernel
+names, and went on. So the part now makes its accesses that way, each of exactly the
+width asked, and reaches:
+
+| | |
+|---|---|
+| Main memory, all 32 MB, the kernel's included | By any name: through the cache by 0x0 and 0x8, past it by 0x2, 0x3 and 0xA |
+| The scratchpad | 0x70000000 to 0x70003FFF |
+| The EE's registers and the GS's | 0x10000000 to 0x1000FFFF and 0x12000000 to 0x12001FFF, by 0x1 or 0xB |
+| The ROM, read only | 0x1FC00000 to 0x1FFFFFFF |
+
+Anything else is BAD_ADDRESS. **It's a list because nothing catches a fault here**: the
+loader's resident has a handler for a bad address and can try any, and the part has none
+and wouldn't come back from one. Whether every address in the registers' two ranges reads
+without a fault on a console isn't known; in the emulator they do.
+
+In the ten games' run (`scripts/game-net --launch --seconds 150`), in each of the seven
+that answer: 256 KB of the BIOS read through the EE the same as the image; the kernel's
+first 128 KB read by words, some 68,000 bytes of it not zero; the scratchpad's 16 KB read
+by quadwords; a timer's count and the interrupt mask read as registers; a read of
+0x40000000 and a write to the ROM each refused; and the reads and writes a second apart
+all right as before. The games ran as they had.
 
 **Jak and Daxter and Disgaea are left 33 and 45 KB**, in pieces of 18 at most. That's inside
 what they need in their first minutes and no margin to speak of for later.

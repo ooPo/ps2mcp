@@ -102,6 +102,28 @@ async def ask(emulator, image, launch):
         began = time.monotonic()
         got = await session.read(p.Space.EE, 0x00100000, 0, 0x40000)
         said.append(f"the host: {len(got):,} bytes of the game's memory through the EE in {time.monotonic() - began:.1f} s")
+        began = time.monotonic()
+        got = await session.read(p.Space.EE, 0xBFC00000, 0, len(bios))
+        said.append(f"the host: 256 KB of the BIOS through the EE {'the same as the image' if got == bios else 'DIFFERENT'}, "
+                    f"in {time.monotonic() - began:.1f} s")
+        kernel = await session.read(p.Space.EE, 0x80000000, 4, 0x8000)
+        first = struct.unpack("<I", (await session.read(p.Space.EE, 0x10000000, 4, 1)))[0]
+        second = struct.unpack("<I", (await session.read(p.Space.EE, 0x10000000, 4, 1)))[0]
+        mask = struct.unpack("<I", (await session.read(p.Space.EE, 0x1000F010, 4, 1)))[0]
+        pad = await session.read(p.Space.EE, 0x70000000, 16, 0x400)
+        said.append(f"the host: through the EE, the kernel's first 128 KB read ({sum(1 for b in kernel if b):,} bytes of it not "
+                    f"zero), the scratchpad's 16 KB read ({len(pad):,}), the first timer's count at two vertical blanks {first:#x} and {second:#x}, "
+                    f"and the interrupts let through {mask:#x}")
+        try:
+            await session.read(p.Space.EE, 0x40000000, 4, 1)
+            said.append("the host: a read of nowhere WASN'T refused")
+        except p.TargetError as error:
+            said.append(f"the host: a read of nowhere is refused: {error}")
+        try:
+            await session.write(p.Space.EE, 0xBFC00000, 4, bytes(4))
+            said.append("the host: a write to the ROM WASN'T refused")
+        except p.TargetError as error:
+            said.append(f"the host: a write to the ROM is refused: {error}")
     except (TimeoutError, ConnectionError, RuntimeError) as error:
         said.append(f"the host: a read through the EE FAILED: {error}")
     right = wrong = ee_right = ee_wrong = 0

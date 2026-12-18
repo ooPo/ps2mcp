@@ -475,8 +475,10 @@ async def start_game(path: str = "", wait: float = 180.0) -> dict[str, Any]:
     address.
 
     Beside a game the target does less, and `status` says what: the IOP's memory, the EE's
-    main memory from 0x80000 up (read and written at a vertical blank, 4 KB a request), and
-    the controller. Not `run`, the debugger, sequences, screenshots, the EE's registers, or
+    memory and registers at the addresses known to be there (main memory, the scratchpad,
+    0x10000000-0x1000FFFF, 0x12000000-0x12001FFF, and the ROM to read; anything else is
+    refused, since nothing there catches a fault), each request made at a vertical blank
+    and 4 KB at most, and the controller. Not `run`, the debugger, sequences, screenshots, the EE's registers, or
     what the game prints. Nothing stops the game or gets the full ps2mcp back but the
     console's reset. A game that starts another program of its own (a launcher, a
     collection's menu) leaves ps2mcp behind when it does.
