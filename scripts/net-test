@@ -1,0 +1,244 @@
+#!/usr/bin/env python3
+"""Tries the network piece for a game's IOP (console/net) on this PC against Linux's own TCP.
+
+    scripts/net-test
+
+The piece is compiled for the PC with a harness (tests/net/harness.c) that gives it a tap
+device and sends back every byte that comes. This script puts itself in a network of its own
+that nothing else is in (a user namespace, so it needs no root), with that tap device as
+its one card, and connects to the piece as the host connects to ps2mcp: small exchanges, a
+megabyte, a wire that loses frames each way (one in five to nine: at one in three both
+ways Linux's own TCP waits ten seconds and more between tries, with the piece idle), a
+reader that's slow, a connection dropped
+without a word, a second while one is open. Each case prints a line; it ends 0 if all pass.
+"""
+import os
+import pathlib
+import socket
+import struct
+import subprocess
+import sys
+import time
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+OURS, THEIRS, PORT = "10.9.0.1", "10.9.0.2", 19779
+TCP_REPAIR = 19
+
+
+def build():
+    out = ROOT / "build/net"
+    out.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["gcc", "-std=gnu11", "-O1", "-g", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined",
+                    "-fno-sanitize-recover=undefined", "-I", ROOT / "console/net", ROOT / "console/net/net.c",
+                    ROOT / "tests/net/harness.c", "-o", out / "harness"], check=True)
+    return out / "harness"
+
+
+class Harness:
+    def __init__(self, program, *options):
+        self.process = subprocess.Popen([program, "tap0", THEIRS, *options])
+        time.sleep(0.2)
+        for command in (["ip", "addr", "replace", OURS + "/24", "dev", "tap0"], ["ip", "link", "set", "tap0", "up"]):
+            subprocess.run(command, check=True)
+        time.sleep(0.3)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *unused):
+        if self.process.poll() is not None:
+            raise SystemExit(f"net-test: the harness ended by itself, with {self.process.returncode}")
+        self.process.terminate()
+        self.process.wait()
+
+
+def connect(timeout=5.0, patience=3.0):
+    """A connection, asked for again for a while if it's refused: one just closed takes the
+    piece a moment to be done with, and it listens for the next only then."""
+    until = time.monotonic() + patience
+    while True:
+        try:
+            link = socket.create_connection((THEIRS, PORT), timeout=timeout)
+            link.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            return link
+        except OSError:
+            if time.monotonic() > until:
+                raise
+            time.sleep(0.05)
+
+
+def exchange(link, data):
+    """Sends data and reads as much back, both at once as a host's two directions are."""
+    link.setblocking(False)
+    back, sent = bytearray(), 0
+    until = time.monotonic() + 120
+    while len(back) < len(data):
+        if time.monotonic() > until:
+            raise TimeoutError(f"{len(back)} of {len(data)} bytes back")
+        try:
+            if sent < len(data):
+                sent += link.send(data[sent:sent + 65536])
+        except BlockingIOError:
+            pass
+        try:
+            piece = link.recv(65536)
+            if not piece:
+                raise ConnectionError("closed early")
+            back += piece
+        except BlockingIOError:
+            time.sleep(0.0005)
+    link.setblocking(True)
+    link.settimeout(5.0)
+    return bytes(back)
+
+
+def case(name, passed, more=""):
+    print(f"{'ok  ' if passed else 'FAIL'} {name}{': ' + more if more else ''}", flush=True)
+    return passed
+
+
+def cases(program):
+    results = []
+    with Harness(program):
+        done = subprocess.run(["ping", "-c", "3", "-i", "0.2", "-W", "1", "-s", "1000", THEIRS], capture_output=True, text=True)
+        results.append(case("answers ping, with a kilobyte in each", done.returncode == 0))
+
+        link = connect()
+        results.append(case("a byte comes back", exchange(link, b"x") == b"x"))
+        data = os.urandom(5000)
+        results.append(case("5,000 bytes come back the same", exchange(link, data) == data))
+        start = time.monotonic()
+        good = all(exchange(link, struct.pack("<II", i, ~i & 0xFFFFFFFF) * 3) == struct.pack("<II", i, ~i & 0xFFFFFFFF) * 3
+                   for i in range(1000))
+        each = (time.monotonic() - start) / 1000
+        results.append(case("1,000 small exchanges", good, f"{each * 1000:.2f} ms each"))
+        data = os.urandom(1 << 20)
+        start = time.monotonic()
+        back = exchange(link, data)
+        results.append(case("a megabyte comes back the same", back == data,
+                            f"{len(data) / (time.monotonic() - start) / 1024:.0f} KB a second each way"))
+
+        try:
+            connect(timeout=2.0, patience=0)
+            refused = False
+        except (ConnectionRefusedError, TimeoutError, OSError) as error:
+            refused = isinstance(error, ConnectionRefusedError)
+        results.append(case("a second connection is refused while one is open", refused))
+        results.append(case("and the first goes on", exchange(link, b"still here") == b"still here"))
+        link.close()
+
+        good = True
+        for i in range(20):
+            link = connect()
+            good &= exchange(link, b"again %d" % i) == b"again %d" % i
+            link.close()
+            time.sleep(0.02)
+        results.append(case("20 connections one after another", good))
+
+        link = connect()
+        exchange(link, b"about to go")
+        link.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+        link.close()  # A reset, not a close
+        time.sleep(0.1)
+        link = connect()
+        results.append(case("a connection after one that was reset", exchange(link, b"after") == b"after"))
+
+        # The host gone without a word: its socket is taken apart with nothing sent
+        link.setsockopt(socket.IPPROTO_TCP, TCP_REPAIR, 1)
+        link.close()
+        time.sleep(0.1)
+        came, tries = None, 0
+        until = time.monotonic() + 8
+        while came is None and time.monotonic() < until:
+            tries += 1
+            try:
+                came = connect(timeout=2.0, patience=0)
+            except OSError:
+                time.sleep(0.25)
+        results.append(case("a connection after the host went without a word", came is not None
+                            and exchange(came, b"back") == b"back", f"at try {tries}"))
+        if came:
+            came.close()
+
+        # What's sent and never read back: both windows shut, and open again
+        link = connect()
+        data = os.urandom(300_000)
+        link.settimeout(0.2)
+        sent = 0
+        try:
+            while sent < len(data):
+                sent += link.send(data[sent:sent + 4096])
+        except (TimeoutError, BlockingIOError):
+            pass
+        time.sleep(3.0)
+        link.settimeout(5.0)
+        back = bytearray()
+        link.setblocking(False)
+        until = time.monotonic() + 60
+        while len(back) < len(data) and time.monotonic() < until:
+            try:
+                if sent < len(data):
+                    sent += link.send(data[sent:sent + 4096])
+            except BlockingIOError:
+                pass
+            try:
+                back += link.recv(65536)
+            except BlockingIOError:
+                time.sleep(0.0005)
+        results.append(case("300,000 bytes through windows that shut for three seconds", bytes(back) == data,
+                            f"{sent - 0:,} sent"))
+        link.close()
+
+    for options, name in ((["--lose-in", "7"], "every 7th frame to it lost"), (["--lose-out", "5"], "every 5th frame from it lost"),
+                          (["--lose-in", "9", "--lose-out", "8"], "every 9th to it and every 8th from it lost")):
+        with Harness(program, *options):
+            link = None
+            for attempt in range(10):
+                try:
+                    link = connect(timeout=10.0)
+                    break
+                except OSError:
+                    time.sleep(0.5)
+            data = os.urandom(100_000)
+            start = time.monotonic()
+            try:
+                good = link is not None and exchange(link, data) == data
+            except (TimeoutError, ConnectionError) as error:
+                good = False
+                name += f" ({error})"
+            results.append(case(f"100,000 bytes with {name}", good, f"{time.monotonic() - start:.1f} s"))
+            if link:
+                link.close()
+                # The close has frames lost too, and until it's done another is refused
+                again, until = None, time.monotonic() + 15
+                while again is None and time.monotonic() < until:
+                    try:
+                        again = connect(timeout=10.0)
+                    except OSError:
+                        time.sleep(0.25)
+                results.append(case("and a connection after it", again is not None and exchange(again, b"next") == b"next"))
+                if again:
+                    again.close()
+
+    with Harness(program, "--slow"):
+        link = connect()
+        data = os.urandom(60_000)
+        results.append(case("60,000 bytes to a reader that takes 100 at a time", exchange(link, data) == data))
+        link.close()
+    return results
+
+
+def main():
+    if os.environ.get("PS2MCP_NET_TEST") != "inside":
+        program = build()
+        os.environ["PS2MCP_NET_TEST"] = "inside"
+        os.execvp("unshare", ["unshare", "-Urn", sys.executable, __file__, str(program)])
+    subprocess.run(["ip", "link", "set", "lo", "up"], check=True)
+    pathlib.Path("/proc/sys/net/ipv4/ping_group_range").write_text("0 0\n")  # So ping may, in here
+    results = cases(sys.argv[1])
+    print(f"net-test: {sum(results)} of {len(results)} passed")
+    return 0 if all(results) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
