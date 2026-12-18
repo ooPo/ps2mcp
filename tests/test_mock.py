@@ -244,6 +244,8 @@ async def test_what_cannot_be_run(session, tmp_path):
     # And the mock can't be left for another program.
     (tmp_path / "demo.elf").write_bytes(elf())
     assert "this target can't do that" in await refused("hand_over", path="demo.elf")
+    # Nor start a game and stay beside it.
+    assert "this target can't do that" in await refused("start_game")
     assert "no file missing.elf" in await refused("hand_over", path="missing.elf")
     assert "no file missing.elf" in await refused("run", path="missing.elf")
     assert "BAD_REQUEST" in await refused("run", path="notes.txt")

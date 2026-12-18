@@ -396,6 +396,47 @@ what they need in their first minutes and no margin to speak of for later.
 beyond memory (registers, a stop, what the game prints, a crash's report); and the emulator's adapter is itself only what PS2SDK's drivers were seen
 to use, not a measured one.
 
+### Asked for from ps2mcp as it ordinarily is (`start_game`)
+
+*Built 2026-12-18, and tried in the emulator only.* The start of a game is the loader's
+own now, so it's one tool and not a second program: the host's `start_game` sends RUN with
+a flag for a game, and the loader (`start_game` in `console/ee/loader.c`, with
+`console/game/start.h`, which the trial's starter is now a few lines around):
+
+1. finds the game's program, the one the disc's SYSTEM.CNF names unless a path is given,
+   and answers NOT_FOUND if it can't be started from where the loader is: a part whose
+   bytes would fall on the loader's own memory, from 0x1A00000 to its heap's end, or on its
+   stack at the top;
+2. answers OK, waits half a second for that to leave, and takes off what it put on the EE,
+   as for a hand-over;
+3. loads the program's parts, puts the part that stays at 0xD0000 with the modules and
+   their table under it, the console's own three addresses as ps2mcp.irx's arguments, and
+   starts the game through the part by the last step (`go.S`).
+
+The loader has the part, the network piece and ps2mcp.irx's build for a game inside it,
+60 KB more of ps2mcp.elf. The part there waits twenty seconds after the game's IOP is up.
+The host closes, then asks HELLO of whatever answers at the address every two seconds
+until one says `mode=game`: until the game restarts the IOP, the ordinary ps2mcp.irx is
+still there and answers.
+
+**In the ten games** (`scripts/game-net --launch --seconds 150`: the emulator starts
+ps2mcp.elf with the disc in, the host connects, asks for the game, and then makes the same
+checks as before): **six answer from beside the game**, 14 to 68 s of this PC's time after
+being asked, with the part read back the same, 256 KB of the game's memory read, and every
+read and write each second right to the end (46 to 574 of each): Final Fantasy X, Ōkami,
+Shadow of the Colossus, Jak and Daxter, Katamari Damacy and Disgaea. Final Fantasy X's and
+Katamari Damacy's steps all came. The other four are started and don't answer, each for
+the reason it had: Gran Turismo 4, Tekken Tag, Tekken 5, Sonic.
+
+Jak and Daxter was refused at first. Its program has a part at 0x1DE7E80, above where the
+loader is linked, and the rule was the starter's: nothing of the file above one's own
+start. The memory between the loader's heap and its stack is free, and the rule is now
+what it says in 1.
+
+**What isn't there:** a way back to the full ps2mcp but the console's reset; a word to the
+host when the game won't have it, which today is only nothing answering; and the things
+listed under what's still untried above.
+
 ### Two ways to make it smaller, kept for if they're needed
 
 *Decided 2026-12-18: not now.* The set is inside the 120 KB aimed at, and these stay open

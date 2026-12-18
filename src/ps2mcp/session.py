@@ -575,6 +575,32 @@ class Session:
                 await asyncio.sleep(1)
         return False
 
+    async def start_game(self, path=p.DISC_PROGRAM, wait=180.0):
+        """Has the target start a game with ps2mcp beside it. The target that answered goes,
+        and one that says it's beside a game comes at the same address once the game has
+        settled. Returns whether that one answered within `wait` seconds."""
+        await self.ensure()
+        if not self.supports(p.Cap.GAME):
+            raise p.TargetError(p.Status.UNSUPPORTED)
+        payload = struct.pack("<BBH", p.Space.EE, p.RUN_GAME, 1) + path.encode() + b"\0"
+        await self.request(p.Type.RUN, payload, timeout=60)
+        await self.close()
+        self.program = {"state": "idle"}
+        self.breakpoints = {}
+        self.watch = None
+        deadline = asyncio.get_running_loop().time() + wait
+        while asyncio.get_running_loop().time() < deadline:
+            await asyncio.sleep(2)
+            try:
+                await self.ensure()
+            except (ConnectionError, TimeoutError):
+                continue
+            if self.identity.get("mode") == "game":
+                return True
+            # What answered is what was there before, until the game restarts the IOP
+            await self.close()
+        return False
+
     async def screenshot(self, rectangle=None):
         """The picture as (width, height, RGBA bytes). `rectangle`, for a target that can't
         tell what's being shown, says where in the GS's memory to look: (base, buffer width in

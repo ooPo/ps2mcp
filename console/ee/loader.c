@@ -1953,6 +1953,57 @@ static __attribute__((unused)) int hand_over(int argc, char *argv[], int control
     return P2MC_IO;
 }
 
+#if !defined(SELFTEST) && !defined(PREVIEW)
+#define CAN_START_GAMES
+#include "../game/start.h"
+
+// Starts a game with ps2mcp beside it (docs/games.md): the disc's own program, or the one
+// at a path. The loader goes as it does for a hand-over, and so does ps2mcp.irx once the
+// game restarts the IOP. What's left is the part that stays, under where programs load,
+// which has the game's IOP load ps2mcp.irx's build for a game once the game has settled.
+// The host connects again then, to the same address, and finds less: HELLO says what.
+static __attribute__((unused)) int start_game(int argc, char *argv[], int control) {
+    static int record[2] __attribute__((aligned(64)));
+    static const char *game_addresses[3];
+    // "cdrom0:" with no file is the program the disc itself names
+    const char *problem = game_check(argc && strcmp(argv[0], "cdrom0:") ? argv[0] : NULL);
+    unsigned int since;
+    char line[80];
+    int i;
+
+    record[0] = RECORD_STARTED;
+    record[1] = problem ? P2MC_NOT_FOUND : P2MC_OK;
+    if (problem)
+        printf("ps2mcp: no game started: %s\n", problem);
+    else {
+        sprintf(line, "Starting %.48s with ps2mcp beside it", game_name);
+        screen_row(ROW_NOTE, "", COLOUR_DIM, "");
+        screen_row(ROW_NOW, "Now", COLOUR_BUSY, line);
+    }
+    if (control >= 0)
+        write(control, record, sizeof(record));
+    if (problem)
+        return record[1];
+    if (control >= 0)
+        close(control);
+    // Half a second, for the answer to leave before the game resets the IOP.
+    for (since = ee_count(); ee_count() - since < 147456000;) {
+    }
+    DIntr();
+    ee_kmode_enter();
+    watch_bits = 0;
+    breakpoints_set(0);
+    display_trap_remove();
+    ee_kmode_exit();
+    EIntr();
+    program_running = 0;
+    for (i = 0; i < 3; i++)
+        game_addresses[i] = addresses[i];
+    game_go(game_addresses, 0, NULL, NULL, 0);
+    return P2MC_IO;
+}
+#endif
+
 // Called from the SIF's interrupt when ps2mcp.irx has a program to start.
 static void on_exec(void *data, void *unused) {
     (void)data;
@@ -1976,6 +2027,11 @@ static __attribute__((unused)) void run(int control) {
         argv[count++] = at;
         at += strlen(at) + 1;
     }
+#ifdef CAN_START_GAMES
+    if (payload[1] & P2MC_RUN_GAME)
+        start_game(count, argv, control);
+    else
+#endif
     if (payload[1] & P2MC_RUN_HAND_OVER)
         hand_over(count, argv, control);
     else

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Connects to ps2mcp beside a game, in Project Emotion with its network adapter.
 
-    scripts/game-net [<game> ...] [--seconds <n>] [--settle <seconds>] [--bios <image>]
+    scripts/game-net [<game> ...] [--launch] [--seconds <n>] [--settle <seconds>] [--bios <image>]
 
 The same start as scripts/game-stay: the game's program started with the part that stays,
 which loads the adapter's two drivers, netman, our network piece, ioptrap and ps2mcp.irx's
@@ -13,6 +13,11 @@ memory read, and then every second for as long as the game runs a small read thr
 IOP and four bytes written to the EE's memory and read back. The EE's side is the part that
 stays, answering ps2mcp.irx: the starter here loads no asker (-DHOST), so the mailbox is
 ps2mcp.irx's alone.
+
+With --launch it's the whole of it as it would be used: the emulator starts ps2mcp's own
+loader (build/console/ps2mcp.elf) with the disc in the drive, the host connects to ps2mcp
+as it ordinarily is and asks for the game (the server's `start_game`), ps2mcp goes, and
+the host waits for the one beside the game to answer at the same address.
 
 Each game runs in a network of its own that nothing else is in (a user namespace, so no
 root), with the emulator's tap device as its one card. Nothing of a disc or the BIOS is
@@ -35,7 +40,7 @@ OURS, THEIRS = "192.168.0.1", "192.168.0.10"
 STAY_AT, SCRATCH = 0x000D0000, 0x00090080  # Where the part that stays is, and thirty-two bytes nothing uses
 
 
-async def ask(emulator, image):
+async def ask(emulator, image, launch):
     """What the host saw, as lines."""
     sys.path.insert(0, str(ROOT / "src"))
     from ps2mcp import protocol as p
@@ -52,6 +57,21 @@ async def ask(emulator, image):
             await asyncio.sleep(1)
     else:
         return ["the host: nothing answered before the run ended"]
+    if launch:
+        said.append(f"the host: ps2mcp under its loader answered {time.monotonic() - started:.0f} s in, "
+                    f"{'with' if session.supports(p.Cap.GAME) else 'WITHOUT'} the ability to start a game")
+        asked = time.monotonic()
+        try:
+            starting = asyncio.create_task(session.start_game(wait=3600))
+            while not starting.done() and emulator.poll() is None:
+                await asyncio.sleep(1)
+            if not starting.done():
+                starting.cancel()
+                return said + ["the host: the game was asked for, and nothing answered from beside it before the run ended"]
+            starting.result()
+        except (TimeoutError, ConnectionError, p.TargetError) as error:
+            return said + [f"the host: asking for the game FAILED: {error}"]
+        said.append(f"the host: asked for the game, and answered from beside it {time.monotonic() - asked:.0f} s later")
     said.append(f"the host: connected {time.monotonic() - started:.0f} s of this PC's time in: {session.identity.get('stub')}, "
                 f"{session.identity.get('model')}, the most in a message {session.max_payload}")
     bios = image.read_bytes()[:0x40000]
@@ -65,7 +85,8 @@ async def ask(emulator, image):
     said.append("the host: the EE's memory is " + ("offered" if session.supports(p.Cap.MEMORY_EE) else "NOT offered"))
     # Its code and constants: what follows them in its file changes as it runs
     fixed = int((ROOT / "build/gamestay/stay.fixed").read_text(), 16) - STAY_AT
-    part = (ROOT / "build/gamestay/stay.bin").read_bytes()[:fixed]
+    # The loader has its own build of the part, the same but for how long it waits
+    part = (ROOT / ("build/console" if launch else "build/gamestay") / "stay.bin").read_bytes()[:fixed]
     try:
         began = time.monotonic()
         got = await session.read(p.Space.EE, STAY_AT, 0, len(part))
@@ -104,7 +125,7 @@ async def ask(emulator, image):
     return said
 
 
-def inside(name, seconds, image):
+def inside(name, seconds, image, launch):
     """In the network of its own: the emulator, its tap device given an address, and the host."""
     game = tomllib.loads((EMOTION / "scripts/games.toml").read_text())[name]
     steps = [part for step in game.get("steps", []) for part in ("--step", step)]
@@ -113,12 +134,12 @@ def inside(name, seconds, image):
         emulator = subprocess.Popen(
             [EMOTION / "build/release/src/ps2emu", "--bios", image, "--software-gs", "--iop-console-port",
              "--network", "tap0", "--disc", EMOTION / "roms/discs" / game["disc"],
-             "--elf", ROOT / "build/gamestay/starterHOST.elf", *steps, str(seconds * SECOND)],
+             "--elf", ROOT / ("build/console/ps2mcp.elf" if launch else "build/gamestay/starterHOST.elf"), *steps, str(seconds * SECOND)],
             stdout=out, stderr=subprocess.STDOUT, cwd=EMOTION)
     time.sleep(1)
     for command in (["ip", "addr", "replace", OURS + "/24", "dev", "tap0"], ["ip", "link", "set", "tap0", "up"]):
         subprocess.run(command, check=True)
-    said = asyncio.run(ask(emulator, image))
+    said = asyncio.run(ask(emulator, image, launch))
     emulator.wait()
     lines = log.read_text(errors="replace").splitlines()
     log.unlink()
@@ -140,6 +161,9 @@ def inside(name, seconds, image):
         print(f"  the IOP's least free memory: {least[0]:,} in all and {least[1]:,} in its largest piece")
     for line in said:
         print("  " + line)
+    for line in lines:
+        if "no game started: " in line:
+            print("  the loader: " + line.split("ps2mcp: ")[-1].strip())
     print(f"  the part was called for {last:.0f} s of {seconds}; steps come: "
           f"{sum(line.startswith('step ') for line in lines)} of {len(game.get('steps', []))}")
 
@@ -150,11 +174,12 @@ def main():
     parser.add_argument("--seconds", type=int, default=90)
     parser.add_argument("--settle", type=int, default=20)
     parser.add_argument("--bios", type=pathlib.Path, default=EMOTION / "bios/ps2-0110a-20000727.bin")
+    parser.add_argument("--launch", action="store_true")
     parser.add_argument("--inside", action="store_true", help=argparse.SUPPRESS)
     options = parser.parse_args()
     image = options.bios.resolve()
     if options.inside:
-        inside(options.games[0], options.seconds, image)
+        inside(options.games[0], options.seconds, image, options.launch)
         return
     names = options.games or list(tomllib.loads((EMOTION / "scripts/games.toml").read_text()))
     if not (ROOT / "build/console/mcpnet_irx.c").exists():
@@ -162,7 +187,8 @@ def main():
     subprocess.run([ROOT / "scripts/ps2dev", "sh", "-c", f"settle={options.settle * 60}\nmeasure=\n"
                     + (ROOT / "console/tests/games/stay/build.sh").read_text()], cwd=ROOT, check=True)
     one = lambda name: subprocess.run(
-        ["unshare", "-Urn", sys.executable, __file__, "--inside", name, "--seconds", str(options.seconds), "--bios", image],
+        ["unshare", "-Urn", sys.executable, __file__, "--inside", name, "--seconds", str(options.seconds), "--bios", image,
+         *(["--launch"] if options.launch else [])],
         capture_output=True, text=True).stdout + ""
     with concurrent.futures.ThreadPoolExecutor(5) as pool:
         for output in pool.map(one, names):

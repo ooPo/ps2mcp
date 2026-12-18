@@ -1,7 +1,7 @@
 set -eu
-out=build/gamestay; src=console/tests/games/stay; mkdir -p $out
+out=build/gamestay; src=console/tests/games/stay; game=console/game; mkdir -p $out
 flags="-O2 -G0 -Wall -ffreestanding -fno-builtin -fno-pic -mno-abicalls -DSETTLE=${settle:-120}"
-mips64r5900el-ps2-elf-gcc $flags -nostdlib -T $src/stay.ld $src/entry.S $src/stay.c -o $out/stay.elf
+mips64r5900el-ps2-elf-gcc $flags -nostdlib -T $game/stay.ld $game/entry.S $game/stay.c -o $out/stay.elf
 mips64r5900el-ps2-elf-objcopy -O binary $out/stay.elf $out/stay.bin
 bin2c $out/stay.bin $out/stay_bin.c stay_bin
 mips64r5900el-ps2-elf-nm $out/stay.elf | grep stay_fixed_end | cut -c1-8 > $out/stay.fixed
@@ -14,7 +14,7 @@ mipsel-none-elf-gcc -T$PS2SDK/iop/startup/linkfile -Os -o $out/answer.elf $out/a
 mipsel-none-elf-strip --strip-unneeded --remove-section=.pdr --remove-section=.comment -o $out/answer.stripped.elf $out/answer.elf
 iopfixup -o $out/answer.irx $out/answer.stripped.elf
 bin2c $out/answer.irx $out/answer_irx.c answer_irx
-mips64r5900el-ps2-elf-gcc $flags -nostdlib -T $src/go.ld $src/go.S -o $out/go.elf
+mips64r5900el-ps2-elf-gcc $flags -nostdlib -T $game/go.ld $game/go.S -o $out/go.elf
 mips64r5900el-ps2-elf-objcopy -O binary $out/go.elf $out/go.bin
 bin2c $out/go.bin $out/go_bin.c go_bin
 six=""; for each in dev9 netman smap mcpnet ioptrap ps2mcp_game; do test -f build/console/${each}_irx.c; six="$six build/console/${each}_irx.c"; done

@@ -1,5 +1,20 @@
 # Changelog
 
+## Not released yet
+
+Tried in Project Emotion's emulator only. Nothing of it has run on a console.
+
+- **`start_game`**, a new tool: starts the disc's game with ps2mcp beside it. The loader
+  loads the game's program itself, leaves a small part under where programs load, and
+  goes. Once the game has restarted the IOP and settled, that part has the game's IOP load
+  the adapter's drivers, a network piece of ps2mcp's own in ps2ip's place (33 KB for 154)
+  and a ps2mcp.irx built for a game (49 KB for 113), and the host connects again to the
+  same address. Beside a game there's the IOP's memory, the EE's main memory from 0x80000
+  and the controller, and no more yet. [docs/games.md](docs/games.md) has which games it
+  holds in and which it doesn't.
+- **The protocol**: RUN's flag bit 1 asks for it, a capability, GAME, says a target can,
+  and `mode=game` in HELLO's identity says a target is beside one. Still version 1.0.
+
 ## 1.2.2
 
 - **`reboot`**, a new tool: starts the console again from its ROM, as its reset button

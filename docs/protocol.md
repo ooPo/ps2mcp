@@ -92,6 +92,7 @@ revision of the hardware from another, and a line costs it a `sprintf`:
 | `ee_ram`, `iop_ram` | Bytes of memory |
 | `program` | `running`, if a program an earlier session left has the EE: the line is there only then |
 | `max_payload` | The most payload the target takes or sends in a frame, if that's less than 16 MiB. The host splits what it reads and writes of memory to fit |
+| `mode` | `game` from a target that's beside a game it was asked to start, and able to do less. Otherwise absent |
 
 A target may add others, and the host keeps them all.
 
@@ -115,6 +116,7 @@ A target may add others, and the host keeps them all.
 | 15 | PAD | PAD: a controller of the target's own making |
 | 16 | HAND_OVER | RUN's flag for a program that takes the target's place |
 | 17 | REBOOT | RESET's mode 1: the target started again from its ROM |
+| 18 | GAME | RUN's flag for a game started with the target beside it |
 
 ### PING (0x0002)
 
@@ -161,7 +163,7 @@ than die of it.
 | Size | Field | |
 |---|---|---|
 | 1 | processor | 0 an ELF for the EE, 1 a module for the IOP |
-| 1 | flags | Bit 0, for a target with HAND_OVER: the program is given the target for good. The rest 0 |
+| 1 | flags | Bit 0, for a target with HAND_OVER: the program is given the target for good. Bit 1, for a target with GAME: the program is a game, and the target comes back beside it. The rest 0 |
 | 2 | argc | How many arguments, 1 at least |
 | the rest | arguments | Each ended with a zero byte. The first is the program's path, such as `host:demo.elf` |
 
@@ -178,6 +180,17 @@ leaves the EE to a small loader low in memory, which loads the program wherever 
 starts it, or starts the stub again if the file turns out not to be a program; the module on
 the IOP answers on until the program resets the IOP. A target that has no loader to be rid of,
 an emulator with the protocol built in, has no use for it and doesn't claim it.
+
+With the game flag, for the EE only, the path is a game's program on a device of the
+target's, or `cdrom0:` with no file for the one the disc's SYSTEM.CNF names. The reply is OK
+once the target has found the program and can load it from where it is, NOT_FOUND if not,
+and then the target goes as for a hand-over. Another comes at the same address once the
+game has settled, some twenty seconds after the game's own modules are up on the IOP: it
+says `mode=game` in HELLO's identity, and its abilities are what it can do beside a game,
+which is less (on a console: the IOP's memory, the EE's main memory, the controller). A
+host asks HELLO again of whatever answers until it's the one that says so. If the game
+won't have it, nothing comes. [games.md](games.md) has how it's done on a console and what's
+been seen of it.
 
 A module for the IOP is different: it's over when its start function returns, so there's no
 event to follow, and the reply's body is the module's number and what the start returned, 32

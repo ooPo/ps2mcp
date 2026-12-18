@@ -1253,13 +1253,17 @@ static int answer(int type, int length) {
 #ifndef GAME
                    P2MC_CAP_RUN_IOP | P2MC_CAP_RUN_EE | P2MC_CAP_HOST_FILES |
 #endif
-                   P2MC_CAP_RESET | (ee_buffer ? P2MC_CAP_HAND_OVER | P2MC_CAP_REBOOT : 0) | (sequence_clock ? P2MC_CAP_SEQUENCE_IOP : 0);
+                   P2MC_CAP_RESET | (ee_buffer ? P2MC_CAP_HAND_OVER | P2MC_CAP_REBOOT | P2MC_CAP_GAME : 0) | (sequence_clock ? P2MC_CAP_SEQUENCE_IOP : 0);
         words[3] = 0;
         console_gather();
         return 16 + sprintf((char *)reply.body + 16,
                             "stub=ps2mcp " VERSION "\niop_prid=0x%08x\niop_ram=%u\nmax_payload=%u\n"
                             "model=%s\nromver=%s\ndrive_controller=%d.%d.%d\n"
-                            "ee_prid=0x%08x\nee_fcr0=0x%08x\ngs_revision=0x%02x\ngs_id=0x%02x\n%s",
+                            "ee_prid=0x%08x\nee_fcr0=0x%08x\ngs_revision=0x%02x\ngs_id=0x%02x\n%s"
+#ifdef GAME
+                            "mode=game\n" // beside a game, with what the part that stays does of the EE's side
+#endif
+                            ,
                             processor_id(), (unsigned int)QueryMemSize(), MAX_PAYLOAD, console.model,
                             console.romver, console.drive[0], console.drive[1], console.drive[2],
                             ee_says[0], ee_says[1], ee_says[2], ee_says[3],

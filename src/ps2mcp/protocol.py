@@ -88,10 +88,13 @@ class Cap(enum.IntFlag):
     PAD = 1 << 15  # PAD: a controller of the target's own making
     HAND_OVER = 1 << 16  # RUN's flag for a program that takes the target's place
     REBOOT = 1 << 17  # RESET's mode 1: the target started again from its ROM
+    GAME = 1 << 18  # RUN's flag for a game started with ps2mcp beside it
 
 
 RESET_REBOOT = 1  # RESET's mode: the whole target from its ROM, ps2mcp gone with it
 RUN_HAND_OVER = 1  # RUN's flag: the program has the target from here on, for good
+RUN_GAME = 2  # RUN's flag: a game, with the target coming back beside it and able to do less
+DISC_PROGRAM = "cdrom0:"  # the path, for a game, that means the program the disc itself names
 
 
 class Debug(enum.IntEnum):

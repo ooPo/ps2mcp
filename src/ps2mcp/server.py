@@ -467,6 +467,36 @@ async def run(
 
 
 @tool
+async def start_game(path: str = "", wait: float = 180.0) -> dict[str, Any]:
+    """Starts the game in the target's drive with ps2mcp beside it, and waits for ps2mcp to
+    answer again from there. A game restarts the IOP and takes the EE for itself, which ends
+    ps2mcp as it is; what comes back, some twenty seconds after the game's own modules are
+    up, is a smaller ps2mcp on the game's IOP with a small part on the EE, at the same
+    address.
+
+    Beside a game the target does less, and `status` says what: the IOP's memory, the EE's
+    main memory from 0x80000 up (read and written at a vertical blank, 4 KB a request), and
+    the controller. Not `run`, the debugger, sequences, screenshots, the EE's registers, or
+    what the game prints. Nothing stops the game or gets the full ps2mcp back but the
+    console's reset. A game that starts another program of its own (a launcher, a
+    collection's menu) leaves ps2mcp behind when it does.
+
+    `path` is the game's program on a device of the target's, such as
+    "cdrom0:\\SLUS_123.45;1"; left empty, it's the one the disc's SYSTEM.CNF names. Returns
+    the state "beside the game" once the target answers from there, or "started, not
+    answering" if it hasn't within `wait` seconds: the game may still be starting, or may be
+    one ps2mcp can't stay beside. If a program is running, `stop` it first. Only a target
+    with the game ability can do this."""
+    with explained("start_game"):
+        answering = await session.start_game(path or p.DISC_PROGRAM, wait)
+    outcome = {"state": "beside the game" if answering else "started, not answering"}
+    if answering:
+        outcome["target"] = session.identity.get("stub")
+    session.record("start_game", {"path": path}, outcome)
+    return outcome
+
+
+@tool
 async def hand_over(path: str, arguments: list[str] = []) -> dict[str, Any]:
     """Gives the target to another program for good, and ends ps2mcp on it: the way back to
     another loader such as ps2link, or to start a program that can't live under ps2mcp (one

@@ -78,6 +78,7 @@ enum {
 #define P2MC_CAP_PAD (1 << 15)
 #define P2MC_CAP_HAND_OVER (1 << 16)
 #define P2MC_CAP_REBOOT (1 << 17)
+#define P2MC_CAP_GAME (1 << 18)
 
 // RESET's modes.
 #define P2MC_RESET_STUB 0
@@ -85,6 +86,7 @@ enum {
 
 // RUN's flags.
 #define P2MC_RUN_HAND_OVER 1
+#define P2MC_RUN_GAME 2
 
 #define P2MC_KIND_CONSOLE 1
 #define P2MC_SPACE_EE 0

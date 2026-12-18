@@ -85,7 +85,7 @@ def main():
         said = [line for line in with_part if "stay: field " in line]
         over = any("WRITTEN OVER" in line for line in said)
         count = lambda log, text: sum(text in line for line in log)
-        started = any("starter: " in line and " loaded to " in line for line in with_part)
+        started = any("game: " in line and " loaded to " in line for line in with_part)
         print(f"{name}:")
         if not started:
             problem = [line.split("starter: ", 1)[1] for line in with_part if "starter: " in line]
