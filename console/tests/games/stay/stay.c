@@ -9,12 +9,13 @@
 // request sends back the number and the word at the address.
 //
 // And it gets a module onto the IOP to ask, since the game's restart of the IOP leaves
-// none of ours there: once the IOP has come up, it asks the IOP's own loading service to
-// load a file, by the remote call's packets made by hand, as a program's library makes
-// them. The answers to those come to the game's own library, which fills in the record
-// the packets name, as it would its own. The layouts are the ones PS2SDK's public headers
-// give. In this trial the file is the emulator's host:answer.irx; on a console it would be
-// a module sent from the EE's memory.
+// none of ours there. The module's bytes are in the EE's memory beside the part, where the
+// loader left them. Once the IOP has come up the part asks the IOP for memory, sends the
+// bytes there, and asks the IOP's loading service to start what's there as a module:
+// two services bound and two calls made, by the remote call's packets made by hand, as a
+// program's library makes them. The answers to those come to the game's own library, which
+// fills in the record the packets name, as it would its own. The layouts are the ones
+// PS2SDK's public headers give.
 //
 // Once a second it says on the EE's serial port, which Project Emotion's emulator shows,
 // where it has got to and whether its own bytes are as they were.
@@ -33,7 +34,9 @@ enum {
     IOP_IS_UP = 0x40000,          // The flag a program waits on after it restarts the IOP
     IOP_BUFFER = (s32)0x80000000, // The link's numbered word with the IOP's buffer for commands
     END = (s32)0x80000008, BIND = (s32)0x80000009, CALL = (s32)0x8000000A,
-    LOADING_SERVICE = (s32)0x80000006, LOAD_A_MODULE = 0,
+    MEMORY_SERVICE = (s32)0x80000003, GIVE_MEMORY = 1,
+    LOADING_SERVICE = (s32)0x80000006, LOAD_FROM_MEMORY = 6,
+    NO_ANSWER = (s32)0xA5A5A5A5, // Left where a call's answer goes, to tell when one has come
     WITH_INTERRUPT = 0x44, // A transfer's flags for a command: PS2SDK's SIF_DMA_ERT | SIF_DMA_INT_O
     SETTLE = 120, PATIENCE = 300, // Fields: after the IOP is up before asking, and before trying again
 };
@@ -69,9 +72,10 @@ struct Packet { // A bind's or a call's, 64 bytes
     struct Client* client;
     s32 word[8]; // A bind: the service. A call: the function, sent size, answer's place and size, mode, server
 };
-struct Load { // The loading service's argument for a module by its file's name
-    s32 arguments_size, result;
-    char path[252], arguments[252];
+struct Load { // The loading service's argument for a module in the IOP's memory
+    u32 at;
+    s32 arguments_size;
+    char unused[252], arguments[252];
 };
 struct Request {
     u32 number, address;
@@ -83,14 +87,20 @@ s32 stay_set_dma(struct Transfer* transfers, s32 count);
 s32 stay_get_reg(s32 number);
 
 extern u8 stay_entry[], stay_fixed_end[];
-enum { WAITING, BINDING, LOADING, ASKED };
-static const char* const names[] = {"waiting", "binding", "loading", "asked"};
+extern u32 stay_module[2]; // Where the module's bytes are in the EE's memory, and how many
+enum { WAITING, BINDING_MEMORY, ASKING_MEMORY, BINDING_LOADER, LOADING, ASKED };
+static const char* const names[] = {"waiting", "binding the memory's service", "asking for memory",
+                                    "binding the loading service", "loading", "asked"};
 static u32 ticks, sum_at_first, state, since, last_request, answered, loads, got;
 static struct Client client __attribute__((aligned(64)));
 static struct Packet packet __attribute__((aligned(64)));
 static struct Load load __attribute__((aligned(64)));
 static u32 answer[4] __attribute__((aligned(64)));
-static const char module[] = "host:answer.irx";
+// The size asked for, and the address given: each on a 16th byte, since what the link
+// brings is put down on one whatever address it's given
+static s32 memory[4] __attribute__((aligned(64)));
+static s32 given[4] __attribute__((aligned(64)));
+static u32 module_at;
 
 static void say(const char* text) {
     for (; *text; ++text) {
@@ -139,6 +149,25 @@ static void send(s32 number, void* data, void* data_to, u32 data_size) {
     stay_set_dma(transfers, count);
 }
 
+static void bind(s32 service) {
+    struct Packet* out = PAST_CACHE(&packet);
+    client.server = 0;
+    out->word[0] = service;
+    send(BIND, 0, 0, 0);
+}
+
+// A call of the service bound: what's sent, and where the answer is to come
+static void call(s32 function, void* sent, u32 sent_size, void* answer_at, u32 answer_size) {
+    struct Packet* out = PAST_CACHE(&packet);
+    out->word[0] = function;
+    out->word[1] = (s32)sent_size;
+    out->word[2] = (s32)answer_at;
+    out->word[3] = (s32)answer_size;
+    out->word[4] = 1;
+    out->word[5] = (s32)client.server;
+    send(CALL, sent, client.buffer, sent_size);
+}
+
 static void answer_requests(void) {
     const struct Request* request = PAST_CACHE(MAILBOX);
     if (request->number == last_request) {
@@ -172,25 +201,31 @@ int stay_tick(int cause) {
         }
         state = WAITING, since = ticks;
     } else if (state == WAITING && ticks - since >= SETTLE) {
-        struct Packet* out = PAST_CACHE(&packet);
-        client.server = 0;
-        out->word[0] = LOADING_SERVICE;
-        send(BIND, 0, 0, 0);
-        state = BINDING, since = ticks;
-    } else if (state == BINDING && client.server) {
-        struct Packet* out = PAST_CACHE(&packet);
-        struct Load* asked = PAST_CACHE(&load);
-        asked->arguments_size = 0;
-        for (u32 i = 0; i < sizeof module; ++i) {
-            asked->path[i] = module[i];
+        bind(MEMORY_SERVICE);
+        state = BINDING_MEMORY, since = ticks;
+    } else if (state == BINDING_MEMORY && client.server) {
+        s32* asked = PAST_CACHE(memory);
+        asked[0] = (s32)stay_module[1];
+        ((s32*)PAST_CACHE(given))[0] = NO_ANSWER;
+        call(GIVE_MEMORY, memory, 16, given, 16);
+        state = ASKING_MEMORY, since = ticks;
+    } else if (state == ASKING_MEMORY && ((s32*)PAST_CACHE(given))[0] != NO_ANSWER) {
+        module_at = (u32)((s32*)PAST_CACHE(given))[0];
+        if (module_at) {
+            // The bytes go as they are, and are there before the call that starts them
+            struct Transfer transfer = {(void*)stay_module[0], (void*)module_at, (s32)((stay_module[1] + 15) & ~15u), 0};
+            stay_set_dma(&transfer, 1);
+            bind(LOADING_SERVICE);
+            state = BINDING_LOADER, since = ticks;
+        } else {
+            say("stay: the IOP gave no memory\n");
+            state = WAITING, since = ticks;
         }
-        out->word[0] = LOAD_A_MODULE;
-        out->word[1] = sizeof load;
-        out->word[2] = (s32)&load;
-        out->word[3] = 8;
-        out->word[4] = 1;
-        out->word[5] = (s32)client.server;
-        send(CALL, &load, client.buffer, sizeof load);
+    } else if (state == BINDING_LOADER && client.server) {
+        struct Load* asked = PAST_CACHE(&load);
+        asked->at = module_at;
+        asked->arguments_size = 0;
+        call(LOAD_FROM_MEMORY, &load, sizeof load, &load, 8);
         ++loads;
         state = LOADING, since = ticks;
     } else if (state != WAITING && ticks - since >= PATIENCE) {

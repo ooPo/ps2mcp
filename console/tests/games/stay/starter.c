@@ -1,7 +1,8 @@
 // Starts a disc's game with the part that stays beside it (docs/games.md), in Project
 // Emotion's emulator under Sony's BIOS, for scripts/game-stay. It reads the disc's
 // SYSTEM.CNF for the game's program, loads that where it asks to be, puts the part under
-// it at 0xD0000, and starts the game by ExecPS2 through the part's way in. It's linked
+// it at 0xD0000 with the module it will have the IOP load at 0xD8000, and starts the game
+// by ExecPS2 through the part's way in. It's linked
 // high in memory, out of the game's way. Never run on a console.
 
 #include <fcntl.h>
@@ -10,11 +11,12 @@
 #include <string.h>
 #include <unistd.h>
 
-extern unsigned char stay_bin[];
-extern unsigned int size_stay_bin;
+extern unsigned char stay_bin[], answer_irx[];
+extern unsigned int size_stay_bin, size_answer_irx;
 extern char _ftext[];
 
-enum { STAY_AT = 0x000D0000, GAME_START_AT = STAY_AT + 8, LOAD = 1 };
+// The module for the IOP is left a little above the part, which says where by two words
+enum { STAY_AT = 0x000D0000, GAME_START_AT = STAY_AT + 8, MODULE_WORDS_AT = STAY_AT + 12, MODULE_AT = 0x000D8000, LOAD = 1 };
 
 struct Header { // An ELF file's, and a part's of it to load: 32-bit, as public documentation gives them
     unsigned char ident[16];
@@ -77,6 +79,9 @@ int main(void) {
     close(file);
     memcpy((void*)STAY_AT, stay_bin, size_stay_bin);
     *(unsigned int*)GAME_START_AT = header.entry;
+    memcpy((void*)MODULE_AT, answer_irx, size_answer_irx);
+    ((unsigned int*)MODULE_WORDS_AT)[0] = MODULE_AT;
+    ((unsigned int*)MODULE_WORDS_AT)[1] = size_answer_irx;
     printf("starter: %s loaded to %08x, starting at %08x through the part that stays, %u bytes at %08x\n", name, top,
            header.entry, size_stay_bin, STAY_AT);
     FlushCache(0);

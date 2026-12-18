@@ -100,10 +100,14 @@ between the two runs, and how a game goes later isn't known.
 The same trial, later on 2026-12-17, with the part doing two things more, both by the
 kernel's own calls for the link, made in the form a handler makes them:
 
-1. **It gets a module onto the game's IOP.** Two seconds after the IOP is up, it binds the
-   IOP's loading service and calls it for a file, with the remote call's packets made by
-   hand in the layouts PS2SDK's public headers give. The answers come to the game's own
-   library, which fills in the record the packets name as it would one of its own.
+1. **It gets a module onto the game's IOP, from the EE's memory.** The loader leaves the
+   module's bytes beside the part, at 0xD8000. Two seconds after the IOP is up, the part
+   binds the IOP's service for memory and asks it for a piece, sends the bytes there, binds
+   the loading service and has it start what's there as a module: two binds and two calls,
+   with the remote call's packets made by hand in the layouts PS2SDK's public headers
+   give. The answers come to the game's own library, which fills in the record the packets
+   name as it would one of its own. (The first try had the loading service load a file
+   from the emulator's `host:`, one bind and one call; the table was the same.)
 2. **It answers the module.** The module sends sixteen bytes to a place in the EE's memory:
    a number, an address, and where on the IOP the answer goes. The part looks there each
    field and sends back the number and the word at the address. The module asks twice a
@@ -125,10 +129,11 @@ same restarts of the IOP and reached the same steps of its recipe as without the
 
 What this isn't yet:
 
-- **The module is loaded from the emulator's `host:`,** which a console hasn't got after a
-  game's restart. There it has to be sent from the EE's memory: the IOP's memory asked for,
-  the module's bytes sent, and the loading service called for a module in memory, three
-  calls of the same kind as the one made here.
+- **The piece of the IOP's memory the bytes are sent to isn't given back** once the module
+  is started from it: 2 KB for this module at each load.
+- **There's room beside the part for a small module only.** Under where programs load,
+  from the part up, is some 190 KB, and ps2mcp's six are over 290: where they wait in the
+  EE's memory is to settle.
 - **The asker is a stand-in.** ps2mcp's own module would ask for what the host asks, and
   needs the network's modules loaded before it, six in all.
 - **A request waits for the next field,** a sixtieth of a second at most. The interrupt the
@@ -136,6 +141,9 @@ What this isn't yet:
 - **Two seconds after the IOP is up is a guess at when the game's library can take an
   answer.** It held in eight games. A bind sent before then is lost, and is tried again
   after five seconds; one sent to an IOP that's mid-restart hasn't been tried.
+- **What the link brings is put down on a 16th byte,** whatever address it's sent to: an
+  answer asked for 8 bytes into a buffer came at the buffer's start, over what was there.
+  Every place the part has an answer sent is on one now.
 - **The game's library was taken to keep a bound service's record as PS2SDK's does.** In
   these eight it did. A game whose library differs would leave the bind unanswered.
 

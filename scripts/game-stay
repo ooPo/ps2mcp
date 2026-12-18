@@ -41,7 +41,7 @@ SECOND = 294_912_000
 def run(image, game, starter, seconds):
     steps = [part for step in game.get("steps", []) for part in ("--step", step)]
     done = subprocess.run(
-        [EMOTION / "build/release/src/ps2emu", "--bios", image, "--software-gs", "--iop-console-port", "--host", ROOT / "build/gamestay/host",
+        [EMOTION / "build/release/src/ps2emu", "--bios", image, "--software-gs", "--iop-console-port",
          "--disc", EMOTION / "roms/discs" / game["disc"], "--elf", ROOT / f"build/gamestay/{starter}.elf", *steps,
          str(seconds * SECOND)], capture_output=True, text=True, errors="replace", cwd=EMOTION)
     return (done.stdout + done.stderr).splitlines()

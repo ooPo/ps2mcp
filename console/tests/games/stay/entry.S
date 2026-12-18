@@ -1,7 +1,8 @@
 # The way into a game for the part that stays (docs/games.md): ExecPS2 is given this in
 # place of the game's start. It adds the part's handler for the vertical blank, by the
 # kernel's own calls, and goes on to the game's start with the registers ExecPS2 gave.
-# The loader writes the game's start into the word at 8.
+# The loader writes the game's start into the word at 8, and where in the EE's memory the
+# module for the IOP is and its size into the two after.
 
     .set noreorder
     .section .text.start, "ax"
@@ -10,6 +11,10 @@ stay_entry:
     b       1f
     nop
 game_start:
+    .word   0
+    .globl stay_module
+stay_module:
+    .word   0
     .word   0
     .word   0
 1:  addiu   $sp, $sp, -64
