@@ -17,4 +17,5 @@ mips64r5900el-ps2-elf-gcc $flags -nostdlib -T $src/go.ld $src/go.S -o $out/go.el
 mips64r5900el-ps2-elf-objcopy -O binary $out/go.elf $out/go.bin
 bin2c $out/go.bin $out/go_bin.c go_bin
 six=""; for each in dev9 netman smap ps2ip ioptrap ps2mcp; do test -f build/console/${each}_irx.c; six="$six build/console/${each}_irx.c"; done
-for kind in "" -DPLAIN; do mips64r5900el-ps2-elf-gcc -O2 -G0 -Wall -D_EE $kind -I$PS2SDK/ee/include -I$PS2SDK/common/include -T$out/linkfile -L$PS2SDK/ee/lib -Wl,-zmax-page-size=128 $src/starter.c $out/stay_bin.c $out/answer_irx.c $out/go_bin.c $six -o $out/starter${kind#-D}.elf; done
+mipsel-none-elf-size $out/answer.elf
+for kind in "" -DPLAIN; do mips64r5900el-ps2-elf-gcc -O2 -G0 -Wall -D_EE $kind ${measure:+-DMEASURE} -I$PS2SDK/ee/include -I$PS2SDK/common/include -T$out/linkfile -L$PS2SDK/ee/lib -Wl,-zmax-page-size=128 $src/starter.c $out/stay_bin.c $out/answer_irx.c $out/go_bin.c $six -o $out/starter${kind#-D}.elf; done

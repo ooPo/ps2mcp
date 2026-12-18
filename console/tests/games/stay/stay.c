@@ -36,7 +36,7 @@ typedef unsigned char u8;
 enum {
     MAILBOX = 0x00088000,         // Where ps2mcp.irx sends a request
     REPLY = 0x0008C040,           // Where the answer is put together
-    SCRATCH = 0x00090080,         // Sixteen bytes the trial's asker writes its tally to
+    SCRATCH = 0x00090080,         // Thirty-two bytes the trial's asker writes its tally to
     TABLE = 0x00090100,           // The starter's table of the modules
     FLAG_REQUEST = 0x400,         // The bit of the link's flags ps2mcp.irx sets for a request
     MOST = 16384,                 // The most a request reads or writes
@@ -366,6 +366,13 @@ int stay_tick(int cause) {
         say_number(answered);
         say(", the IOP got ");
         say_number(tally[2] == 0x600D600D ? tally[1] : 0);
+        if (tally[2] == 0x600D600D) { // What the IOP has free, as the asker had it of SYSMEM
+            static const char* const what[] = {", free ", ", least ", ", piece ", ", least piece "};
+            for (u32 i = 0; i < 4; ++i) {
+                say(what[i]);
+                say_number(tally[4 + i]);
+            }
+        }
         say(sum() == sum_at_first ? " whole\n" : " WRITTEN OVER\n");
     }
     __asm__("sync.l; ei");

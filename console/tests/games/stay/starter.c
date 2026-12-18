@@ -141,14 +141,18 @@ int main(void) {
     memcpy((void*)STAY_AT, stay_bin, size_stay_bin);
     *(unsigned int*)GAME_START_AT = header.entry;
     memset((void*)MAILBOX, 0, MODULES_AT - MAILBOX);
+#ifndef MEASURE // With it, the asker alone: what the game leaves free with nothing of ps2mcp's there
     add("dev9", dev9_irx, size_dev9_irx, 0);
     add("netman", netman_irx, size_netman_irx, 0);
     add("smap", smap_irx, size_smap_irx, 0);
     add("ps2ip", ps2ip_irx, size_ps2ip_irx, 0);
     add("ioptrap", ioptrap_irx, size_ioptrap_irx, 0);
     add("ps2mcp", ps2mcp_irx, size_ps2mcp_irx, arguments());
+#else
+    (void)arguments;
+#endif
     add("asker", answer_irx, size_answer_irx, 0);
-    printf("starter: seven modules in %u bytes from %08x\n", next_module - MODULES_AT, MODULES_AT);
+    printf("starter: the modules are %u bytes from %08x\n", next_module - MODULES_AT, MODULES_AT);
     printf("starter: %s loaded to %08x, starting at %08x through the part that stays, %u bytes at %08x\n", name, top,
            header.entry, size_stay_bin, STAY_AT);
     memcpy((void*)GO_AT, go_bin, size_go_bin);

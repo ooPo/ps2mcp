@@ -217,6 +217,47 @@ In every game netman, ioptrap and the asker loaded and stayed, and the adapter's
 PS2SDK's whole stack: one connection's worth of what ps2mcp uses. That, or the stack's
 memory found elsewhere, is the next question, ahead of a console trial.
 
+## What each game leaves free on the IOP
+
+*2026-12-18, `scripts/game-stay --measure --seconds 150`, BIOS 1.10.* The asker alone was
+loaded, two seconds after the IOP was up, and asked SYSMEM twice a second what was free,
+in all and in its largest piece. The asker's own 18 KB is added back here, so the figures
+are what the game leaves with nothing of ours there, in KB.
+
+| Game | Free at first | Least free | Least largest piece | Seconds measured |
+|---|---|---|---|---|
+| Katamari Damacy | 759 | 628 | 497 | 135 |
+| Ōkami | 571 | 307 | 307 | 145 |
+| Final Fantasy X | 214 | 214 | 211 | 146 |
+| Tekken 5 | 185 | 185 | 185 | 147 |
+| Shadow of the Colossus | 1,296 | 182 | 159 | 146 |
+| Disgaea | 1,104 | 182 | 159 | 141 |
+| Jak and Daxter | 185 | 170 | 170 | 145 |
+| Sega Genesis Collection | 1,357 | 1,171 | 1,157 | 19, until its next program |
+| Gran Turismo 4 | 1,422 | 1,422 | 1,419 | 3, until its main program |
+| Tekken Tag Tournament | | | | nothing loads from memory on its image |
+
+Against what ps2mcp's take once started ([game-iop.md](game-iop.md)): netman 12, ps2ip 154,
+ioptrap 3 and ps2mcp.irx 113, 282 KB, and with an adapter there ps2dev9 and smap as well,
+about 300 KB and whatever a connection asks for.
+
+- **Five of the seven games measured through leave 170 to 214 KB,** and in pieces of 159
+  KB at the least. The whole of ps2mcp's as it is fits in two, Katamari Damacy and Ōkami,
+  and in Ōkami by a few KB at its tightest moment.
+- **It's not the stack alone.** Without ps2ip the rest is about 150 KB with the adapter's
+  two, which leaves the tightest game, Jak and Daxter, some 20 KB: no network piece fits
+  in that, however small. ps2mcp.irx's own 113 KB has to come down too. 41 KB of it is
+  asked for as it starts, and its buffers are 16 KB each for the most a request carries.
+- **The aim it sets: everything of ps2mcp's on a game's IOP in about 120 KB,** in pieces
+  of no more than that: the adapter's two at 20, and 100 for the monitor and its network
+  piece together. That leaves a margin of 50 KB in the tightest game seen.
+- **A game's free memory is what it has at its tightest, not as it starts.** Shadow of the
+  Colossus and Disgaea start with over a megabyte and come down to 182 KB as their own
+  modules load, seconds later; Ōkami's falls by 260 KB for a while and comes back.
+- **What these aren't:** the game deep into play. The runs are the first two and a half
+  minutes, to a title screen or just past for most; a level's sounds may ask for more.
+  And the two games that start another program were measured only before it.
+
 ## The work it means here
 
 | | What | Open |

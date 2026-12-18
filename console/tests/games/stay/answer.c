@@ -4,12 +4,15 @@
 // twice a second: it writes sixteen bytes to a place in the EE's memory, reads them back,
 // and reads the most a request can of the game's program. The bytes written carry how many
 // rounds have come back right, which the part says on the EE's side: a game's IOP may show
-// nothing a module prints. The part has the IOP load it after ps2mcp's own modules.
+// nothing a module prints. They carry too what the IOP has free as SYSMEM says it, in all
+// and in its largest piece, now and at the least seen, for scripts/game-stay --measure.
+// The part has the IOP load it after ps2mcp's own modules.
 
 #include <intrman.h>
 #include <irx.h>
 #include <loadcore.h>
 #include <sifman.h>
+#include <sysmem.h>
 #include <thbase.h>
 
 IRX_ID("ps2mcp_stay_answer", 1, 2);
@@ -21,7 +24,7 @@ static struct {
     unsigned char space, width;
     unsigned short reserved;
     unsigned address, count, unused;
-    unsigned data[4];
+    unsigned data[8];
 } request __attribute__((aligned(16)));
 
 static struct {
@@ -61,12 +64,16 @@ static int ask(int what, int width, unsigned address, unsigned count) {
 }
 
 static void rounds(void* unused) {
-    unsigned right = 0;
+    unsigned right = 0, least = ~0u, least_piece = ~0u;
     (void)unused;
     for (unsigned round = 1;; ++round) {
         int good = 1;
+        const unsigned free = QueryTotalFreeMemSize(), piece = QueryMaxFreeMemSize();
+        least = free < least ? free : least;
+        least_piece = piece < least_piece ? piece : least_piece;
         request.data[0] = round, request.data[1] = right, request.data[2] = 0x600D600D, request.data[3] = ~round;
-        good &= ask(WRITE, 4, SCRATCH, 4) && reply.status == 0 && reply.length == 0;
+        request.data[4] = free, request.data[5] = least, request.data[6] = piece, request.data[7] = least_piece;
+        good &= ask(WRITE, 4, SCRATCH, 8) && reply.status == 0 && reply.length == 0;
         good &= ask(READ, 1, SCRATCH, 16) && reply.status == 0 && reply.length == 16;
         for (int i = 0; i < 16; ++i) {
             good &= reply.data[i] == ((const unsigned char*)request.data)[i];

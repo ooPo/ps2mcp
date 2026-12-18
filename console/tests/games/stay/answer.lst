@@ -9,6 +9,11 @@ I_sceSifDmaStat
 I_sceSifSetSMFlag
 sifman_IMPORTS_end
 
+sysmem_IMPORTS_start
+I_QueryTotalFreeMemSize
+I_QueryMaxFreeMemSize
+sysmem_IMPORTS_end
+
 thbase_IMPORTS_start
 I_CreateThread
 I_StartThread

@@ -3,11 +3,15 @@
 one (docs/games.md), under Sony's BIOS in Project Emotion's emulator, beside this
 repository, and says how long the part went on being called.
 
-    scripts/game-stay [<game> ...] [--seconds <n>] [--settle <seconds>] [--bios <image>]
+    scripts/game-stay [<game> ...] [--seconds <n>] [--settle <seconds>] [--measure] [--bios <image>]
 
 --settle is how long after the IOP is up the part waits before it loads the modules, two
 seconds unless given. Early, the modules take memory the game's own may want after; late,
 the game's have theirs first and ours get what's left.
+
+--measure loads the asker alone, and prints what the IOP had free through the run as the
+asker had it of SYSMEM twice a second, in all and in its largest piece: what the game leaves
+for ps2mcp's modules, less the asker's own 19 KB.
 
 For each game of Project Emotion's scripts/games.toml, all of them if none is named, two
 runs with the game's own steps: one started with the part (console/tests/games/stay), and
@@ -62,13 +66,14 @@ def main():
     parser.add_argument("games", nargs="*")
     parser.add_argument("--seconds", type=int, default=60)
     parser.add_argument("--settle", type=int, default=2)
+    parser.add_argument("--measure", action="store_true")
     parser.add_argument("--bios", type=pathlib.Path, default=EMOTION / "bios/ps2-0110a-20000727.bin")
     options = parser.parse_args()
     games = tomllib.loads((EMOTION / "scripts/games.toml").read_text())
     names = options.games or list(games)
     if not (ROOT / "build/console/ps2mcp_irx.c").exists():
         parser.error("build/console hasn't ps2mcp's modules: run scripts/build-console first")
-    subprocess.run([ROOT / "scripts/ps2dev", "sh", "-c", f"settle={options.settle * 60}\n" + (ROOT / "console/tests/games/stay/build.sh").read_text()],
+    subprocess.run([ROOT / "scripts/ps2dev", "sh", "-c", f"settle={options.settle * 60}\nmeasure={'1' if options.measure else ''}\n" + (ROOT / "console/tests/games/stay/build.sh").read_text()],
                    cwd=ROOT, check=True)
     image = options.bios.resolve()
     with concurrent.futures.ThreadPoolExecutor(8) as pool:
@@ -105,6 +110,11 @@ def main():
               + ", ".join(f"{module} {answer}" for module, answer in modules.items())
               + (f"; it gave up: {gave_up[-1]}" if gave_up else "")
               + ("; the modules' bytes were WRITTEN OVER" if any("modules are WRITTEN OVER" in line for line in with_part) else ""))
+        if said and ", least piece " in said[-1]:
+            free = [[int(line.split(name)[1].split()[0].rstrip(","), 16) for name in (", free ", ", piece ")]
+                    for line in said if ", least piece " in line]
+            print(f"  the IOP's free memory over {len(free)} s: first {free[0][0]:,} in all and {free[0][1]:,} in its largest piece, "
+                  f"last {free[-1][0]:,} and {free[-1][1]:,}, least {field(', least'):,} and {field(', least piece'):,}")
         print(f"  it answered {field('answered')} requests, and the asker had {field('the IOP got')} rounds of three right")
         print(f"  the part was called for {last:.0f} s" + (", to the run's end" if at_end else ", and then no more")
               + (", and was WRITTEN OVER" if over else ", and stayed whole"))
