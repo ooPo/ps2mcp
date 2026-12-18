@@ -4,6 +4,7 @@ SECTIONS {
     . = 0x000D0000;
     .all : {
         *(.text.start) *(.text*) *(.rodata*)
+        stay_fixed_end = .;
         *(.data*) *(.sdata*) *(.bss*) *(.sbss*) *(COMMON)
         stay_end = .;
     }

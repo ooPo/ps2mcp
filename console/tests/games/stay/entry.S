@@ -35,3 +35,18 @@ game_start:
     lw      $t9, 0($t0)
     jr      $t9
     addiu   $sp, $sp, 64
+
+# The kernel's calls the part makes from its handler: each by its number made negative,
+# which is the form a handler makes one in.
+    .globl stay_set_dma
+stay_set_dma:
+    li      $v1, -0x77              # SifSetDma
+    syscall
+    jr      $ra
+    nop
+    .globl stay_get_reg
+stay_get_reg:
+    li      $v1, -0x7A              # SifGetReg
+    syscall
+    jr      $ra
+    nop

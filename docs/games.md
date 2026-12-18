@@ -95,6 +95,50 @@ is, and whether its own bytes are whole. It answers nothing yet. Each game was r
 Run to 90 s only, with the games' steps timed for a start by the BIOS: the comparison is
 between the two runs, and how a game goes later isn't known.
 
+## The part answering, in the ten games
+
+The same trial, later on 2026-12-17, with the part doing two things more, both by the
+kernel's own calls for the link, made in the form a handler makes them:
+
+1. **It gets a module onto the game's IOP.** Two seconds after the IOP is up, it binds the
+   IOP's loading service and calls it for a file, with the remote call's packets made by
+   hand in the layouts PS2SDK's public headers give. The answers come to the game's own
+   library, which fills in the record the packets name as it would one of its own.
+2. **It answers the module.** The module sends sixteen bytes to a place in the EE's memory:
+   a number, an address, and where on the IOP the answer goes. The part looks there each
+   field and sends back the number and the word at the address. The module asks twice a
+   second for a word of the game's program, and counts the answers that come back right.
+
+| Game | Module loaded | Requests answered | Right, as the module had them |
+|---|---|---|---|
+| Final Fantasy X | once | 171 | all |
+| Ōkami | once | 170 | all |
+| Shadow of the Colossus | once | 171 | all |
+| Tekken 5 | once | 173 | all |
+| Katamari Damacy | once | 149 | all |
+| Disgaea | once | 163 | all |
+| Gran Turismo 4 | once | 5 | all, until the game started its main program |
+| Sega Genesis Collection | once | 39 | all, until the game started a program with memory cleared |
+
+Jak and Daxter and Tekken Tag Tournament weren't started, as before. Each game made the
+same restarts of the IOP and reached the same steps of its recipe as without the part.
+
+What this isn't yet:
+
+- **The module is loaded from the emulator's `host:`,** which a console hasn't got after a
+  game's restart. There it has to be sent from the EE's memory: the IOP's memory asked for,
+  the module's bytes sent, and the loading service called for a module in memory, three
+  calls of the same kind as the one made here.
+- **The asker is a stand-in.** ps2mcp's own module would ask for what the host asks, and
+  needs the network's modules loaded before it, six in all.
+- **A request waits for the next field,** a sixtieth of a second at most. The interrupt the
+  IOP raises would be sooner, and is the one the game's own link uses.
+- **Two seconds after the IOP is up is a guess at when the game's library can take an
+  answer.** It held in eight games. A bind sent before then is lost, and is tried again
+  after five seconds; one sent to an IOP that's mid-restart hasn't been tried.
+- **The game's library was taken to keep a bound service's record as PS2SDK's does.** In
+  these eight it did. A game whose library differs would leave the bind unanswered.
+
 ## The work it means here
 
 | | What | Open |

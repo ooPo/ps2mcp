@@ -6,9 +6,13 @@ repository, and says how long the part went on being called.
     scripts/game-stay [<game> ...] [--seconds <n>] [--bios <image>]
 
 For each game of Project Emotion's scripts/games.toml, all of them if none is named, two
-runs with the game's own steps: one started with the part (console/tests/games/stay), which
-says each second that it's called, what a word of the game's memory is, and whether its
-own bytes are whole; and one started the same way without it, to compare. It prints:
+runs with the game's own steps: one started with the part (console/tests/games/stay), and
+one started the same way without it, to compare. The part has the IOP load a module that
+asks it for words of the game's memory, after the game's own restart of the IOP, answers,
+and says each second where it has got to and whether its own bytes are whole. It prints:
+
+  - how many times it had the module loaded, how many requests it answered, and how many
+    answers the module had back right
 
   - the seconds the part said so, of the seconds run, and whether it was ever written over
   - the IOP's restarts the game asked for, which the part has to be called through
@@ -37,7 +41,7 @@ SECOND = 294_912_000
 def run(image, game, starter, seconds):
     steps = [part for step in game.get("steps", []) for part in ("--step", step)]
     done = subprocess.run(
-        [EMOTION / "build/release/src/ps2emu", "--bios", image, "--software-gs", "--iop-console-port",
+        [EMOTION / "build/release/src/ps2emu", "--bios", image, "--software-gs", "--iop-console-port", "--host", ROOT / "build/gamestay/host",
          "--disc", EMOTION / "roms/discs" / game["disc"], "--elf", ROOT / f"build/gamestay/{starter}.elf", *steps,
          str(seconds * SECOND)], capture_output=True, text=True, errors="replace", cwd=EMOTION)
     return (done.stdout + done.stderr).splitlines()
@@ -57,7 +61,7 @@ def main():
     with concurrent.futures.ThreadPoolExecutor(8) as pool:
         runs = {name: [pool.submit(run, image, games[name], starter, options.seconds)
                        for starter in ("starter", "starterPLAIN")] for name in names}
-    stayed_through = 0
+    stayed_through = answering = 0
     for name in names:
         with_part, without = (each.result() for each in runs[name])
         said = [line for line in with_part if "stay: field " in line]
@@ -76,6 +80,9 @@ def main():
         # The BIOS and the starter take the run's first seconds, more for some discs
         at_end = last >= options.seconds - 15
         kept = lambda log: sum(line.endswith("console: # Restart Without Memory Clear.") for line in log) - 2
+        field = lambda name: int(said[-1].split(name + " ")[1].split()[0].rstrip(","), 16) if said else 0
+        print(f"  it had the IOP load the asking module {field('loads')} times, answered {field('answered')} requests, "
+              f"and the module had {field('the IOP got')} answers back right")
         print(f"  the part was called for {last:.0f} s" + (", to the run's end" if at_end else ", and then no more")
               + (", and was WRITTEN OVER" if over else ", and stayed whole"))
         print(f"  programs the game started itself: {cleared(with_part)} with memory cleared and {kept(with_part)} without, "
@@ -85,7 +92,9 @@ def main():
         print(f"  steps come: {sum(line.startswith('step ') for line in with_part)} with the part, "
               f"{sum(line.startswith('step ') for line in without)} without, of {len(games[name].get('steps', []))}")
         stayed_through += at_end and not over
-    print(f"game-stay: the part was called to the end of {stayed_through} of {len(names)} games' runs of {options.seconds} s")
+        answering += at_end and field("the IOP got") > 0
+    print(f"game-stay: the part was called to the end of {stayed_through} of {len(names)} games' runs of {options.seconds} s, "
+          f"and was answering in {answering}")
 
 
 if __name__ == "__main__":
