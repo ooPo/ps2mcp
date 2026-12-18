@@ -448,9 +448,16 @@ A game's IOP is the game's. The controller's hook, the console's device taken ov
 the handlers for a bad address are still put in beside a game, and each is a thing of the
 same kind to suspect first when a game misbehaves.
 
-**What isn't there:** a way back to the full ps2mcp but the console's reset; a word to the
-host when the game won't have it, which today is only nothing answering; and the things
-listed under what's still untried above.
+**When a game won't have it** nothing on the console is left to say so: the loader has
+gone, and the part has no way to the host but the modules that didn't load. So the host
+says what it saw. `start_game` notes when the ps2mcp that was there stopped answering,
+which is the game restarting the IOP, and if nothing has answered from beside the game by
+the end of its wait it reports that: either the old one never went quiet (the game may not
+have started), or it did so many seconds after the asking and nothing came after (still
+starting, a program of the game's own started since, or the modules refused).
+
+**What isn't there:** a way back to the full ps2mcp but the console's reset, and the
+things listed under what's still untried above.
 
 ### Two ways to make it smaller, kept for if they're needed
 

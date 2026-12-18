@@ -67,11 +67,15 @@ async def ask(emulator, image, launch):
                 await asyncio.sleep(1)
             if not starting.done():
                 starting.cancel()
-                return said + ["the host: the game was asked for, and nothing answered from beside it before the run ended"]
-            starting.result()
+                return said + ["the host: asked for the game, and nothing answered from beside it before the run ended"]
+            seen = starting.result()
         except (TimeoutError, ConnectionError, p.TargetError) as error:
             return said + [f"the host: asking for the game FAILED: {error}"]
-        said.append(f"the host: asked for the game, and answered from beside it {time.monotonic() - asked:.0f} s later")
+        gone = "never" if seen["gone"] is None else f"{seen['gone']:.0f} s after"
+        if not seen["answering"]:
+            return said + [f"the host: asked for the game; ps2mcp as it was went quiet {gone}, and nothing answered from beside it"]
+        said.append(f"the host: asked for the game; ps2mcp as it was went quiet {gone}, and it answered from beside the game "
+                    f"{time.monotonic() - asked:.0f} s after")
     said.append(f"the host: connected {time.monotonic() - started:.0f} s of this PC's time in: {session.identity.get('stub')}, "
                 f"{session.identity.get('model')}, the most in a message {session.max_payload}")
     bios = image.read_bytes()[:0x40000]

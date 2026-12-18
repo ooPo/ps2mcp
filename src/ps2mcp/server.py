@@ -484,14 +484,23 @@ async def start_game(path: str = "", wait: float = 180.0) -> dict[str, Any]:
     `path` is the game's program on a device of the target's, such as
     "cdrom0:\\SLUS_123.45;1"; left empty, it's the one the disc's SYSTEM.CNF names. Returns
     the state "beside the game" once the target answers from there, or "started, not
-    answering" if it hasn't within `wait` seconds: the game may still be starting, or may be
-    one ps2mcp can't stay beside. If a program is running, `stop` it first. Only a target
+    answering" if it hasn't within `wait` seconds, with what was seen of the target in that
+    time: nothing can be heard from a game ps2mcp couldn't stay beside, so it's told from
+    whether and when the ps2mcp that was there went quiet. If a program is running, `stop` it first. Only a target
     with the game ability can do this."""
     with explained("start_game"):
-        answering = await session.start_game(path or p.DISC_PROGRAM, wait)
-    outcome = {"state": "beside the game" if answering else "started, not answering"}
-    if answering:
+        seen = await session.start_game(path or p.DISC_PROGRAM, wait)
+    outcome = {"state": "beside the game" if seen["answering"] else "started, not answering"}
+    if seen["answering"]:
         outcome["target"] = session.identity.get("stub")
+    elif seen["gone"] is None:
+        outcome["seen"] = ("ps2mcp as it was before the game still answers: the game hasn't restarted the IOP, "
+                           "so it may not have started")
+    else:
+        outcome["seen"] = (f"ps2mcp as it was stopped answering {seen['gone']:.0f} s after the asking, as it does when "
+                           "a game restarts the IOP, and nothing has answered since. The game may still be starting; "
+                           "it may have started another program of its own, which leaves ps2mcp behind; or its IOP "
+                           "may have refused ps2mcp's modules")
     session.record("start_game", {"path": path}, outcome)
     return outcome
 

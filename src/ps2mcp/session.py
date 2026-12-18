@@ -578,7 +578,9 @@ class Session:
     async def start_game(self, path=p.DISC_PROGRAM, wait=180.0):
         """Has the target start a game with ps2mcp beside it. The target that answered goes,
         and one that says it's beside a game comes at the same address once the game has
-        settled. Returns whether that one answered within `wait` seconds."""
+        settled. Returns what was seen in `wait` seconds: whether that one answered
+        ("answering"), and how long after the asking the target that was there last
+        answered ("before_last") and first didn't ("gone"), each None if it never did."""
         await self.ensure()
         if not self.supports(p.Cap.GAME):
             raise p.TargetError(p.Status.UNSUPPORTED)
@@ -588,18 +590,24 @@ class Session:
         self.program = {"state": "idle"}
         self.breakpoints = {}
         self.watch = None
-        deadline = asyncio.get_running_loop().time() + wait
-        while asyncio.get_running_loop().time() < deadline:
+        clock = asyncio.get_running_loop().time
+        asked = clock()
+        seen = {"answering": False, "before_last": None, "gone": None}
+        while clock() < asked + wait:
             await asyncio.sleep(2)
             try:
                 await self.ensure()
             except (ConnectionError, TimeoutError):
+                if seen["gone"] is None:
+                    seen["gone"] = clock() - asked
                 continue
             if self.identity.get("mode") == "game":
-                return True
+                seen["answering"] = True
+                break
             # What answered is what was there before, until the game restarts the IOP
+            seen["before_last"] = clock() - asked
             await self.close()
-        return False
+        return seen
 
     async def screenshot(self, rectangle=None):
         """The picture as (width, height, RGBA bytes). `rectangle`, for a target that can't
