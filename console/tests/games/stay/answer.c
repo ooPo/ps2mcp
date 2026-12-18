@@ -1,55 +1,88 @@
 // What asks the part that stays, in its trial (docs/games.md): a module on the IOP that
-// stands where ps2mcp's own would. Twice a second it sends a request to the mailbox in the
-// EE's memory, for a word of the game's program, and says what answer came back. A game's
-// IOP may show nothing a module prints, so each request also carries how many answers have
-// come back right and the last word answered, for the part to say on the EE's side. The
-// part has the IOP load it after the game's restart.
+// asks as ps2mcp.irx asks the EE's resident (ee_ask in console/iop/ps2mcp.c), since the
+// emulator has no network adapter for a host to ask ps2mcp.irx itself through. A round,
+// twice a second: it writes sixteen bytes to a place in the EE's memory, reads them back,
+// and reads the most a request can of the game's program. The bytes written carry how many
+// rounds have come back right, which the part says on the EE's side: a game's IOP may show
+// nothing a module prints. The part has the IOP load it after ps2mcp's own modules.
 
+#include <intrman.h>
 #include <irx.h>
 #include <loadcore.h>
 #include <sifman.h>
-#include <stdio.h>
 #include <thbase.h>
 
-IRX_ID("ps2mcp_stay_answer", 1, 1);
+IRX_ID("ps2mcp_stay_answer", 1, 2);
 
-enum { MAILBOX = 0x000CFFC0, WATCHED = 0x00100000 };
+enum { MAILBOX = 0x00088000, SCRATCH = 0x00090080, PROGRAM = 0x00100000, MOST = 16384, FLAG_REQUEST = 0x400, READ = 0, WRITE = 1 };
 
-static unsigned request[4] __attribute__((aligned(16)));
-static volatile unsigned answer[4] __attribute__((aligned(16)));
+static struct {
+    unsigned sequence, reply_address, done_address, write;
+    unsigned char space, width;
+    unsigned short reserved;
+    unsigned address, count, unused;
+    unsigned data[4];
+} request __attribute__((aligned(16)));
 
+static struct {
+    unsigned sequence;
+    int status;
+    unsigned length, unused;
+    unsigned char data[MOST + 16];
+} reply __attribute__((aligned(16)));
+
+static volatile unsigned done[4] __attribute__((aligned(16)));
 static SifDmaTransfer_t transfer;
-static unsigned got;
 static iop_thread_t thread;
 
-static void ask(void* unused) {
+// One request, and whether an answer came within a second
+static int ask(int what, int width, unsigned address, unsigned count) {
+    static unsigned sequence;
+    int state, i;
+    request.sequence = ++sequence;
+    request.reply_address = (unsigned)&reply & 0x1fffffff;
+    request.done_address = (unsigned)done & 0x1fffffff;
+    request.write = what;
+    request.space = 0, request.width = width, request.reserved = 0;
+    request.address = address, request.count = count;
+    transfer.src = &request, transfer.dest = (void*)MAILBOX, transfer.attr = 0;
+    transfer.size = what == WRITE ? sizeof request : 32;
+    CpuSuspendIntr(&state);
+    const int id = sceSifSetDma(&transfer, 1);
+    CpuResumeIntr(state);
+    for (i = 0; i < 1000 && sceSifDmaStat(id) >= 0; i++) {
+        DelayThread(500);
+    }
+    sceSifSetSMFlag(FLAG_REQUEST);
+    for (i = 0; i < 2000 && done[0] != sequence; i++) {
+        DelayThread(500);
+    }
+    return done[0] == sequence && reply.sequence == sequence;
+}
+
+static void rounds(void* unused) {
+    unsigned right = 0;
     (void)unused;
-    for (unsigned number = 1;; ++number) {
-        request[0] = number;
-        request[1] = WATCHED + (number % 4) * 4;
-        request[2] = (unsigned)answer;
-        request[3] = got;
-        transfer.src = request, transfer.dest = (void*)MAILBOX, transfer.size = sizeof request, transfer.attr = 0;
-        sceSifSetDma(&transfer, 1);
-        DelayThread(500000);
-        if (answer[0] == number) {
-            ++got;
-            if (number % 8 == 1) {
-                printf("answer: request %u, the word at %08x is %08x\n", number, request[1], answer[1]);
-            }
-        } else {
-            printf("answer: request %u got no answer\n", number);
+    for (unsigned round = 1;; ++round) {
+        int good = 1;
+        request.data[0] = round, request.data[1] = right, request.data[2] = 0x600D600D, request.data[3] = ~round;
+        good &= ask(WRITE, 4, SCRATCH, 4) && reply.status == 0 && reply.length == 0;
+        good &= ask(READ, 1, SCRATCH, 16) && reply.status == 0 && reply.length == 16;
+        for (int i = 0; i < 16; ++i) {
+            good &= reply.data[i] == ((const unsigned char*)request.data)[i];
         }
+        good &= ask(READ, 0, PROGRAM, MOST) && reply.status == 0 && reply.length == MOST;
+        right += good;
+        DelayThread(500000);
     }
 }
 
 int _start(int argc, char** argv) {
     (void)argc, (void)argv;
-    thread.attr = TH_C, thread.thread = ask, thread.stacksize = 0x1000, thread.priority = 40;
+    thread.attr = TH_C, thread.thread = rounds, thread.stacksize = 0x1000, thread.priority = 40;
     const int number = CreateThread(&thread);
     if (number < 0 || StartThread(number, 0) < 0) {
         return MODULE_NO_RESIDENT_END;
     }
-    printf("answer: started, asking through the mailbox at %08x\n", MAILBOX);
     return MODULE_RESIDENT_END;
 }

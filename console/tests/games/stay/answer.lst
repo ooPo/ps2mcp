@@ -1,9 +1,12 @@
-stdio_IMPORTS_start
-I_printf
-stdio_IMPORTS_end
+intrman_IMPORTS_start
+I_CpuSuspendIntr
+I_CpuResumeIntr
+intrman_IMPORTS_end
 
 sifman_IMPORTS_start
 I_sceSifSetDma
+I_sceSifDmaStat
+I_sceSifSetSMFlag
 sifman_IMPORTS_end
 
 thbase_IMPORTS_start

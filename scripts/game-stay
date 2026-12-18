@@ -3,16 +3,26 @@
 one (docs/games.md), under Sony's BIOS in Project Emotion's emulator, beside this
 repository, and says how long the part went on being called.
 
-    scripts/game-stay [<game> ...] [--seconds <n>] [--bios <image>]
+    scripts/game-stay [<game> ...] [--seconds <n>] [--settle <seconds>] [--bios <image>]
+
+--settle is how long after the IOP is up the part waits before it loads the modules, two
+seconds unless given. Early, the modules take memory the game's own may want after; late,
+the game's have theirs first and ours get what's left.
 
 For each game of Project Emotion's scripts/games.toml, all of them if none is named, two
 runs with the game's own steps: one started with the part (console/tests/games/stay), and
-one started the same way without it, to compare. The part has the IOP load a module that
-asks it for words of the game's memory, after the game's own restart of the IOP, answers,
-and says each second where it has got to and whether its own bytes are whole. It prints:
+one started the same way without it, to compare. After the game's own restart of the IOP
+the part has the IOP load ps2mcp's six modules from the EE's memory, as scripts/build-console
+left them in build/console, and a seventh that asks it as ps2mcp.irx asks the loader's
+resident: the emulator has no network adapter, so no host can ask ps2mcp.irx itself. The
+part answers, and says each second where it has got to and whether its own bytes are
+whole. It prints:
 
-  - how many times it had the module loaded, how many requests it answered, and how many
-    answers the module had back right
+  - what the IOP's loading service answered for each module the last time they were loaded:
+    the module's number, or an error, and "left" for one that started and didn't stay,
+    as the adapter's two don't with no adapter
+  - how many requests the part answered, and how many of the asker's rounds (a write, a
+    read of it back, and a read of 16 KB of the game's program) came back right
 
   - the seconds the part said so, of the seconds run, and whether it was ever written over
   - the IOP's restarts the game asked for, which the part has to be called through
@@ -51,11 +61,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("games", nargs="*")
     parser.add_argument("--seconds", type=int, default=60)
+    parser.add_argument("--settle", type=int, default=2)
     parser.add_argument("--bios", type=pathlib.Path, default=EMOTION / "bios/ps2-0110a-20000727.bin")
     options = parser.parse_args()
     games = tomllib.loads((EMOTION / "scripts/games.toml").read_text())
     names = options.games or list(games)
-    subprocess.run([ROOT / "scripts/ps2dev", "sh", "-c", (ROOT / "console/tests/games/stay/build.sh").read_text()],
+    if not (ROOT / "build/console/ps2mcp_irx.c").exists():
+        parser.error("build/console hasn't ps2mcp's modules: run scripts/build-console first")
+    subprocess.run([ROOT / "scripts/ps2dev", "sh", "-c", f"settle={options.settle * 60}\n" + (ROOT / "console/tests/games/stay/build.sh").read_text()],
                    cwd=ROOT, check=True)
     image = options.bios.resolve()
     with concurrent.futures.ThreadPoolExecutor(8) as pool:
@@ -81,8 +94,18 @@ def main():
         at_end = last >= options.seconds - 15
         kept = lambda log: sum(line.endswith("console: # Restart Without Memory Clear.") for line in log) - 2
         field = lambda name: int(said[-1].split(name + " ")[1].split()[0].rstrip(","), 16) if said else 0
-        print(f"  it had the IOP load the asking module {field('loads')} times, answered {field('answered')} requests, "
-              f"and the module had {field('the IOP got')} answers back right")
+        modules = {}
+        for line in with_part:
+            if "stay: loaded " in line:
+                module, number, left = line.split("stay: loaded ")[1].split()
+                number = int(number, 16) - (1 << 32 if number[0] in "89abcdef" else 0)
+                modules[module] = f"{number}" + (" (left)" if number >= 0 and int(left, 16) & 3 == 1 else "")
+        gave_up = [line.split("stay: gave up, ")[1] for line in with_part if "stay: gave up, " in line]
+        print("  modules, " + (f"loaded {field('loads')} times: " if modules else "none loaded")
+              + ", ".join(f"{module} {answer}" for module, answer in modules.items())
+              + (f"; it gave up: {gave_up[-1]}" if gave_up else "")
+              + ("; the modules' bytes were WRITTEN OVER" if any("modules are WRITTEN OVER" in line for line in with_part) else ""))
+        print(f"  it answered {field('answered')} requests, and the asker had {field('the IOP got')} rounds of three right")
         print(f"  the part was called for {last:.0f} s" + (", to the run's end" if at_end else ", and then no more")
               + (", and was WRITTEN OVER" if over else ", and stayed whole"))
         print(f"  programs the game started itself: {cleared(with_part)} with memory cleared and {kept(with_part)} without, "

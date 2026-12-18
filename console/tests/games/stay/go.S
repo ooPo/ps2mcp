@@ -1,7 +1,7 @@
 # The starter's last step, from a place under where programs are loaded: the starter itself
 # is high in memory, where a large game's program reaches, so what would clear the starter
 # away is left to these few instructions. They clear the pieces of memory the starter
-# listed, and start the game by ExecPS2. The list is at 0xE8000: the address ExecPS2 is to
+# listed, and start the game by ExecPS2. The list is at 0xFC000: the address ExecPS2 is to
 # start at, the arguments' address, a count, and then an address and a size for each piece.
 
     .set noreorder
@@ -17,9 +17,9 @@ go:
     and     $t0, $t0, $t1
     bnez    $t0, 0b
     nop
-    lui     $sp, 0x000F             # A stack of its own, under 0xF0000
-    lui     $s0, 0x000E
-    ori     $s0, $s0, 0x8000        # The list
+    lui     $sp, 0x0010             # A stack of its own, under where programs load
+    lui     $s0, 0x000F
+    ori     $s0, $s0, 0xC000        # The list
     lw      $s1, 8($s0)             # How many pieces
     addiu   $s2, $s0, 12
 1:  beqz    $s1, 4f

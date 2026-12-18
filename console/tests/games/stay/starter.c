@@ -1,8 +1,9 @@
 // Starts a disc's game with the part that stays beside it (docs/games.md), in Project
 // Emotion's emulator under Sony's BIOS, for scripts/game-stay. It reads the disc's
 // SYSTEM.CNF for the game's program, loads that where it asks to be, puts the part under
-// it at 0xD0000 with the module it will have the IOP load at 0xD8000, and starts the game
-// by ExecPS2 through the part's way in. It's linked high in memory, at 0x1F00000. A large
+// it at 0xD0000 with the modules it will have the IOP load from 0x91000 (ps2mcp's six, as
+// the loader has them inside it, and the trial's asker) and a table of them, and starts the
+// game by ExecPS2 through the part's way in. It's linked high in memory, at 0x1F00000. A large
 // game's program reaches there, with memory it wants cleared: the starter loads what's
 // under itself, and leaves the clearing of what isn't, and the start, to a few
 // instructions it puts under where programs are loaded (go.S). Never run on a console.
@@ -15,14 +16,58 @@
 
 extern unsigned char stay_bin[], answer_irx[], go_bin[];
 extern unsigned int size_stay_bin, size_answer_irx, size_go_bin;
+extern unsigned char dev9_irx[], netman_irx[], smap_irx[], ps2ip_irx[], ioptrap_irx[], ps2mcp_irx[];
+extern unsigned int size_dev9_irx, size_netman_irx, size_smap_irx, size_ps2ip_irx, size_ioptrap_irx, size_ps2mcp_irx;
 extern char _ftext[];
 
-// The module for the IOP is left a little above the part, which says where by two words
+// What's under where programs load, from the kernel's end: the mailbox and the answer's
+// place (stay.c), the table of the modules, the modules, the part, and the last step
 enum {
-    STAY_AT = 0x000D0000, GAME_START_AT = STAY_AT + 8, MODULE_WORDS_AT = STAY_AT + 12, MODULE_AT = 0x000D8000,
-    GO_AT = 0x000E0000, LIST_AT = 0x000E8000, NAME_AT = 0x000E9000, // The last step, its list, and the game's name for it
+    STAY_AT = 0x000D0000, GAME_START_AT = STAY_AT + 8, MAILBOX = 0x00088000, SCRATCH = 0x00090080, TABLE_AT = 0x00090100,
+    ARGUMENTS_AT = 0x00090400, MODULES_AT = 0x00091000,
+    GO_AT = 0x000F8000, LIST_AT = 0x000FC000, NAME_AT = 0x000FD000, // The last step, its list, and the game's name for it
     LOAD = 1,
 };
+
+struct Module { // A row of the table, as stay.c reads it
+    char name[12];
+    unsigned int at, size, arguments_at, arguments_size;
+};
+struct Table {
+    unsigned int count;
+    struct Module module[8];
+};
+
+static unsigned int next_module = MODULES_AT;
+
+static void add(const char* name, const unsigned char* bytes, unsigned int size, unsigned int arguments_size) {
+    struct Table* table = (struct Table*)TABLE_AT;
+    struct Module* module = &table->module[table->count++];
+    if (next_module + size > STAY_AT) {
+        printf("starter: no room under the part for %s\n", name);
+        SleepThread();
+    }
+    memset(module, 0, sizeof *module);
+    strcpy(module->name, name);
+    module->at = next_module, module->size = size;
+    module->arguments_at = ARGUMENTS_AT, module->arguments_size = arguments_size;
+    memcpy((void*)next_module, bytes, size);
+    next_module = (next_module + size + 63) & ~63u;
+}
+
+// ps2mcp.irx's arguments as the loader gives them: the console's address, netmask and
+// gateway, no buffer for a program to start, and the mailbox
+static unsigned int arguments(void) {
+    static const char* const texts[] = {"192.168.0.10", "255.255.255.0", "192.168.0.1", "0"};
+    char* to = (char*)ARGUMENTS_AT;
+    unsigned int length = 0;
+    for (int i = 0; i < 4; ++i) {
+        strcpy(to + length, texts[i]);
+        length += strlen(texts[i]) + 1;
+    }
+    length += sprintf(to + length, "%x", MAILBOX) + 1;
+    return length;
+}
 
 struct Header { // An ELF file's, and a part's of it to load: 32-bit, as public documentation gives them
     unsigned char ident[16];
@@ -91,11 +136,19 @@ int main(void) {
         top = part.address + part.in_memory > top ? part.address + part.in_memory : top;
     }
     close(file);
+    // The part's own zeroed memory isn't in its bytes, and what started this left its own there
+    memset((void*)STAY_AT, 0, 0x8000);
     memcpy((void*)STAY_AT, stay_bin, size_stay_bin);
     *(unsigned int*)GAME_START_AT = header.entry;
-    memcpy((void*)MODULE_AT, answer_irx, size_answer_irx);
-    ((unsigned int*)MODULE_WORDS_AT)[0] = MODULE_AT;
-    ((unsigned int*)MODULE_WORDS_AT)[1] = size_answer_irx;
+    memset((void*)MAILBOX, 0, MODULES_AT - MAILBOX);
+    add("dev9", dev9_irx, size_dev9_irx, 0);
+    add("netman", netman_irx, size_netman_irx, 0);
+    add("smap", smap_irx, size_smap_irx, 0);
+    add("ps2ip", ps2ip_irx, size_ps2ip_irx, 0);
+    add("ioptrap", ioptrap_irx, size_ioptrap_irx, 0);
+    add("ps2mcp", ps2mcp_irx, size_ps2mcp_irx, arguments());
+    add("asker", answer_irx, size_answer_irx, 0);
+    printf("starter: seven modules in %u bytes from %08x\n", next_module - MODULES_AT, MODULES_AT);
     printf("starter: %s loaded to %08x, starting at %08x through the part that stays, %u bytes at %08x\n", name, top,
            header.entry, size_stay_bin, STAY_AT);
     memcpy((void*)GO_AT, go_bin, size_go_bin);

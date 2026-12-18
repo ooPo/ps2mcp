@@ -8,5 +8,6 @@ SECTIONS {
         *(.data*) *(.sdata*) *(.bss*) *(.sbss*) *(COMMON)
         stay_end = .;
     }
+    ASSERT(stay_end <= 0x000D8000, "the part is too large")
     /DISCARD/ : { *(.reginfo) *(.MIPS.abiflags) *(.comment) *(.pdr) *(.eh_frame) *(.gnu.attributes) *(.mdebug*) }
 }

@@ -146,13 +146,6 @@ without the part.
 
 What this isn't yet:
 
-- **The piece of the IOP's memory the bytes are sent to isn't given back** once the module
-  is started from it: 2 KB for this module at each load.
-- **There's room beside the part for a small module only.** Under where programs load,
-  from the part up, is some 190 KB, and ps2mcp's six are over 290: where they wait in the
-  EE's memory is to settle.
-- **The asker is a stand-in.** ps2mcp's own module would ask for what the host asks, and
-  needs the network's modules loaded before it, six in all.
 - **A request waits for the next field,** a sixtieth of a second at most. The interrupt the
   IOP raises would be sooner, and is the one the game's own link uses.
 - **Two seconds after the IOP is up is a guess at when the game's library can take an
@@ -163,6 +156,66 @@ What this isn't yet:
   Every place the part has an answer sent is on one now.
 - **The game's library was taken to keep a bound service's record as PS2SDK's does.** In
   these eight it did. A game whose library differs would leave the bind unanswered.
+
+## ps2mcp's own six modules beside the ten games
+
+*2026-12-18, `scripts/game-stay`, BIOS 1.10.* The part now has the IOP load ps2mcp's six
+modules as the loader carries them, with ps2mcp.irx's own arguments, and answers
+ps2mcp.irx's request as the loader's resident does: the request sent to a mailbox whose
+address is one of the arguments, a bit of the link's flags set, the answer and a word that
+says it's there sent back to where the request names. It answers READ and WRITE of main
+memory above the kernel's. Each module's memory on the IOP is asked for, filled, started
+from and given back. Under where programs load there's room: the seven are 166 KB as
+files, from 0x91000, with the mailbox under them and the part above.
+
+**The emulator has no network adapter, so no host can ask ps2mcp.irx anything there.** A
+seventh module asks in its place, by the same request: a round is a write of sixteen
+bytes, a read of them back, and a read of 16 KB of the game's program. What a console
+alone can show is a host's request through ps2mcp.irx itself, mid-game.
+
+Loaded twenty seconds after the IOP is up, when the game's own modules have theirs
+(`--settle 20`, 120 s):
+
+| Game | The network stack, ps2ip | ps2mcp.irx | Rounds right | The game |
+|---|---|---|---|---|
+| Ōkami | loaded | loaded | 175, all | as without |
+| Katamari Damacy | loaded | loaded | 156, all | as without |
+| Sega Genesis Collection | loaded | loaded | 1, and then the game's next program | as without |
+| Final Fantasy X | no memory (-400) | not without ps2ip (-200) | 176, all | as without |
+| Shadow of the Colossus | no memory | not without ps2ip | 175, all | as without |
+| Jak and Daxter | no memory | not without ps2ip | 174, all | as without |
+| Tekken 5 | no memory | not without ps2ip | 178, all | as without |
+| Disgaea | no memory | not without ps2ip | 173, all | as without |
+| Gran Turismo 4 | not reached: its main program starts at 5 s | | | as without |
+| Tekken Tag Tournament | nothing loads from memory on its image | | | as without |
+
+In every game netman, ioptrap and the asker loaded and stayed, and the adapter's two
+(ps2dev9, smap) left, as they do with no adapter.
+
+- **The network stack is the whole of the problem.** It wants 154 KB of the IOP's 2 MB,
+  and five of the eight games that got as far have less than that left once their own
+  modules are in. Everything else of ps2mcp's fits in all eight. ps2mcp.irx itself was
+  never refused for memory, only for want of the stack; what it takes for itself, 113 KB
+  ([game-iop.md](game-iop.md)), is still to be tried in those five.
+- **Loaded early it's worse: ours take what the game wants after.** Two seconds after the
+  IOP is up (`--settle 2`, 90 s) the stack loaded in six games, Shadow of the Colossus and
+  Disgaea among them, and Shadow of the Colossus then stopped: the part was called no
+  more three seconds in. With the stack left out, or loaded late and refused, it goes on.
+  So the modules go in after the game's, and a game is never short for ours.
+- **The part's answering held throughout:** every round right in every game that had the
+  asker, about 1.5 rounds a second.
+- **A handler hasn't the kernel's addresses.** A read of main memory by its name from
+  0x80000000 in the handler stopped the game, as a write to the serial port by its name
+  from 0xB0000000 did before. The handler reaches memory as a program does, so the
+  kernel's own, under 0x80000, is answered as a bad address, where the loader's resident
+  reads it from a thread in kernel mode.
+- **Not here, of what the loader's resident does:** sequences, pictures, the display's
+  registers, the debugger, starting and stopping programs, and an address that faults,
+  which in a handler would stop the game: only main memory is taken.
+
+**What it says.** Beside a game the monitor needs a network piece much smaller than
+PS2SDK's whole stack: one connection's worth of what ps2mcp uses. That, or the stack's
+memory found elsewhere, is the next question, ahead of a console trial.
 
 ## The work it means here
 
