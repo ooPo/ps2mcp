@@ -575,9 +575,26 @@ and one a few seconds later was taken. The network piece has one connection's wo
 everything and takes a moment to listen again; the emulator's runs keep one connection
 open and never met it. A host that closes and comes back should try again.
 
-Not tried there: anything past those two reads. Not the kernel's memory, the scratchpad,
-the registers or the ROM through the part; not a write; not the controller; not a long
-stay; not the handler for an early loading service; and no other game or console.
+**The wider reads, some twenty minutes on, with the game still running** (a second try
+Naomi agreed to; each read was said before it was made, the registers last):
+
+| Through the EE, beside the game | The console | The emulator, the same disc and BIOS |
+|---|---|---|
+| A read of 0x40000000 | refused, BAD_ADDRESS | the same |
+| The kernel's first 128 KB, by words | read in 0.6 s, 72,874 bytes not zero | 72,715 not zero |
+| The scratchpad's 16 KB, by quadwords | read in 0.1 s, 12,953 bytes not zero | read |
+| 256 KB of the ROM at 0xBFC00000 | the same as the 2.00 image, every byte, in 1.1 s | the same, in 1.9 s |
+| The first timer's count, twice | 0 and 0 | 0 and 0 |
+| The interrupt mask | 0x1806 | 0x1806 |
+
+So an interrupt's handler on a console is let into kernel mode by the status register as
+in the emulator, and the kernel's memory, the scratchpad, the ROM and two registers read
+from there without a fault. The IOP's free memory was the same after as before, to the
+byte, and the game went on.
+
+Not tried there: a write of any kind; the registers past those two, and the GS's; the
+controller; a stay longer than this; the handler for an early loading service; and no
+other game or console.
 
 **What isn't there:** a way back to the full ps2mcp but the console's reset, and the
 things listed under what's still untried above.
