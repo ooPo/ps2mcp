@@ -706,6 +706,36 @@ controller and the rest "with memory clear", and ours goes through ExecPS2's
 initializing, "without". Memory is cleared by the stage from 0x100000, not from 0x80000.
 One game is all it has been tried with.
 
+### Gran Turismo 4 and the adapter: what was found (2026-12-18, the emulator)
+
+A study, with nothing changed. The game was run by itself with an adapter plugged in and
+the link and the adapter watched (`--watch-sif`, `--watch-network`).
+
+- **Its main program loads its modules by file name, through the loading service's
+  call 0**, after its second restart of the IOP, in this order: SIO2MAN, MCMAN, MCSERV,
+  SIO2D, DBCMAN, DS2U_D, LIBSD, USBD, **INET, NETCNF, INETCTL, DEV9**, MSIFRPC, LIBPDI,
+  PDICDVD, PDISPU2, PDISTR, PDIUSB, USTORAGE, LGDEV, POWOFF, **RTINETB**, all from
+  `cdrom0:\IRX\`. The restart's own image, `IOPRP300.IMG`, brings none of the network's.
+- **The game's driver goes to the adapter as the game starts**, not when a network mode
+  is chosen: it resets the adapter and tests it by the link chip's loop-back, within
+  seconds of the modules loading. So ps2mcp's driver on top of Sony's `dev9`, with the
+  game's own driver not there yet, isn't to be had: the game's is there from the start.
+- **In the emulator that test never passes**, and the game's driver begins again every
+  ten seconds, with the bay's power off and on each time. The emulator's adapter was made
+  from PS2SDK's driver and doesn't do what this one asks (Project Emotion's
+  docs/discoveries.md). So what the game's driver does once settled can't be seen here.
+
+**What that leaves.** The game asks for `DEV9.IRX` by name, twelfth of its loads, and
+everything of its network that touches the adapter needs that library. A handler of the
+part's on the loading service, of the kind an early game is already given, could answer
+that one load as a module that started and left, which is what Sony's `dev9` does on a
+console with no adapter. The game would then find no adapter, ps2mcp's own `dev9` would
+find the name free, and the rest would go as in the other nine. It would cost the game
+its network play while ps2mcp is beside it, and it means being on the loading service
+within the first seconds of an IOP, where the part now waits twenty for it to settle.
+None of that needs the emulator's adapter to be any better than it is. Not built: it's
+Naomi's to say.
+
 **What isn't there:** a way back to the full ps2mcp but the console's reset, and the
 things listed under what's still untried above.
 
