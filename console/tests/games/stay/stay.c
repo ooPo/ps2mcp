@@ -39,6 +39,7 @@ enum {
     NO_ANSWER = (s32)0xA5A5A5A5, // Left where a call's answer goes, to tell when one has come
     WITH_INTERRUPT = 0x44, // A transfer's flags for a command: PS2SDK's SIF_DMA_ERT | SIF_DMA_INT_O
     SETTLE = 120, PATIENCE = 300, // Fields: after the IOP is up before asking, and before trying again
+    NO_FLAG = 600,                // Fields with the flag down before the IOP is taken to be up without it
 };
 
 struct Transfer {
@@ -100,7 +101,7 @@ static u32 answer[4] __attribute__((aligned(64)));
 // brings is put down on one whatever address it's given
 static s32 memory[4] __attribute__((aligned(64)));
 static s32 given[4] __attribute__((aligned(64)));
-static u32 module_at;
+static u32 module_at, flag_was, flag_since;
 
 static void say(const char* text) {
     for (; *text; ++text) {
@@ -195,7 +196,14 @@ int stay_tick(int cause) {
         say("stay: called for the first time\n");
     }
     ++ticks;
-    if (!(IOP_FLAGS & IOP_IS_UP)) {
+    // The flag is put up by the IOP's modules of a game's image, and an early game's put
+    // none up: where it has been down for a good while, the IOP is taken to be up without it
+    const u32 flag = IOP_FLAGS & IOP_IS_UP;
+    if (flag != flag_was) {
+        flag_was = flag, flag_since = ticks;
+    }
+    const u32 up = flag || ticks - flag_since >= NO_FLAG;
+    if (!up) {
         if (state != WAITING) {
             say("stay: the IOP is restarted\n");
         }

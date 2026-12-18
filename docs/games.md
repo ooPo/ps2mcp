@@ -79,7 +79,7 @@ is, and whether its own bytes are whole. It answers nothing yet. Each game was r
 | Final Fantasy X, Ōkami, Shadow of the Colossus, Tekken 5, Katamari Damacy, Disgaea | To the run's end, through the game's restart of the IOP | |
 | Gran Turismo 4 | For 5 s | The game starts its main program by ExecPS2: memory is kept, the handler isn't |
 | Sega Genesis Collection | For 22 s | The game starts a program with memory cleared, after one by ExecPS2 |
-| Jak and Daxter, Tekken Tag Tournament | Not started | The game's program reaches up to where the starter itself is, at 0x1E00000 |
+| Jak and Daxter, Tekken Tag Tournament | Not started then | The game's program reaches up to where the starter itself is: mended since, below |
 
 - **Nothing wrote over the part** in any run, and in every game the same steps of its
   recipe came with the part as without, and the same restarts of the IOP.
@@ -124,8 +124,25 @@ kernel's own calls for the link, made in the form a handler makes them:
 | Gran Turismo 4 | once | 5 | all, until the game started its main program |
 | Sega Genesis Collection | once | 39 | all, until the game started a program with memory cleared |
 
-Jak and Daxter and Tekken Tag Tournament weren't started, as before. Each game made the
-same restarts of the IOP and reached the same steps of its recipe as without the part.
+| Jak and Daxter | once | 169 | all |
+| Tekken Tag Tournament | asked for nine times, never started | 0 | |
+
+Each game made the same restarts of the IOP and reached the same steps of its recipe as
+without the part.
+
+- **Jak and Daxter and Tekken Tag Tournament start since the starter's last step was moved
+  under where programs load** (`go.S`): their programs reach nearly to the top of memory,
+  over the starter, so it loads what's under itself and leaves the clearing of the rest,
+  and the start, to a few instructions at 0xE0000. Those turn interrupts off first: the
+  starter's own library has handlers in the memory being cleared, and the first try hung
+  there.
+- **Tekken Tag Tournament's IOP, the oldest image of the ten, differs twice.** It never
+  puts up the flag a program waits on after a restart, so the part takes an IOP to be up
+  where the flag has been down for ten seconds. And its loading service refuses a module
+  from memory, the call ps2mcp's loader makes PS2SDK's patch for
+  ([game-iop.md](game-iop.md)): the part gets memory, sends the bytes and asks, and nothing
+  starts. The part would have to make that patch itself; it's called throughout, and
+  answers nothing there.
 
 What this isn't yet:
 
@@ -139,7 +156,7 @@ What this isn't yet:
 - **A request waits for the next field,** a sixtieth of a second at most. The interrupt the
   IOP raises would be sooner, and is the one the game's own link uses.
 - **Two seconds after the IOP is up is a guess at when the game's library can take an
-  answer.** It held in eight games. A bind sent before then is lost, and is tried again
+  answer.** It held in the nine that answered. A bind sent before then is lost, and is tried again
   after five seconds; one sent to an IOP that's mid-restart hasn't been tried.
 - **What the link brings is put down on a 16th byte,** whatever address it's sent to: an
   answer asked for 8 bytes into a buffer came at the buffer's start, over what was there.
