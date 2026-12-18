@@ -95,9 +95,9 @@ async def ask(emulator, image, launch):
     try:
         began = time.monotonic()
         got = await session.read(p.Space.EE, STAY_AT, 0, len(part))
-        # The words at its eighth byte and twelfth are the game's start and the kernel's
-        # own ExecPS2, which the starter writes there
-        same = got[:8] == part[:8] and got[16:] == part[16:]
+        # The seven words from its eighth byte are the game's start and what the starter
+        # found of the kernel's two calls, written there as the game starts
+        same = got[:8] == part[:8] and got[36:] == part[36:]
         said.append(f"the host: the part that stays, the {len(part):,} bytes of it that don't change, through the EE, "
                     f"{'the same as its file' if same else 'DIFFERENT'}, in {time.monotonic() - began:.1f} s")
         began = time.monotonic()

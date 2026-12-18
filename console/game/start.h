@@ -127,24 +127,22 @@ static void game_add(const char* name, const unsigned char* bytes, unsigned int 
     game_next_module = (game_next_module + size + 63) & ~63u;
 }
 
-// Gives the kernel the part's stay_exec in place of its own ExecPS2, so that a program the
-// game starts itself comes through the part's way in too (entry.S). The part needs the
-// kernel's own, and the kernel has no call that says where it is: the kernel's memory is
-// copied, the call is given, and the one word of it that became ours is where the
-// kernel's own was. Done as a game is started and at no other time: ps2mcp as it
-// ordinarily runs leaves the kernel as it found it. Returns what's wrong, or nothing.
+// Gives the kernel a function of the part's in place of one of its own calls (entry.S),
+// and says where the kernel's own was. The kernel has no call that says that: the
+// kernel's memory is copied, the call is given, and the one word of it that became ours
+// is where the kernel's own was. Returns the word's address, or 0 if it wasn't found once.
 static unsigned int game_kernel_was[0x80000 / 4];
 
-static const char* game_hook(void) {
-    const unsigned int ours = ((unsigned int*)GAME_STAY_AT)[4] | 0x80000000;
+static unsigned int game_give(int number, unsigned int ours, unsigned int* kernels) {
     volatile unsigned int* const kernel = (volatile unsigned int*)0x80000000;
     unsigned int found = 0, at = 0;
+    ours |= 0x80000000;
     ee_kmode_enter();
     for (unsigned int i = 0; i < 0x80000 / 4; ++i) {
         game_kernel_was[i] = kernel[i];
     }
     ee_kmode_exit();
-    SetSyscall(7, (void*)ours);
+    SetSyscall(number, (void*)ours);
     ee_kmode_enter();
     for (unsigned int i = 0; i < 0x80000 / 4; ++i) {
         if (kernel[i] == ours && game_kernel_was[i] != ours) {
@@ -152,13 +150,26 @@ static const char* game_hook(void) {
         }
     }
     ee_kmode_exit();
-    if (found != 1) {
-        sprintf(game_problem, "the kernel's ExecPS2 was looked for in its memory and found %u times", found);
-        return game_problem;
+    *kernels = game_kernel_was[at];
+    return found == 1 ? 0x80000000 + at * 4 : 0;
+}
+
+// The part's stay_exec for ExecPS2, so that a program the game starts itself comes through
+// the part's way in too, and its stay_load for LoadExecPS2, which takes both away again
+// before memory is cleared. Done as a game is started and at no other time: ps2mcp as it
+// ordinarily runs leaves the kernel as it found it. Returns what's wrong, or nothing.
+static const char* game_hook(void) {
+    unsigned int* const part = (unsigned int*)GAME_STAY_AT;
+    part[8] = game_give(6, part[6], &part[5]);
+    if (!part[8]) {
+        return "the kernel's LoadExecPS2 wasn't found in its memory, and it's lost";
     }
-    ((unsigned int*)GAME_STAY_AT)[3] = game_kernel_was[at];
-    printf("game: the kernel's ExecPS2 is at %08x, by the word at %08x, and the part's is given in its place\n",
-           game_kernel_was[at], 0x80000000 + at * 4);
+    part[7] = game_give(7, part[4], &part[3]);
+    if (!part[7]) {
+        return "the kernel's ExecPS2 wasn't found in its memory, and it's lost";
+    }
+    printf("game: the kernel's ExecPS2 was %08x at %08x and its LoadExecPS2 %08x at %08x, and the part's are in their places\n",
+           part[3], part[7], part[5], part[8]);
     return NULL;
 }
 
@@ -234,7 +245,7 @@ static void game_go(const char* const addresses[3], int how, const char* extra_n
     ((char**)(GAME_NAME_AT + 0x100))[1] = 0;
     if (!(how & GAME_PLAIN)) {
         const char* problem = game_hook();
-        if (problem) { // ExecPS2 is ours by now and goes nowhere: nothing can be started
+        if (problem) { // A call of the kernel's goes nowhere by now: nothing can be started
             printf("game: %s\n", problem);
             SleepThread();
         }

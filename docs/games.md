@@ -629,8 +629,16 @@ nothing, as the IOP is as it was.
 **Gran Turismo 4** starts its main program this way at 5 s. With the change the part is
 called to the run's end (148 s of 150, where it had been 5), through that start and the
 restart of the IOP after it, and in the trial without an adapter the EE's side answered
-666 requests. The games tried again with it, Final Fantasy X, Disgaea and Sonic's first
-22 s, are as they were.
+666 requests. Final Fantasy X and Disgaea, tried again with it, are as they were.
+
+**LoadExecPS2 has to be given too, to take the change away.** It clears programs'
+memory, the part's instructions with it, and the kernel was left calling cleared memory
+for the ExecPS2 that ends every LoadExecPS2: Sonic stopped in the kernel at its program's
+start, where without the part it had gone on. (The first form of this was committed that
+way, for an hour.) So the kernel is given a second few instructions, in place of its own
+LoadExecPS2, which write the kernel's own two back into its words for them and go on to
+its LoadExecPS2. The game then starts its program as if nothing had been there: Sonic's
+12 steps come again, and the part is lost at 22 s as before the change.
 
 **But ps2mcp doesn't answer beside Gran Turismo 4, and for another reason: it's the one
 game of the ten with its own network.** Its IOP has Sony's `dev9`, version 1.9 with
@@ -639,7 +647,8 @@ finds the name taken and leaves, and its smap doesn't link against Sony's, which
 functions fewer (-200). The adapter is the game's there. What to do about a game that
 wants the adapter itself was an open question, and this is its first case.
 
-Sonic's program is started by LoadExecPS2, which clears memory: the next section's.
+Staying through LoadExecPS2 itself isn't done: what the kernel clears is everything a
+part could be in but the kernel's own memory.
 
 **What isn't there:** a way back to the full ps2mcp but the console's reset, and the
 things listed under what's still untried above.

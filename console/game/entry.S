@@ -10,6 +10,13 @@
 # the kernel's is, in kernel mode: it keeps the start the game asked for, and has the
 # kernel's own start the program at the way in here instead, which adds the handler again
 # and goes on to that start. The word at 16 is where stay_exec is, for the starter.
+#
+# LoadExecPS2 clears programs' memory, these instructions with it, and the kernel would
+# then be left calling nothing for ExecPS2. So it's given stay_load in place of its own
+# LoadExecPS2 too, which gives the kernel back its own two and goes on to its
+# LoadExecPS2: the game starts its program as if nothing had been here, and the part is
+# gone. The words from 20: the kernel's own LoadExecPS2, where stay_load is, and where in
+# the kernel's memory its words for the two calls are.
 
     .set noreorder
     .section .text.start, "ax"
@@ -22,6 +29,11 @@ game_start:
 kernels_exec:
     .word   0
     .word   stay_exec
+kernels_load:
+    .word   0
+    .word   stay_load
+    .word   0                       # 28: where the kernel's word for ExecPS2 is
+    .word   0                       # 32: and for LoadExecPS2
 1:  addiu   $sp, $sp, -64
     sd      $a0, 0($sp)
     sd      $a1, 8($sp)
@@ -58,6 +70,18 @@ stay_exec:
     sw      $a0, 8($t0)
     move    $a0, $t0
 1:  lw      $t1, 12($t0)
+    jr      $t1
+    nop
+
+    .globl stay_load
+stay_load:
+    la      $t0, stay_entry
+    lw      $t1, 12($t0)
+    lw      $t2, 28($t0)
+    sw      $t1, 0($t2)
+    lw      $t1, 20($t0)
+    lw      $t2, 32($t0)
+    sw      $t1, 0($t2)
     jr      $t1
     nop
 
