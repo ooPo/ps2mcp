@@ -68,12 +68,21 @@ class Session:
         if self.connected:
             return
         host, port = await self.address()
-        try:
-            self.reader, self.writer = await asyncio.wait_for(
-                asyncio.open_connection(host, port), 5
-            )
-        except (OSError, asyncio.TimeoutError) as error:
-            raise ConnectionError(f"no target answers at {host}:{port} ({error})") from None
+        # A target serves one host at a time, and one that has just closed a connection may
+        # refuse the next for a moment (a console beside a game did, for a few seconds): a
+        # refusal is tried again, where no answer at all isn't.
+        for wait in (1, 2, 3, None):
+            try:
+                self.reader, self.writer = await asyncio.wait_for(
+                    asyncio.open_connection(host, port), 5
+                )
+                break
+            except ConnectionRefusedError as error:
+                if wait is None:
+                    raise ConnectionError(f"no target answers at {host}:{port}: the connection was refused four times in six seconds ({error})") from None
+                await asyncio.sleep(wait)
+            except (OSError, asyncio.TimeoutError) as error:
+                raise ConnectionError(f"no target answers at {host}:{port} ({error})") from None
         self.task = asyncio.create_task(self.receive(self.reader, self.writer))
         reply = await self.request(p.Type.HELLO, struct.pack("<HH", *p.VERSION), connect=False)
         major, minor, kind, capabilities = p.HELLO_REPLY.unpack_from(reply)
@@ -89,6 +98,14 @@ class Session:
         if self.identity.pop("program", None) == "running" and self.program["state"] not in ("running", "held"):
             self.program = {"state": "running"}
         self.max_payload = min(p.MAX_PAYLOAD, int(str(self.identity.get("max_payload", p.MAX_PAYLOAD)), 0))
+        # Beside a game, the game may be held already: by an exception it would have died
+        # of, which holds it whether or not a host was there to be told
+        if self.identity.get("mode") == "game" and self.supports(p.Cap.DEBUG) and self.program["state"] != "held":
+            try:
+                if (await self.debug(p.Debug.STATE))[0]:
+                    self.program = {"state": "held"}
+            except (p.TargetError, TimeoutError):
+                pass
 
     async def close(self):
         if self.writer:

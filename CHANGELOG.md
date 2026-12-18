@@ -12,10 +12,14 @@ Tried in Project Emotion's emulator only. Nothing of it has run on a console.
   same address. Beside a game there's the IOP's memory, the EE's memory and registers at the
   addresses known to be there, and the controller, and no more yet. [docs/games.md](docs/games.md) has which games it
   holds in and which it doesn't.
-- **Beside a game, `halt`, `registers`, setting a general register, `resume` and
-  `reboot`**: the game is held where the vertical blank found it, by the processor's
-  breakpoint, and `reboot` is the way back from a game without the console's button. No
-  step, watch or breakpoint there yet. In the emulator only.
+- **The debugger beside a game**: `halt`, `registers` in every group, `set_register`,
+  `step`, `breakpoint`, `watchpoint` and `resume`. The game is held where the vertical blank
+  found it, by the processor's breakpoint. An exception the game would have died of holds
+  it too, and the host is told where and why. In the emulator only.
+- **`reboot` beside a game** is the way back from a game without the console's button.
+  In the emulator only.
+- **A refused connection is tried again**, three times in six seconds: a console beside
+  a game refused one made straight after the last was closed.
 - **A game with its own driver for the expansion bay** (Gran Turismo 4) is given ps2mcp's
   in its place, and its Ethernet driver isn't loaded: ps2mcp answers beside it, and the
   game has no network of its own meanwhile. In the emulator only.

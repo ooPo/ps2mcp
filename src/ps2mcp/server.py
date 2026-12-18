@@ -478,10 +478,13 @@ async def start_game(path: str = "", wait: float = 180.0) -> dict[str, Any]:
     memory and registers at the addresses known to be there (main memory, the scratchpad,
     0x10000000-0x1000FFFF, 0x12000000-0x12001FFF, and the ROM to read; anything else is
     refused, since nothing there catches a fault), each request made at a vertical blank
-    and 4 KB at most, and the controller. Not `run`, the debugger, sequences, screenshots, the EE's registers, or
-    what the game prints. Nothing stops the game or gets the full ps2mcp back but the
-    console's reset. A game that starts another program of its own (a launcher, a
-    collection's menu) leaves ps2mcp behind when it does.
+    and 4 KB at most, the controller, and the debugger: `halt` holds the game where the
+    vertical blank found it, and `registers`, `set_register`, `step`, `breakpoint`, `watchpoint`
+    and `resume` follow as for a program `run` started. An exception the game would have
+    died of holds it too, and `status` then says where and why. What's printed on the
+    console's IOP once ps2mcp is there comes as output. Not `run`, sequences or
+    screenshots. `reboot` starts the console again from its ROM, which is the way back to
+    the full ps2mcp on a console that starts it by itself; `reset` isn't taken.
 
     `path` is the game's program on a device of the target's, such as
     "cdrom0:\\SLUS_123.45;1"; left empty, it's the one the disc's SYSTEM.CNF names. Returns
@@ -501,8 +504,9 @@ async def start_game(path: str = "", wait: float = 180.0) -> dict[str, Any]:
     else:
         outcome["seen"] = (f"ps2mcp as it was stopped answering {seen['gone']:.0f} s after the asking, as it does when "
                            "a game restarts the IOP, and nothing has answered since. The game may still be starting; "
-                           "it may have started another program of its own, which leaves ps2mcp behind; or its IOP "
-                           "may have refused ps2mcp's modules")
+                           "or its IOP may not have taken ps2mcp's modules: too little memory free there, "
+                           "or drivers of the game's own that ps2mcp's can't load beside. Nothing can be heard from a "
+                           "game ps2mcp isn't beside, and the console then needs its reset button")
     session.record("start_game", {"path": path}, outcome)
     return outcome
 

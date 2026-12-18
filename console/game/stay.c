@@ -552,88 +552,445 @@ struct Frame {
     u32 status, cause, epc, bad_address;
     unsigned long long hi, lo;
 };
-extern struct Frame stay_frame;
-static volatile u32 held, go;
-static u32 holds, passed;
-enum { DEBUG_STATE = 0, DEBUG_FLAGS = 1, DEBUG_REGISTERS = 2, DEBUG_CONTINUE = 3, DEBUG_HALT = 5 };
+// stay_now is what the exception that's come has just kept, and what's gone on from if
+// it isn't one to hold the game at; stay_frame is the held game's, kept apart, since
+// more come through while it waits.
+extern struct Frame stay_now, stay_frame;
+volatile u32 stay_is_held; // Put down by stay_landing as it leaves
+static volatile u32 go;    // What the host has said to do: DEBUG_CONTINUE or DEBUG_STEP
+static u32 holds, passed, halting;
+enum { DEBUG_STATE = 0, DEBUG_FLAGS = 1, DEBUG_REGISTERS = 2, DEBUG_CONTINUE = 3, DEBUG_STEP = 4, DEBUG_HALT = 5,
+       DEBUG_WATCH = 6, DEBUG_EXTRA = 7, DEBUG_EXTRA_SET = 8, DEBUG_VU0 = 9, DEBUG_VU0_SET = 10 };
 #define HELD_FLAGS (*(volatile u32*)0x1000F220)
+#define BREAK_INSTRUCTION 0x0000000Du
 
 void stay_landing(void);
+void stay_crash(void);
+void stay_flush(s32 what);         // FlushCache, as a thread calls it
+void stay_flush_handler(s32 what); // and as a handler does
+void stay_common(s32 code, void* handler);
+void stay_refill(s32 code, void* handler);
 
-// The breakpoint: off, or on for every instruction a program does under 32 MiB. In kernel mode.
-static void breakpoint(u32 on) {
-    __asm__ volatile("mtbpc %0\n sync.p\n mtiab $0\n mtiabm %1\n sync.p\n mtbpc %2\n sync.p"
-                     : : "r"(1u << 15), "r"(0xFE000000), "r"(on ? 1u << 31 | 1u << 26 | 1u << 17 : 1u << 15));
+static void copy(void* to, const void* from, u32 size) {
+    for (u32 i = 0; i < size; ++i) {
+        ((u8*)to)[i] = ((const u8*)from)[i];
+    }
 }
 
-// Called by stay_halt, in the kernel, with the registers in the frame
-void* stay_on_halt(struct Frame* frame) {
-    if (!(frame->status & 1) || frame->registers[29][0] < 0x00100000 || held) {
-        frame->status &= ~0x18u; // A handler: on in kernel mode
+// The exceptions a program dies of are asked of the kernel, as the loader asks for them:
+// the TLB's, address and bus errors, break, reserved instruction, coprocessor unusable,
+// overflow and trap. A break is how a step and a host's breakpoint come back, and the
+// rest are a crash, which holds the game where it is for the host to look at. Called
+// from the way in, at each program's start.
+void stay_hooks(void) {
+    static const u8 causes[] = {4, 5, 6, 7, 9, 10, 11, 12, 13};
+    for (s32 i = 1; i <= 3; ++i) {
+        stay_refill(i, stay_crash);
+        stay_common(i, stay_crash);
+    }
+    for (u32 i = 0; i < sizeof causes; ++i) {
+        stay_common(causes[i], stay_crash);
+    }
+}
+
+// A watch is the processor's other breakpoint, the one on data: an address and a mask,
+// whether loads, stores or both are caught, and for a value alone if asked, in user mode.
+// There's one, and it stays through a hold. Its exception is the halt's.
+static u32 watch_bits, watch_address, watch_mask, watch_value, watch_value_mask, watch_hit;
+
+// The breakpoint registers as they're wanted now: the watch if there is one, and every
+// instruction a program does under 32 MiB if the game is to be held. In kernel mode.
+static void breakpoints(u32 halt) {
+    const u32 control = watch_bits | (halt ? 1u << 31 | 1u << 26 | 1u << 17 : 0);
+    __asm__ volatile("mtbpc %0\n sync.p\n mtiab $0\n mtiabm %1\n mtdab %2\n mtdabm %3\n mtdvb %5\n mtdvbm %6\n sync.p\n"
+                     "mtbpc %4\n sync.p"
+                     : : "r"(1u << 15), "r"(0xFE000000), "r"(watch_address), "r"(watch_mask), "r"(control ? control : 1u << 15),
+                         "r"(watch_value), "r"(watch_value_mask));
+}
+
+// The registers a frame hasn't: the FPU's, the halves of HI and LO the R5900 added, and
+// the shift amount. They're a thread's, so they're kept from the held thread as it lands,
+// before anything else is done there, and put back as it leaves, changed if the host
+// changed them. COP0's are read when asked for, and VU0's are the console's, read and set
+// as they are.
+struct Extra {
+    u32 fpr[32];
+    u32 fcr31, acc, fcr0, sa;
+    unsigned long long hi1, lo1;
+    u32 cop0[32];
+};
+#define EXTRA_SET 160 // What of it the host can set: all but COP0
+static struct Extra extra;
+
+static void extra_keep(struct Extra *extra) {
+    __asm__ volatile(".set push\n .set noreorder\n .set noat\n"
+                     ".irp n,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31\n"
+                     "swc1 $f\\n, (\\n*4)(%0)\n .endr\n"
+                     "cfc1 $t0, $31\n sw $t0, 128(%0)\n"
+                     "cfc1 $t0, $0\n sw $t0, 136(%0)\n"
+                     // The accumulator can't be read but as the sum of itself and a product.
+                     "mtc1 $0, $f0\n madd.s $f1, $f0, $f0\n swc1 $f1, 132(%0)\n"
+                     "lwc1 $f0, 0(%0)\n lwc1 $f1, 4(%0)\n"
+                     "lw $t0, 128(%0)\n ctc1 $t0, $31\n"
+                     "mfsa $t0\n sw $t0, 140(%0)\n"
+                     "mfhi1 $t0\n sd $t0, 144(%0)\n mflo1 $t0\n sd $t0, 152(%0)\n"
+                     ".set pop"
+                     : : "r"(extra) : "$8", "memory");
+}
+
+static void extra_put(const struct Extra *extra) {
+    __asm__ volatile(".set push\n .set noreorder\n .set noat\n"
+                     "lwc1 $f0, 132(%0)\n mtc1 $0, $f1\n adda.s $f0, $f1\n"
+                     ".irp n,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31\n"
+                     "lwc1 $f\\n, (\\n*4)(%0)\n .endr\n"
+                     "lw $t0, 128(%0)\n ctc1 $t0, $31\n"
+                     "lw $t0, 140(%0)\n mtsa $t0\n"
+                     "ld $t0, 144(%0)\n mthi1 $t0\n ld $t0, 152(%0)\n mtlo1 $t0\n"
+                     ".set pop"
+                     : : "r"(extra) : "$8");
+}
+
+
+struct Vu0 {
+    u32 vf[32][4];
+    u32 vi[16];
+    u32 control[16];
+};
+#define VU0_SET 576
+static struct Vu0 vu0_now __attribute__((aligned(16)));
+
+static void vu0_read(struct Vu0 *vu0) {
+    for (u32 i = 0; i < sizeof *vu0; ++i) {
+        ((u8*)vu0)[i] = 0;
+    }
+    __asm__ volatile(".set push\n .set noreorder\n"
+                     ".irp n,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31\n"
+                     "sqc2 $vf\\n, (\\n*16)(%0)\n .endr\n"
+                     ".irp n,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15\n"
+                     "cfc2 $t0, $\\n\n sw $t0, (512+\\n*4)(%0)\n .endr\n"
+                     "cfc2 $t0, $16\n sw $t0, 576(%0)\n"
+                     "cfc2 $t0, $17\n sw $t0, 580(%0)\n"
+                     "cfc2 $t0, $18\n sw $t0, 584(%0)\n"
+                     "cfc2 $t0, $20\n sw $t0, 592(%0)\n"
+                     "cfc2 $t0, $21\n sw $t0, 596(%0)\n"
+                     "cfc2 $t0, $22\n sw $t0, 600(%0)\n"
+                     "cfc2 $t0, $26\n sw $t0, 616(%0)\n"
+                     "cfc2 $t0, $27\n sw $t0, 620(%0)\n"
+                     "cfc2 $t0, $28\n sw $t0, 624(%0)\n"
+                     "cfc2 $t0, $29\n sw $t0, 628(%0)\n"
+                     "cfc2 $t0, $31\n sw $t0, 636(%0)\n"
+                     ".set pop"
+                     : : "r"(vu0) : "$8", "memory");
+}
+
+// vf0 and vi0 are what they are, whatever is written to them.
+static void vu0_write(const struct Vu0 *vu0) {
+    __asm__ volatile(".set push\n .set noreorder\n"
+                     ".irp n,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31\n"
+                     "lqc2 $vf\\n, (\\n*16)(%0)\n .endr\n"
+                     ".irp n,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15\n"
+                     "lw $t0, (512+\\n*4)(%0)\n ctc2 $t0, $\\n\n .endr\n"
+                     ".set pop"
+                     : : "r"(vu0) : "$8");
+}
+
+
+// COP0 as it is now, but for what the exception left, which is the held game's. In kernel mode.
+static void extra_cop0(u32* into) {
+    for (u32 i = 0; i < 32; ++i) {
+        into[i] = 0;
+    }
+    __asm__ volatile("mfc0 %0, $0" : "=r"(into[0]));
+    __asm__ volatile("mfc0 %0, $1" : "=r"(into[1]));
+    __asm__ volatile("mfc0 %0, $2" : "=r"(into[2]));
+    __asm__ volatile("mfc0 %0, $3" : "=r"(into[3]));
+    __asm__ volatile("mfc0 %0, $4" : "=r"(into[4]));
+    __asm__ volatile("mfc0 %0, $5" : "=r"(into[5]));
+    __asm__ volatile("mfc0 %0, $6" : "=r"(into[6]));
+    __asm__ volatile("mfc0 %0, $8" : "=r"(into[8]));
+    __asm__ volatile("mfc0 %0, $9" : "=r"(into[9]));
+    __asm__ volatile("mfc0 %0, $10" : "=r"(into[10]));
+    __asm__ volatile("mfc0 %0, $11" : "=r"(into[11]));
+    __asm__ volatile("mfc0 %0, $12" : "=r"(into[12]));
+    __asm__ volatile("mfc0 %0, $13" : "=r"(into[13]));
+    __asm__ volatile("mfc0 %0, $14" : "=r"(into[14]));
+    __asm__ volatile("mfc0 %0, $15" : "=r"(into[15]));
+    __asm__ volatile("mfc0 %0, $16" : "=r"(into[16]));
+    __asm__ volatile("mfc0 %0, $23" : "=r"(into[23]));
+    __asm__ volatile("mfc0 %0, $24" : "=r"(into[24]));
+    __asm__ volatile("mfc0 %0, $25" : "=r"(into[25]));
+    __asm__ volatile("mfc0 %0, $28" : "=r"(into[28]));
+    __asm__ volatile("mfc0 %0, $29" : "=r"(into[29]));
+    __asm__ volatile("mfc0 %0, $30" : "=r"(into[30]));
+    into[8] = stay_frame.bad_address;
+    into[12] = stay_frame.status;
+    into[13] = stay_frame.cause;
+    into[14] = stay_frame.epc;
+}
+
+// A step is the instruction the game is at and no more: where that leaves it is worked
+// out (after a branch and the instruction in its delay slot, wherever the branch goes), a
+// break is put there, and the game is sent on; the break brings it back and is taken out.
+static u32 step_address, step_word;
+static struct Frame stepping; // The frame the branch is worked out from, its link thrown away
+
+static long long register_of(int number) {
+    return (long long)(stepping.registers[number][0] | (unsigned long long)stepping.registers[number][1] << 32);
+}
+
+static void set_register(int number, long long value) {
+    (void)number, (void)value; // The link is made by the instruction itself, when it's done
+}
+
+// Where the branch at `at` goes, its link made, or 0 if it isn't a branch this knows.
+static u32 branch_target(u32 at) {
+    u32 instruction = *(u32 *)at;
+    u32 op = instruction >> 26, rs = instruction >> 21 & 31, rt = instruction >> 16 & 31;
+    u32 taken = at + 4 + ((int)(short)instruction << 2), fcr31;
+    long long a = register_of(rs), b = register_of(rt);
+    int condition;
+
+    switch (op) {
+    case 0:
+        if ((instruction & 0x3f) == 8) // jr
+            return (u32)a;
+        if ((instruction & 0x3f) == 9) { // jalr
+            set_register(instruction >> 11 & 31, (int)(at + 8));
+            return (u32)a;
+        }
+        return 0;
+    case 1:
+        if ((rt & 0x0c) || (rt & 0x10 && rt & 0x0c))
+            return 0;
+        condition = rt & 1 ? a >= 0 : a < 0; // bgez and bltz, likely or not, linking or not
+        if (rt & 0x10)
+            set_register(31, (int)(at + 8));
+        break;
+    case 2: // j
+    case 3: // jal
+        if (op == 3)
+            set_register(31, (int)(at + 8));
+        return ((at + 4) & 0xf0000000) | (instruction & 0x03ffffff) << 2;
+    case 4:
+    case 20:
+        condition = a == b;
+        break;
+    case 5:
+    case 21:
+        condition = a != b;
+        break;
+    case 6:
+    case 22:
+        condition = a <= 0;
+        break;
+    case 7:
+    case 23:
+        condition = a > 0;
+        break;
+    case 17:
+        if (rs != 8) // bc1f and bc1t, likely or not
+            return 0;
+        fcr31 = extra.fcr31;
+        condition = (fcr31 >> 23 & 1) == (rt & 1);
+        break;
+    default:
+        return 0;
+    }
+    return condition ? taken : at + 8;
+}
+
+
+static void break_take(void) {
+    if (step_address) {
+        *(u32*)step_address = step_word;
+        step_address = 0;
+        stay_flush(0);
+        stay_flush(2);
+    }
+}
+
+// Whether an exception found a handler and not a thread: a handler is called with
+// interrupts off, on a stack of the kernel's
+static u32 in_handler(const struct Frame* frame) { return !(frame->status & 1) || frame->registers[29][0] < 0x00100000; }
+
+// Called by stay_halt, in the kernel, with the registers in stay_now
+void* stay_on_halt(struct Frame* now) {
+    u32 control;
+    __asm__ volatile("mfbpc %0" : "=r"(control));
+    const u32 data = control & 6; // A load or a store was what raised it
+    if (in_handler(now) || stay_is_held) {
+        now->status &= ~0x18u; // On in kernel mode, where neither breakpoint looks
         ++passed;
         return 0;
     }
-    breakpoint(0);
-    frame->cause &= ~0x7Cu; // No exception's code: a halt
-    if (frame->cause & 1u << 30) { // In a delay slot, said as the first level says it
-        frame->cause |= 1u << 31;
+    halting = 0;
+    breakpoints(0); // The halt is off, the watch stays, and what was hit is forgotten
+    copy(&stay_frame, now, sizeof stay_frame);
+    stay_frame.cause &= ~0x7Cu; // No exception's code: a halt
+    if (data) {
+        stay_frame.cause |= 23 << 2; // The code MIPS has for a watch
+        stay_frame.bad_address = watch_address;
+        watch_hit = data >> 1;
     }
-    held = 1;
+    if (stay_frame.cause & 1u << 30) { // In a delay slot, said as the first level says it
+        stay_frame.cause |= 1u << 31;
+    }
+    stay_is_held = 1;
     return stay_landing;
 }
 
-// Called by stay_landing, in the game's thread
+// Called by stay_crash, in the kernel: an exception of the game's that the kernel would
+// have stopped at. In a thread, the game is held there, whatever it was: a step's break,
+// a breakpoint of the host's, or what the game dies of. In a handler, or in the thread
+// that's waiting held, there's no thread to wait in its place: it's said on the serial
+// line and stopped at, as the kernel would have.
+void* stay_on_crash(struct Frame* now) {
+    if (in_handler(now) || stay_is_held) {
+        say("stay: an exception that can't be held, cause ");
+        say_number(now->cause);
+        say(" at ");
+        say_number(now->epc);
+        say(" address ");
+        say_number(now->bad_address);
+        say(" status ");
+        say_number(now->status);
+        say(" sp ");
+        say_number(now->registers[29][0]);
+        say(stay_is_held ? " while held" : " in a handler");
+        say("\n");
+        for (;;) {
+        }
+    }
+    halting = 0;
+    breakpoints(0);
+    copy(&stay_frame, now, sizeof stay_frame);
+    stay_is_held = 1;
+    return stay_landing;
+}
+
+// Called by stay_landing, in the game's thread, before anything else
+void stay_landed(void) {
+    extra_keep(&extra);
+    break_take();
+    // Asked for again at each hold: a game may ask for the exceptions itself after its
+    // start, for a screen of its own to die at (Shadow of the Colossus does), and a step's
+    // break then went there and never came back. From the first hold on they're the part's.
+    stay_hooks();
+}
+
+// And then, above every other thread, to wait
 void stay_held(void) {
     go = 0;
     ++holds;
     HELD_FLAGS = FLAG_HELD;
     while (!go) {
     }
-    held = 0;
 }
 
-// The debugger's request: the answer is four words and the frame
+// And as it leaves, at its own priority again
+void stay_leaving(void) {
+    if (go == DEBUG_STEP) {
+        copy(&stepping, &stay_frame, sizeof stepping);
+        const u32 to = branch_target(stay_frame.epc);
+        step_address = to ? to : stay_frame.epc + 4;
+        step_word = *(u32*)step_address;
+        *(u32*)step_address = BREAK_INSTRUCTION;
+        stay_flush(0);
+        stay_flush(2);
+    }
+    extra_put(&extra);
+}
+
+// The debugger's request: the answer is four words, and the frame or the registers asked for
 static void answer_debug(struct Asked* asked, struct Reply* reply) {
+    u32 other = 0;
     reply->status = OK;
     switch (asked->address) {
     case DEBUG_STATE:
-    case DEBUG_FLAGS: break; // There's nothing to hold a game at but a halt
+    case DEBUG_FLAGS: break; // A game's exceptions always hold it: there's nothing to end it into
     case DEBUG_REGISTERS:
-        if (!held || go) {
+        if (!stay_is_held || go) {
             reply->status = BAD_REQUEST;
         } else {
             const u32 status = stay_frame.status; // The exception's own, which the going on needs
-            for (u32 i = 0; i < sizeof stay_frame; ++i) {
-                ((u8*)&stay_frame)[i] = asked->data[i];
-            }
+            copy(&stay_frame, asked->data, sizeof stay_frame);
             stay_frame.status = status;
         }
         break;
     case DEBUG_CONTINUE:
-        if (!held || go) {
+    case DEBUG_STEP:
+        if (!stay_is_held || go) {
             reply->status = BAD_REQUEST;
         } else {
-            go = 1;
+            go = asked->address;
         }
         break;
     case DEBUG_HALT:
-        if (!held) {
+        if (!stay_is_held) {
+            halting = 1;
             const u32 status = kernel_mode();
-            breakpoint(1);
+            breakpoints(1);
             mode_back(status);
         }
         break;
-    default: reply->status = UNSUPPORTED; // A step, a watch, and the registers a frame hasn't
+    case DEBUG_WATCH: {
+        u32 what[4];
+        copy(what, asked->data, sizeof what);
+        const u32 how = asked->count;
+        watch_bits = how & 3 ? (how & 1 ? 1u << 30 : 0) | (how & 2 ? 1u << 29 : 0) | 1u << 21 | 1u << 16 : 0;
+        if (watch_bits && how & 4) {
+            watch_bits |= 1u << 28;
+        }
+        watch_address = what[0] & what[1];
+        watch_mask = what[1];
+        watch_value = how & 4 ? what[2] : 0;
+        watch_value_mask = how & 4 ? what[3] : 0;
+        const u32 status = kernel_mode();
+        breakpoints(halting);
+        mode_back(status);
+        break;
+    }
+    case DEBUG_EXTRA:
+    case DEBUG_EXTRA_SET:
+    case DEBUG_VU0:
+    case DEBUG_VU0_SET:
+        if (!stay_is_held || go) {
+            reply->status = BAD_REQUEST;
+            break;
+        }
+        other = asked->address >= DEBUG_VU0 ? 2 : 1;
+        if (asked->address == DEBUG_EXTRA_SET) {
+            copy(&extra, asked->data, EXTRA_SET);
+        } else if (asked->address == DEBUG_VU0_SET) {
+            copy(&vu0_now, asked->data, VU0_SET);
+            const u32 status = kernel_mode();
+            vu0_write(&vu0_now);
+            mode_back(status);
+        }
+        break;
+    default: reply->status = BAD_REQUEST;
     }
     u32* words = (u32*)reply->data;
-    words[0] = held && !go;
+    words[0] = stay_is_held && !go;
     words[1] = holds;
-    words[2] = 0;
-    words[3] = 1; // The game is a program that's running
-    for (u32 i = 0; i < sizeof stay_frame; ++i) {
-        reply->data[16 + i] = ((const u8*)&stay_frame)[i];
+    words[2] = 1; // Its exceptions hold it
+    words[3] = 1 | watch_hit << 8 | (watch_bits ? 1u << 16 : 0); // The game is a program that's running
+    if (other == 2) {
+        const u32 status = kernel_mode();
+        vu0_read(&vu0_now);
+        mode_back(status);
+        copy(words + 4, &vu0_now, sizeof vu0_now);
+        reply->length = 16 + sizeof vu0_now;
+    } else if (other == 1) {
+        const u32 status = kernel_mode();
+        extra_cop0(extra.cop0);
+        mode_back(status);
+        copy(words + 4, &extra, sizeof extra);
+        reply->length = 16 + sizeof extra;
+    } else {
+        copy(words + 4, &stay_frame, sizeof stay_frame);
+        reply->length = 16 + sizeof stay_frame;
     }
-    reply->length = 16 + sizeof stay_frame;
 }
 
 // The console started again from its ROM, as the loader does it (reboot_console): the IOP
@@ -701,6 +1058,12 @@ static void answer_request(void) {
         const u32 status = kernel_mode();
         access(at, asked->what == 1 ? asked->data : reply->data, width, count, asked->what == 1);
         mode_back(status);
+        if (asked->what == 1 && (asked->address & 0x1FFFFFFF) < MAIN_MEMORY) {
+            // What was written is in memory itself, and is what's run if it was code: a
+            // breakpoint of the host's is a write
+            stay_flush_handler(0);
+            stay_flush_handler(2);
+        }
         reply->status = OK;
         reply->length = asked->what == 1 ? 0 : length;
     }

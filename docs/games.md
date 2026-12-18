@@ -824,11 +824,56 @@ seconds: 216 holds, all right (the registers the same at two readings half a sec
 apart, a register written, the game sent on and found running), every read and write
 between them right, and the games' own steps come as before.
 
-Not offered beside a game: a step, a watch, the host's own breakpoints (a break
-instruction of the game's would go to the kernel as it always did), and the registers a
-frame hasn't, the FPU's, COP0's and VU0's. A game whose threads all wait is held when one
-runs. A thread that runs with interrupts off in Status, which none of the ten has, would
-be taken for a handler and never held.
+### The rest of the debugger, a crash, and what's printed (2026-12-18, the emulator only)
+
+**A step, the host's breakpoints, the watch, and the registers a frame hasn't** (the
+FPU's, HI1, LO1 and the shift amount, COP0's, VU0's) work beside a game as they do for a
+program the loader started, and by the loader's own means, which the part now has too.
+
+**The exceptions a program dies of are asked of the kernel** (`SetVCommonHandler`,
+`SetVTLBRefillHandler`) at each program's start, from the way in, and come to
+`stay_crash`. In a thread, the game is held there whatever it was: a step's break, a
+breakpoint of the host's, or **a crash, which holds the game where it died**, and the
+host is told as of any hold, with the exception and its address. A host that connects
+later asks whether the game is held, and finds it so. An exception in an interrupt
+handler has no thread to wait in its place: it's said on the EE's serial line and stopped
+at, and the console needs its button, as under the loader.
+
+**A write to main memory is followed by the kernel's flush of the caches**, in the form
+a handler makes it: a breakpoint is a write, and what's run has to be what was written.
+
+**No other thread of the game's runs between the exception and the game's being sent
+on.** There's one frame and one stack to hold a thread with. Interrupts are off from the
+exception until the held thread's priority is over every other's, and off again before
+it's put back, and it's put back in the form a handler uses, which changes nothing until
+the next interrupt ends. The form a thread uses gives the processor to a thread above at
+once: in Final Fantasy X one ran on, to the host's breakpoint, while the held one was
+still leaving, and the part had nowhere to hold it.
+
+**A game may ask for the exceptions itself**, after its start, for a screen of its own
+to die at. Shadow of the Colossus does: a step's break went there and never came back.
+So they're asked for again at each hold, and from a game's first hold on they're the
+part's. Before it, such a game's crash goes to its own screen and the host isn't told.
+
+**What's printed**: ps2mcp.irx takes the IOP's `tty` on a game's IOP as on its own, so
+what's printed there, by the IOP's modules or by the game through the IOP's files, comes
+to the host as output. In ninety seconds of five games nothing was printed after ps2mcp
+was in, on the IOP or on the EE's serial line, so only ps2mcp's own drivers' lines were
+seen to arrive. What a game prints in the twenty seconds before ps2mcp is there isn't
+kept for it.
+
+**All ten games**, each held every eight seconds, 217 holds, all right, and at the
+second of each: three steps, the other registers read and one written, a breakpoint
+come to, a watch on stores to the 64 bytes under the stack's top come to (in nine;
+Shadow of the Colossus's thread stores nothing there in five seconds), and a crash, made
+by sending the game on from an address that isn't an instruction's, held as an address
+error at that address, after which the game was put back where it was and went on. Every
+read and write between right, and the games' steps come as before.
+
+Not done: a game whose threads all wait is held when one runs. A thread that runs with
+interrupts off in Status, which none of the ten has, would be taken for a handler and
+never held. A break instruction of the game's own holds it, where the kernel would have
+stopped it.
 
 ### A driver for both stacks, kept for if it's wanted
 
