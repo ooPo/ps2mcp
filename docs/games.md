@@ -65,6 +65,36 @@ Not asked yet: whether a handler stays through what a game's own start does afte
 start-up code, its restart of the IOP above all, and which interrupt serves: the one the
 IOP raises is the one a game's own link uses.
 
+## A first trial with the ten games
+
+`scripts/game-stay`, 2026-12-17, in the emulator under BIOS 1.10: a starter of ours loads
+the disc's program, leaves a part of 1 KB at 0xD0000 and starts the game by ExecPS2 through
+it (`console/tests/games/stay`). The part is a handler for the vertical blank that says
+each second, on the EE's serial port, that it's called, what a word of the game's memory
+is, and whether its own bytes are whole. It answers nothing yet. Each game was run for
+90 s, and again started the same way with no part, to compare.
+
+| Game | The part was called | Why it ended |
+|---|---|---|
+| Final Fantasy X, Ōkami, Shadow of the Colossus, Tekken 5, Katamari Damacy, Disgaea | To the run's end, through the game's restart of the IOP | |
+| Gran Turismo 4 | For 5 s | The game starts its main program by ExecPS2: memory is kept, the handler isn't |
+| Sega Genesis Collection | For 22 s | The game starts a program with memory cleared, after one by ExecPS2 |
+| Jak and Daxter, Tekken Tag Tournament | Not started | The game's program reaches up to where the starter itself is, at 0x1E00000 |
+
+- **Nothing wrote over the part** in any run, and in every game the same steps of its
+  recipe came with the part as without, and the same restarts of the IOP.
+- **Six of the eight games started need nothing more** for their first 90 s. Two start a
+  program of their own, which is the limit the measurements above gave: Gran Turismo 4's
+  way leaves the part in memory with only its handler dropped.
+- **The starter's place is the trial's own limit, not the part's.** A loader that isn't in
+  the game's way, or one that moves out of it before it loads, starts the other two.
+- **A handler reaches the hardware as a program does,** at 0x10000000 and up. The first
+  try wrote to the serial port at its address in the kernel's own segment and the game
+  never started.
+
+Run to 90 s only, with the games' steps timed for a start by the BIOS: the comparison is
+between the two runs, and how a game goes later isn't known.
+
 ## The work it means here
 
 | | What | Open |

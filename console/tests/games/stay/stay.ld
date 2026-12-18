@@ -1,0 +1,11 @@
+/* The part that stays, as one piece at a place under where programs are loaded */
+ENTRY(stay_entry)
+SECTIONS {
+    . = 0x000D0000;
+    .all : {
+        *(.text.start) *(.text*) *(.rodata*)
+        *(.data*) *(.sdata*) *(.bss*) *(.sbss*) *(COMMON)
+        stay_end = .;
+    }
+    /DISCARD/ : { *(.reginfo) *(.MIPS.abiflags) *(.comment) *(.pdr) *(.eh_frame) *(.gnu.attributes) *(.mdebug*) }
+}
