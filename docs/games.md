@@ -286,7 +286,7 @@ on a console, in ordinary use under the loader with no game, in ps2ip's place.
   was: three buffers of 4 KB for three of 16, and 1 KB for what's printed where it was 4.
 - No RUN, and no `host:` or `ps2mcp:` device: a game that's running has no use for them,
   and HELLO's capabilities say so. Their thread, the runner, goes with them, and the other
-  four have 14 KB of stacks between them where the five had 40.
+  four have 18 KB of stacks between them where the five had 40.
 - The rest as it is: memory on both sides, the controller, sequences, what's printed.
 
 Its code, data and zeroed memory are 28 KB where they were 71. **On a game's IOP it takes
@@ -294,9 +294,13 @@ Its code, data and zeroed memory are 28 KB where they were 71. **On a game's IOP
 217,856 less with netman, ps2ip, ioptrap and it loaded than with none, and the other three
 take 169,216. In both games all loaded and stayed, and the asker's rounds came back right.
 
-That's 20 KB more than its size, of which the stacks are 14. The rest isn't accounted for.
-**The stacks' sizes are untried:** nothing connects to it in the emulator, so no thread
-has run its deepest. They're to be looked at when the network piece carries a connection.
+That's 20 KB more than its size, of which the stacks are 18 (an earlier count here said
+14 and left 6 unexplained; it was the count that was wrong). **Measured directly** on
+2026-12-18, in Ōkami with the asker loaded first and one module added a run: netman and
+ioptrap take 15,104 bytes, mcpnet 32,768, ps2mcp.irx 48,640. mcpnet's is its size and its
+two stacks to the byte, in the memory's 256-byte blocks. ps2mcp.irx's is its size and four
+stacks and 2,048 more. Where those go wasn't found: it asks for no memory itself, so they're
+the kernel's, perhaps its own list of threads and semaphores growing by a piece.
 
 ### The network piece (`console/net`, `build/console/mcpnet.irx`)
 
@@ -338,15 +342,41 @@ the end).
   waiting for an answer about it. The asker never loaded. Not looked into yet.
 - Gran Turismo 4 and Tekken Tag are as before: the one starts its main program at 5 s,
   the other's old loading service refuses a module from memory.
-- **The adapter's drivers weren't resident in these runs**: the emulator had no adapter
-  then, so ps2dev9 left and smap was refused for want of it, and the glue between the piece
-  and netman carried no frame. With them the six games above would have 19 KB less, which
-  Jak and Daxter's largest piece (21) and Disgaea's (18) only just allow.
+- The adapter's drivers weren't resident in these runs: the emulator had no adapter then,
+  so ps2dev9 left and smap was refused for want of it.
 
-**Still untried:** the module's glue to netman with a frame passing through it, and so
-ps2mcp.irx's stacks at their deepest. The emulator has an adapter as of 2026-12-18
-(Project Emotion's `docs/network-adapter.md`), which is where that's to be tried first,
-and on a console after, in ordinary use under the loader with no game.
+**With an adapter, and the host connecting** (`scripts/game-net --seconds 150`,
+2026-12-18). Project Emotion has a network adapter as of that day (its
+`docs/network-adapter.md`), so both drivers stay, frames pass through the piece's glue to
+netman, and ps2mcp's host code on this PC connects to ps2mcp.irx beside the game: hello,
+256 KB of the BIOS read through the IOP and compared with the image, then a 64-byte read
+each second of this PC's time to the run's end.
+
+| Game | The host | Least free on the IOP, KB: in all, largest piece |
+|---|---|---|
+| Final Fantasy X | Connected; the 256 KB the same; 758 reads right, none wrong | 81, 53 |
+| Ōkami | The same; 220 right | 435, 411 |
+| Shadow of the Colossus | The same; 286 right | 111, 82 |
+| Jak and Daxter | The same; 146 right | 33, 18 |
+| Katamari Damacy | The same; 218 right | 505, 475 |
+| Disgaea | The same; 51 right | 45, 18 |
+| Sonic (Sega Genesis Collection) | All seven loaded; the game starts a program with memory cleared at 22 s, before the host got in | |
+| Tekken 5 | All but the asker loaded, as without an adapter; nothing answered the host | |
+| Gran Turismo 4, Tekken Tag | Nothing loaded, as before | |
+
+Every game ran as far as it does without, with its recipe's steps all come where it has
+one. So in six of the ten the whole chain holds beside a game: the adapter's drivers,
+netman, our network piece, and ps2mcp.irx's build for a game with its smaller stacks, for
+two and a half minutes. Only the IOP's side was asked: **the EE's memory isn't reachable
+this way yet**, since ps2mcp.irx here is given no mailbox on the EE and the part that stays
+answers the asker's, not its.
+
+**Jak and Daxter and Disgaea are left 33 and 45 KB**, in pieces of 18 at most. That's inside
+what they need in their first minutes and no margin to speak of for later.
+
+**Still untried:** all of it on a console; the EE's side beside a game; a game past its
+first minutes; and the emulator's adapter is itself only what PS2SDK's drivers were seen
+to use, not a measured one.
 
 ### Two ways to make it smaller, kept for if they're needed
 
