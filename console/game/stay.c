@@ -809,9 +809,15 @@ static void break_take(void) {
     }
 }
 
-// Whether an exception found a handler and not a thread: a handler is called with
-// interrupts off, on a stack of the kernel's
-static u32 in_handler(const struct Frame* frame) { return !(frame->status & 1) || frame->registers[29][0] < 0x00100000; }
+// Whether an exception found a handler and not a thread. A handler is called on a stack
+// of the kernel's, under where programs are (0x81F70 under BIOS 1.10 and 2.00 both), with
+// interrupts off in Status. The kernel's own few instructions that call it, at 0x81Fxx,
+// begin on the thread's stack with interrupts off, so they're told by where they are. A
+// thread of the game's with interrupts off in Status is neither, and is held: taken for a
+// handler it would be sent on in kernel mode and never held.
+static u32 in_handler(const struct Frame* frame) {
+    return frame->registers[29][0] < 0x00100000 || (!(frame->status & 1) && frame->epc < 0x00100000);
+}
 
 // Called by stay_halt, in the kernel, with the registers in stay_now
 void* stay_on_halt(struct Frame* now) {

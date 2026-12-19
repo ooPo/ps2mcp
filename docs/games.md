@@ -870,10 +870,23 @@ by sending the game on from an address that isn't an instruction's, held as an a
 error at that address, after which the game was put back where it was and went on. Every
 read and write between right, and the games' steps come as before.
 
-Not done: a game whose threads all wait is held when one runs. A thread that runs with
-interrupts off in Status, which none of the ten has, would be taken for a handler and
-never held. A break instruction of the game's own holds it, where the kernel would have
-stopped it.
+**A handler is told from a thread by its stack**, the kernel's at 0x81F70 under BIOS 1.10
+and 2.00 both, and the kernel's own few instructions that call one, which begin on the
+thread's stack with interrupts off in Status, by where they are, at 0x81Fxx. A thread of
+the game's with interrupts off in Status is neither, and is held; the first form went by
+Status alone and would have sent it on in kernel mode. (Going by the stack alone held
+the kernel's calling instructions as a thread, and both games it was tried on stopped.)
+A held thread waits with interrupts on by both of Status's bits, whatever it had, and
+has its own back as it's sent on. Tried by having every third hold look so: under both
+BIOSes, Ōkami and Final Fantasy X answered and went on.
+
+**Under BIOS 2.00**, the slim's, all ten the same as under 1.10: 214 holds right, the
+steps, a breakpoint and a crash in ten and the watch in nine, every read and write
+right. The kernel's two calls are found there at other addresses (ExecPS2's word at
+0x80014F5C, LoadExecPS2's at 0x80014F58).
+
+Not done: a game whose threads all wait is held when one runs. A break instruction of
+the game's own holds it, where the kernel would have stopped it.
 
 ### A driver for both stacks, kept for if it's wanted
 

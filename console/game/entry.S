@@ -361,7 +361,12 @@ stay_landing:
     li      $a1, 0
     li      $v1, 0x29
     syscall
-    ei
+    mfc0    $t0, $12                # Interrupts on, by both of Status's bits for them: a
+    lui     $t1, 1                  # thread may have been held with either off, and the
+    ori     $t1, $t1, 1             # part's handler is what answers the host
+    or      $t0, $t0, $t1
+    mtc0    $t0, $12
+    sync.p
     jal     stay_held
     nop
     jal     stay_leaving
