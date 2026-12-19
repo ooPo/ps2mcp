@@ -1,3 +1,3 @@
 """ps2mcp: AI access to a PlayStation 2 over the Model Context Protocol."""
 
-__version__ = "1.2.2"
+__version__ = "1.3.0"

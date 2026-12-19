@@ -188,7 +188,11 @@ once the target has found the program and can load it from where it is, NOT_FOUN
 and then the target goes as for a hand-over. Another comes at the same address once the
 game has settled, some twenty seconds after the game's own modules are up on the IOP: it
 says `mode=game` in HELLO's identity, and its abilities are what it can do beside a game,
-which is less (on a console: the IOP's memory, the EE's main memory, the controller). A
+which is less (on a console: the IOP's memory, the EE's memory at the addresses known to
+be there, the controller, DEBUG, and RESET's mode 1 alone). It says `program=running`
+too: the game is the program, DEBUG's halt holds it, and an exception it would have died
+of holds it as a program run with the hold flag is held, with HELD sent. A host that
+connects later asks DEBUG's state to learn of a hold it wasn't there for. A
 host asks HELLO again of whatever answers until it's the one that says so. If the game
 won't have it, nothing comes. [games.md](games.md) has how it's done on a console and what's
 been seen of it.

@@ -18,6 +18,7 @@ button. An agent has none of those, so ps2mcp gives it what they stood for:
 | A feel for when it's hung | A bound on every wait, and `stop` and `reset` to recover |
 | A controller in their hands | `controller`: buttons pressed and sticks moved, on a controller the program finds plugged in |
 | A program written for each question | `read_memory`, `write_memory` and `measure`: the hardware asked directly |
+| A game in the drive | `start_game`: the game started with ps2mcp beside it, its memory read and written, and the game held, stepped and sent on |
 | A notebook | A journal of every request to the hardware and its answer, with the console it came from |
 
 It's meant for two kinds of work: **developing** software for the PS2, and **finding out what
@@ -28,9 +29,12 @@ the hardware does** so that it can be written down.
 
 ## Status
 
-This is version 1.2.2. Everything below has run on a PlayStation 2, a SCPH-30001, over its
-network adapter, and on that one console only: another model, or another BIOS, may yet have
-something to say. [The wire protocol](docs/protocol.md) is at version 1.0.
+This is version 1.3.0. Everything below but the last has run on a PlayStation 2, a
+SCPH-30001 (BIOS 1.10), over its network adapter. A second console, an unmodified
+SCPH-70011 (BIOS 2.00), has started ps2mcp from its memory card, taken a new build, and
+run a game with ps2mcp beside it, which is the last of these and all it has been asked
+to do. Another model, or another BIOS, may yet have something to say.
+[The wire protocol](docs/protocol.md) is at version 1.0.
 
 - **Programs.** An ELF for the EE or a module for the IOP is loaded from the host and started,
   a small one printing in a quarter of a second. Its `host:` files come from the host, and
@@ -61,14 +65,40 @@ something to say. [The wire protocol](docs/protocol.md) is at version 1.0.
   an `IPCONFIG.DAT` beside it are all the console needs.
 - **New builds.** `scripts/update-console` puts one on a running console over the link in
   about five seconds.
+- **A game, with ps2mcp beside it.** `start_game` starts the disc's game and leaves a small
+  part of ps2mcp under where programs load. Once the game has restarted the IOP and
+  settled, that part has the game's own IOP load a smaller ps2mcp, and the host connects
+  again at the same address, about half a minute after the asking. From there, while the
+  game plays: the IOP's memory and the EE's, read and written; the controller; and the
+  debugger, with the game held by `halt`, a `breakpoint`, a `watchpoint` or the exception
+  it would have died of, its `registers` read and changed, stepped, and sent on. `reboot`
+  starts the console again from there, with nobody at its button. On the SCPH-70011 with
+  one demo disc all of that worked, and in an emulator with ten games under both BIOSes
+  ([docs/games.md](docs/games.md) has each, and how it's done).
 
 ### What it can't do
 
-- **A program that resets the IOP** takes ps2mcp's module with it, as it takes ps2link: the
-  console's reset button is needed after. Most games do, so they're out of reach. So is the
-  button needed after a program that keeps interrupts off and never ends, one that writes over
-  the loader at the top of memory (0x01a00000 and up), one that puts handlers of its own at the
-  kernel's exception vectors, and an IOP that dies of an exception outside a caught access.
+- **A program that resets the IOP**, given to `run`, takes ps2mcp's module with it, as it
+  takes ps2link: the console's reset button is needed after. Games do, which is what
+  `start_game` is for. So is the button needed after a program that keeps interrupts off
+  and never ends, one that writes over the loader at the top of memory (0x01a00000 and up),
+  one that puts handlers of its own at the kernel's exception vectors, and an IOP that dies
+  of an exception outside a caught access.
+- **Beside a game there's less.** No `run`, `measure`, `transfer`, `screenshot` or
+  `display`, and `reset` isn't taken: `reboot` is the way back, to whatever the console
+  starts by itself. The EE's memory is reached at the addresses known to be there (main
+  memory, the scratchpad, the hardware's registers, the ROM to read), 4 KB a request, each
+  at a vertical blank: nothing there catches a fault, so anything else is refused. It takes
+  the kernel's ExecPS2 and LoadExecPS2 and its breakpoint vector for as long as the game
+  runs, which ps2mcp otherwise leaves alone.
+- **Not every game will have it.** ps2mcp needs room in the game's IOP memory for six modules of its own, which each of the ten games tried had, and
+  the expansion bay for its own driver. A game with its own driver for the bay is given
+  ps2mcp's in its place and has no network of its own meanwhile; one that uses the hard
+  disk hasn't been tried. A game that starts a program of its own is followed, in an
+  emulator; no console has been asked to. If ps2mcp can't stay beside a game nothing is
+  heard from it, and the console needs its button. A game that asks the kernel for the
+  exceptions itself keeps them until it's first held, and a crash before that goes to its
+  own screen. One disc has been tried on one console.
 - **A reset isn't the console switched on.** `reset` starts the loader afresh and resets the
   IOP. The EE's COP0 isn't reset, so Cause keeps bits from earlier exceptions. What a program
   finds when it starts is the kernel's doing and the same each time for the GIF, VIF1 and the
@@ -108,7 +138,7 @@ python3 -m venv .venv
 ```
 
 That's the repository, to build the console's side from and to change. For the server alone,
-`pip install git+https://github.com/ooPo/ps2mcp@v1.2.0` puts `ps2mcp` in whatever
+`pip install git+https://github.com/ooPo/ps2mcp@v1.3.0` puts `ps2mcp` in whatever
 environment it's run in (Python 3.11 or later).
 
 The mock target answers the protocol with no console behind it. To give it to an MCP client,
@@ -180,10 +210,10 @@ command in it).
 | `run` | Runs an ELF on the EE or a module on the IOP, and waits for it to end or to print a given text: exited, crashed (with the exception), loaded, or still running. `folder` runs it in a folder of its own under the root, with its `host:` files there; `count` repeats it |
 | `output` | What's been printed since last asked |
 | `stop`, `reset` | Ends the program; puts the target back as it starts |
-| `start_game` | Starts the disc's game with a smaller ps2mcp beside it, and waits for that to answer: the IOP's memory, the EE's main memory and the controller, while the game runs. **Tried once on a console, an SCPH-70011 with one demo disc, and otherwise in an emulator** ([docs/games.md](docs/games.md)). Beside a game the debugger works too (`halt`, `registers`, `step`, `breakpoint`, `watchpoint`, `resume`; a crash holds the game), and `reboot` is the way back: tried with ten games in an emulator and with that one disc on that console |
+| `start_game` | Starts the disc's game with a smaller ps2mcp beside it, and waits for that to answer. From there the memory tools, `controller`, the debugger's tools and `reboot` work while the game plays ([docs/games.md](docs/games.md)) |
 | `hand_over` | Gives the console to another program for good, ps2link on a memory card say, and ends ps2mcp on it. Not a way to run a program: nothing comes back |
-| `reboot` | Starts the console again from its ROM, as its reset button nearly does, and ends ps2mcp on it. It comes back only on a console set up to start ps2mcp by itself |
-| `breakpoint`, `halt`, `resume`, `step` | Holds a program at an instruction, or wherever it is; sends it on; steps it an instruction at a time |
+| `reboot` | Starts the console again from its ROM, as its reset button nearly does, and ends ps2mcp on it. It comes back only on a console set up to start ps2mcp by itself. Beside a game it's the way back from the game |
+| `breakpoint`, `halt`, `resume`, `step` | Holds a program, or a game, at an instruction, or wherever it is; sends it on; steps it an instruction at a time |
 | `watchpoint` | Holds a program when it loads from or stores to an address, or only when it's a given value: what touches a variable, or a hardware register |
 | `registers`, `set_register` | A held program's registers, read and changed: the general ones, the FPU's, COP0's, VU0's |
 | `controller` | Presses buttons and moves sticks on a controller the program finds in a port, whatever is plugged in |
@@ -203,6 +233,14 @@ answers the protocol over TCP and serves the IOP's side itself. The comments at 
 
 The console's address is the loader's arguments, or `IPCONFIG.DAT`'s, looked for beside the
 loader and then in `mc0:/SYS-CONF`, where ps2link keeps its own.
+
+For a game the loader loads the game's program itself and goes, leaving the part that stays
+(`console/game`) under where programs load, with ps2mcp's modules for the game's IOP. The
+game is started through it: it's called at every vertical blank from then on, waits for the
+game's IOP to settle, has it load the modules, and answers `ps2mcp.irx`'s requests for the
+EE's side as the loader's resident does. On that IOP the network is a piece of ps2mcp's own
+(`console/net`), a third the size of the stack it stands in for, and `ps2mcp.irx` is built
+smaller. [docs/games.md](docs/games.md) is the account of it, game by game.
 
 The loader can be tried in an emulator before a console. One found a write through a null
 pointer that a PS2 showed only as an exception on its screen. `build/console/tests/preview.elf`
@@ -237,10 +275,14 @@ of them:
 | `console/ee/screen.h`, `icon.h` | What the loader shows on the television |
 | `console/ee/update.c` | Replaces a running ps2mcp with a new build |
 | `console/ee/handover.c` | What the loader leaves the console to another program with, kept inside `ps2mcp.elf` |
+| `console/game/` | What stays beside a game: the part on the EE, its way in and its hold (`stay.c`, `entry.S`), its own loading of a program the game starts (`load.c`), what the loader does to start a game (`start.h`), and the handler it puts on the IOP's loading service (`lmb.S`) |
+| `console/net/` | `mcpnet.irx`, the network for a game's IOP: one TCP connection listened for, and no more |
+| `docs/games.md`, `docs/game-iop.md` | How a game is stayed beside, what was tried and what came of it; what ten games leave free on their IOP |
 | `console/tests/` | Small programs that exit, crash, hang, read a file, write to the display, read the controller, use the FPU and VU0, touch hardware registers, print the registers a program starts with and wait to be debugged, to try the tools with |
 | `scripts/build-console`, `scripts/ps2dev` | Build the console's side in the pinned toolchain image |
 | `scripts/start-from-ps2link` | Starts ps2mcp on a console running ps2link |
 | `scripts/update-console` | Puts a new build on a console already running ps2mcp |
+| `scripts/game-net`, `scripts/game-stay` | Start games in an emulator with ps2mcp beside them and say what came of each, with a host asking over a network of their own or without one |
 | `console/card/` | What the console's browser shows for ps2mcp's folder on a memory card |
 | `scripts/make-icon` | Draws the icon, for this page, for the television and for a memory card |
 | `scripts/make-release` | Gathers what a console needs into one archive |
@@ -259,7 +301,14 @@ In 1.0, and in [the changelog](CHANGELOG.md):
    address or a value, and a crash held to be looked at.
 5. **The controller** pressed from the host.
 
-Not in 1.0:
+Since 1.0:
+
+6. **Starting by itself**, from a memory card, and a console given to another program or
+   started again from its ROM (1.1, 1.2).
+7. **A game, with ps2mcp beside it** (1.3): its memory, the controller and the debugger
+   while it plays.
+
+Not yet:
 
 - **An emulator as a target in public.** The protocol has carried one since 1.0 and an emulator
   now answers it, so what a console does is set beside what the emulator does with the same
@@ -267,6 +316,8 @@ Not in 1.0:
 - **A state for the GS and VIF0** that's the same before every run.
 - **Memory cards and discs** behind a switch that's off by default, and hardware notes
   served beside the tools.
+- **More of a game.** The picture and a sequence beside one; a game's own network kept
+  beside ps2mcp's, by one Ethernet driver for both; and more discs on more consoles.
 - **More consoles.** Reports of other models are welcome: `status` says what a console is.
 
 ## Licence

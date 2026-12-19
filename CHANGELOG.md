@@ -1,9 +1,10 @@
 # Changelog
 
-## Not released yet
+## 1.3.0
 
-Tried in Project Emotion's emulator with ten games, and on one console with one disc: an
-SCPH-70011 with a demo disc, 2026-12-18 (docs/games.md).
+A game, with ps2mcp beside it. Tried in Project Emotion's emulator with ten games under
+two BIOSes, and on one console with one disc: an SCPH-70011 with a demo disc
+([docs/games.md](docs/games.md)). The protocol is still version 1.0.
 
 - **`start_game`**, a new tool: starts the disc's game with ps2mcp beside it. The loader
   loads the game's program itself, leaves a small part under where programs load, and
@@ -11,8 +12,12 @@ SCPH-70011 with a demo disc, 2026-12-18 (docs/games.md).
   the adapter's drivers, a network piece of ps2mcp's own in ps2ip's place (33 KB for 154)
   and a ps2mcp.irx built for a game (49 KB for 113), and the host connects again to the
   same address. Beside a game there's the IOP's memory, the EE's memory and registers at the
-  addresses known to be there, and the controller, and no more yet. [docs/games.md](docs/games.md) has which games it
-  holds in and which it doesn't.
+  addresses known to be there, the controller, the debugger and `reboot`.
+  [docs/games.md](docs/games.md) has which games it holds in and how.
+- **A game that starts a program of its own** (a launcher, a second program after its
+  logos) is followed: the kernel's ExecPS2 and LoadExecPS2 are given the part's own as a
+  game is started, and at no other time. In the emulator only, where nine of the ten
+  games answer with it; the tenth, Gran Turismo 4, needed its own driver dealt with, below.
 - **The debugger beside a game**: `halt`, `registers` in every group, `set_register`,
   `step`, `breakpoint`, `watchpoint` and `resume`. The game is held where the vertical blank
   found it, by the processor's breakpoint. An exception the game would have died of holds

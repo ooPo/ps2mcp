@@ -1,9 +1,19 @@
 # Staying through a game
 
-**State, 2026-12-15:** a goal and what's known toward it. Nothing built.
+**State, 2026-12-18, ps2mcp 1.3.0:** built, under Sony's BIOS. `start_game` starts a
+disc's game with ps2mcp beside it, and from there the host has the IOP's memory, the EE's,
+the controller, the debugger and `reboot`. In Project Emotion's emulator all ten games
+looked at answer, under BIOS 1.10 and 2.00. On a console it has been tried with one disc,
+on an SCPH-70011, where all of it worked but what that disc doesn't do: a game that starts
+a program of its own, and one with its own driver for the expansion bay.
 
-ps2mcp today serves programs it starts itself. The goal is for it to go on answering while
-a game runs, for probing and debugging, under Sony's BIOS and under
+This page is the account of getting there, in the order it was done: what a game does
+that ps2mcp didn't survive, what was measured, each piece as it was built and tried, and
+at the end what's left. The sections are dated, and an earlier one isn't rewritten when a
+later one changes what it says: the later one says so.
+
+ps2mcp before this served programs it starts itself. The goal was for it to go on
+answering while a game runs, for probing and debugging, under Sony's BIOS and under
 [Project Tabula](https://github.com/ooPo/project-tabula)'s kernel alike. This is
 ps2mcp's own work: a kernel can make it easier, and none can do it for it.
 
@@ -936,13 +946,21 @@ estimates, to 10 KB or so, for everything of ours without the adapter's two.
   do it twice; what a game prints may be lost; and one host at a time needs another way
   to be said.
 
-## The work it means here
+## What's left
 
-| | What | Open |
+The four pieces of work this page began with are done: something of ps2mcp's on the EE
+that outlasts the game's programs and loads the modules again (the part that stays); the
+EE's side of the protocol without the loader (memory, the debugger, a crash's report, the
+reboot); less of the IOP's memory (a network piece of ps2mcp's own, and a smaller
+ps2mcp.irx); and a game that wants the adapter itself (given ps2mcp's driver for the bay,
+and its Ethernet driver refused).
+
+| | What | Where it stands |
 |---|---|---|
-| 1 | **Something of ps2mcp's on the EE that outlasts the game's own programs**, sees the IOP restarted and loads the six again | Where it lives. Under Sony's kernel it means code in memory the kernel doesn't clear and changes to the running kernel; under Tabula's the kernel can keep it. Its own design, and Naomi's say before anything of Sony's kernel is changed on a console |
-| 2 | **The EE's side of the protocol without the loader**, which isn't there under a game | How much of the protocol a game's session needs: memory, the console's lines, a stop, a crash's report |
-| 3 | **Less of the IOP's memory.** | What the six take on a console with the adapter in use (not measured). Whether a smaller stack than all of ps2ip will do for a game, and ps2mcp's own module's 113 KB |
-| 4 | **A game that wants the adapter itself** | Go without, or another way to the host |
-
-Until then, the size as it is fits most games seen, so 1 and 2 can be tried before 3.
+| 1 | **More discs on more consoles** | One demo disc on an SCPH-70011. A game that starts its own program, and one with its own driver for the bay, are from the emulator alone. The SCPH-30001 hasn't started a game |
+| 2 | **The picture and a sequence beside a game** | Not begun: `screenshot`, `display`, `measure` and `transfer` are the loader's |
+| 3 | **A game's own network kept beside ps2mcp's** | An avenue kept, above: one Ethernet driver for both stacks |
+| 4 | **A game that uses the hard disk** | Not tried: it should find ps2mcp's driver for the bay as good as its own |
+| 5 | **A crash before a game's first hold**, in a game that asks for the exceptions itself | Goes to the game's own screen. Asking again from the handler isn't tried |
+| 6 | **Under Project Tabula's kernel** | Not begun here: this is all under Sony's |
+| 7 | **2,048 bytes of the IOP's memory** ps2mcp.irx takes beyond its size and stacks | Not placed |
