@@ -2,7 +2,8 @@
 
 ## Not released yet
 
-Tried in Project Emotion's emulator only. Nothing of it has run on a console.
+Tried in Project Emotion's emulator with ten games, and on one console with one disc: an
+SCPH-70011 with a demo disc, 2026-12-18 (docs/games.md).
 
 - **`start_game`**, a new tool: starts the disc's game with ps2mcp beside it. The loader
   loads the game's program itself, leaves a small part under where programs load, and
@@ -15,9 +16,10 @@ Tried in Project Emotion's emulator only. Nothing of it has run on a console.
 - **The debugger beside a game**: `halt`, `registers` in every group, `set_register`,
   `step`, `breakpoint`, `watchpoint` and `resume`. The game is held where the vertical blank
   found it, by the processor's breakpoint. An exception the game would have died of holds
-  it too, and the host is told where and why. In the emulator only.
+  it too, and the host is told where and why. On the console all of it but a crash was
+  tried, and worked.
 - **`reboot` beside a game** is the way back from a game without the console's button.
-  In the emulator only.
+  On the console it came back to the ps2mcp its memory card starts, in 31 seconds.
 - **A refused connection is tried again**, three times in six seconds: a console beside
   a game refused one made straight after the last was closed.
 - **A game with its own driver for the expansion bay** (Gran Turismo 4) is given ps2mcp's
@@ -25,8 +27,9 @@ Tried in Project Emotion's emulator only. Nothing of it has run on a console.
   game has no network of its own meanwhile. In the emulator only.
 - **The protocol**: RUN's flag bit 1 asks for it, a capability, GAME, says a target can,
   and `mode=game` in HELLO's identity says a target is beside one. Still version 1.0.
-- **On a console** `start_game` was tried once: an SCPH-70011 with one demo disc, and it
-  answered from beside the game. Everything else about it is from an emulator.
+- **On a console** `start_game` was tried twice: an SCPH-70011 with one demo disc, and it
+  answered from beside the game both times. A game that starts a program of its own, and
+  one with its own driver for the expansion bay, are from an emulator alone.
 
 ## 1.2.2
 

@@ -888,6 +888,26 @@ right. The kernel's two calls are found there at other addresses (ExecPS2's word
 Not done: a game whose threads all wait is held when one runs. A break instruction of
 the game's own holds it, where the kernel would have stopped it.
 
+### On a console again: the kernel's calls, the debugger and the way back (2026-12-18)
+
+The SCPH-70011 again (BIOS 0200AC20040614, unmodified, ps2mcp 1.2.2 started from its
+memory card), with the same demo disc, Final Fantasy XII's. Six tries, each asked of
+Naomi first, each with what it was new for a console to do. All six passed, and Naomi
+saw the demo stop for a moment at each hold and play on.
+
+| Try | What was new on a console | What came of it |
+|---|---|---|
+| `scripts/update-console` | nothing | this build in place of the card's, with the game ability |
+| `start_game` | the kernel's two calls given, the jump at the breakpoint's vector, the exceptions asked for, the handler in front of the loading service | answered from beside the game 28 s after the asking; the one before last answered at 2 s and was gone at 9, as in the morning; 383,488 bytes of the IOP free |
+| Reads and writes, 181 s | the caches' flush from the handler after each write to main memory | 256 KB of the BIOS the same through both processors; 175 reads and 175 writes read back right, none wrong; the vector reads `lui k0, 0x000D`, `ori k0, 0x0168`, `jr k0`; free memory unchanged |
+| `halt`, registers, `resume`, five times | the breakpoint's exception from a game; a handler sent on in kernel mode; the thread's calls by number | held 0.6 s after each asking, at 0x0046E828 (a `jr ra`) each time, the registers the same at two readings, sent on and running after each |
+| Steps, the other registers, a breakpoint, a watch | a break written in the game's code; an exception come to the part's hooks; the data breakpoint; the flush from the held thread | three steps, through the return to 0x00254A90, 0x00254A94 and 0x00254A9C; the FPU's, COP0's (PRId 0x2E42) and VU0's read and one written; the breakpoint at 0x0046E828 come to in 0.13 s and the instruction there the game's own again after; the watch on stores under the stack's top come to in 0.08 s, at 0x00471D34; the game running ten seconds on |
+| `reboot` | the reset vector from a handler beside a game | the console started over, and the ps2mcp its card starts answered 31 s after the asking |
+
+Not tried on a console: a crash; a game that starts a program of its own (ExecPS2,
+LoadExecPS2 and the part's own loading); a game with its own driver for the bay; any
+disc but this one; the SCPH-30001.
+
 ### A driver for both stacks, kept for if it's wanted
 
 *Decided 2026-12-18: not now.* A game with Sony's network stack could keep its network
