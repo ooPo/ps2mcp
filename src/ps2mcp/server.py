@@ -38,7 +38,20 @@ Call `status` first: it says what the target is and which abilities it has. Addr
 values may be given as numbers or as text such as "0x10003000". Programs and host: files are
 relative to the server's root folder. Every request that reaches the hardware is appended to a
 journal with the target's identity, so a finding can be traced to the console it came from.
+
+`guide` has how a piece of work is done from start to end, which the tools' own
+descriptions don't say: read `guide("game")` before starting a game with `start_game`.
 """
+
+# The guides: a piece of work from start to end, each a file of this package, given by the
+# `guide` tool, which every client can call, and as a prompt, for the clients that show those.
+GUIDES = {
+    "game": "Starting a disc's game with ps2mcp beside it, looking at it while it plays, holding it, a crash, and getting the console back",
+}
+
+
+def guide_text(topic):
+    return (pathlib.Path(__file__).parent / "guides" / f"{topic}.md").read_text()
 
 server = MCPServer("ps2mcp", instructions=INSTRUCTIONS, version=__version__)
 session: Session | None = None
@@ -124,11 +137,33 @@ def hexdump(address, data):
     return "\n".join(lines)
 
 
+@server.tool()
+async def guide(topic: str = "") -> str:
+    """How a piece of work is done with ps2mcp from start to end: the order to do things
+    in, what to look for between them, what goes wrong and what it means. The tools'
+    descriptions say what each does; a guide says how they go together. With no topic it
+    lists them. Read the one for what you're about to do before you begin it."""
+    if not topic:
+        return "\n".join(f"{name}: {about}" for name, about in GUIDES.items())
+    if topic not in GUIDES:
+        raise ToolError(f"guide: no topic {topic!r}; the topics are {', '.join(GUIDES)}")
+    return guide_text(topic)
+
+
+@server.prompt(name="game", title="Debug a game", description=GUIDES["game"])
+def game_prompt() -> str:
+    return guide_text("game")
+
+
 @tool
 async def status() -> dict[str, Any]:
     """What the target is (a console, an emulator or the mock, with its identity), what it can
     do, and what the program on it is doing. Connects if the link is down. Call this first."""
     await session.ensure()
+    if session.program.get("state") == "held" and "held" not in session.program:
+        # Held while nobody was asking (a game's crash, say): where and why is asked for now
+        with contextlib.suppress(p.TargetError, TimeoutError):
+            session.program = dict(session.program, held=await session.held())
     return {
         "target": session.target,
         "kind": session.kind,
@@ -488,6 +523,7 @@ async def start_game(path: str = "", wait: float = 180.0) -> dict[str, Any]:
 
     `path` is the game's program on a device of the target's, such as
     "cdrom0:\\SLUS_123.45;1"; left empty, it's the one the disc's SYSTEM.CNF names. Returns
+    `guide("game")` has the whole of it, from this call to getting the console back. Returns
     the state "beside the game" once the target answers from there, or "started, not
     answering" if it hasn't within `wait` seconds, with what was seen of the target in that
     time: nothing can be heard from a game ps2mcp couldn't stay beside, so it's told from

@@ -203,6 +203,7 @@ command in it).
 | Tool | What it does |
 |---|---|
 | `status` | What the target is, what it can do, and what the program on it is doing |
+| `guide` | How a piece of work is done from start to end, which a tool's own description doesn't say. One so far: [a game](src/ps2mcp/guides/game.md) |
 | `read_memory`, `write_memory` | Values of 1, 2, 4, 8 or 16 bytes, each with one access of exactly that width: for hardware registers, in the EE's address space or the IOP's |
 | `dump_memory` | A block of memory as a hex dump, or saved to a file |
 | `measure` | A sequence of reads, writes, delays, waits and readings of the cycle counter, run back to back on the target with no traffic to the host between them. `count` repeats it and says which answers varied |
@@ -219,6 +220,10 @@ command in it).
 | `controller` | Presses buttons and moves sticks on a controller the program finds in a port, whatever is plugged in |
 | `screenshot` | The picture being shown, or a rectangle of the GS's memory |
 | `display` | The GS's display registers as the program has written them |
+
+The guides are plain text in `src/ps2mcp/guides`, given by the `guide` tool so that every
+MCP client has them, and as MCP prompts for the clients that show those. They're not
+written for any one agent.
 
 A target says which of these it can do. A console can't save its state, and an emulator can; the
 mock can't call code. `status` lists them.

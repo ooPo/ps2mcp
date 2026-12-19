@@ -41,6 +41,21 @@ async def structured(name, **arguments):
     return (await call(name, **arguments)).structured_content
 
 
+async def test_the_guides(session):
+    listed = (await call("guide")).content[0].text
+    assert listed.startswith("game: ")
+    text = (await call("guide", topic="game")).content[0].text
+    assert "start_game" in text and "reboot" in text
+    # Every tool a guide names is one the server has
+    names = {tool.name for tool in await server.server.list_tools()}
+    import re
+    for name in set(re.findall(r"`([a-z_]+)`", text)):
+        assert name in names or name in ("game", "mode", "general", "fpu", "cop0", "other", "vu0", "wait", "pc"), name
+    prompts = await server.server.list_prompts()
+    assert [prompt.name for prompt in prompts] == ["game"]
+    assert "no topic" in await refused("guide", topic="nothing")
+
+
 async def test_hello(session):
     status = await structured("status")
     assert status["kind"] == "mock"
