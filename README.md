@@ -278,6 +278,7 @@ of them:
 | `console/game/` | What stays beside a game: the part on the EE, its way in and its hold (`stay.c`, `entry.S`), its own loading of a program the game starts (`load.c`), what the loader does to start a game (`start.h`), and the handler it puts on the IOP's loading service (`lmb.S`) |
 | `console/net/` | `mcpnet.irx`, the network for a game's IOP: one TCP connection listened for, and no more |
 | `docs/games.md`, `docs/game-iop.md` | How a game is stayed beside, what was tried and what came of it; what ten games leave free on their IOP |
+| `console/tests/card_copy.c` | Lists a memory card's folders and copies one file to it, read back and compared: how a new `ps2mcp.elf` is put on the card a console starts it from, over the link |
 | `console/tests/` | Small programs that exit, crash, hang, read a file, write to the display, read the controller, use the FPU and VU0, touch hardware registers, print the registers a program starts with and wait to be debugged, to try the tools with |
 | `scripts/build-console`, `scripts/ps2dev` | Build the console's side in the pinned toolchain image |
 | `scripts/start-from-ps2link` | Starts ps2mcp on a console running ps2link |

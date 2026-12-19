@@ -1,5 +1,11 @@
 # Changelog
 
+## Not released yet
+
+- **`card_copy.elf`**, a test program: lists a memory card's folders and copies a file to
+  it, read back and compared. It put 1.3.0 on the card an SCPH-70011 starts ps2mcp from,
+  over the link, with the file that was there copied beside it first.
+
 ## 1.3.0
 
 A game, with ps2mcp beside it. Tried in Project Emotion's emulator with ten games under
