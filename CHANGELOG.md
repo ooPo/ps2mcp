@@ -15,6 +15,10 @@
   false turns it off. Seen both ways in an emulator and on an SCPH-70011, with a host
   that left and one that came. On the console the watch's own restart hasn't been seen to bring
   ps2mcp back yet ([docs/games.md](docs/games.md)).
+- **A network module that won't load says why.** When ps2mcp starts and shows "A module
+  didn't load", two more rows now say how the expansion bay was found, how long its driver
+  took, what the adapter says after, and which module failed with what it returned. The
+  same is printed on every start. [docs/games.md](docs/games.md) has how to read them.
 - **`reboot` shuts the network adapter down first.** A restart through the ROM leaves the
   adapter running, and on an SCPH-70011 the ps2mcp started next then failed to load its
   network drivers, three times of three, needing the reset button. With the adapter shut

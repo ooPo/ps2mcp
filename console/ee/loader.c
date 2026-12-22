@@ -131,6 +131,8 @@
 
 extern unsigned char dev9_irx[], netman_irx[], smap_irx[], ps2ip_irx[], ioptrap_irx[], ps2mcp_irx[];
 extern unsigned int size_dev9_irx, size_netman_irx, size_smap_irx, size_ps2ip_irx, size_ioptrap_irx, size_ps2mcp_irx;
+extern unsigned char baybefore_irx[], bayafter_irx[];
+extern unsigned int size_baybefore_irx, size_bayafter_irx;
 extern void __start(void);
 extern unsigned char handover_elf[];
 extern unsigned int size_handover_elf;
@@ -1119,9 +1121,12 @@ static unsigned char stopper_stack[4096] KEPT __attribute__((aligned(16))) = {1}
 static volatile int selftest_countdown KEPT = 0;
 #endif
 
+static volatile unsigned int fields KEPT = 0; // vertical blanks since the resident was there: for telling time by
+
 static int on_vertical_blank(int cause) {
     unsigned int flags = SMFLG & (FLAG_STOP | FLAG_RESET | FLAG_REQUEST | FLAG_REBOOT);
     (void)cause;
+    fields++;
     if (debug_held) { // the held program's own thread is watching, in debug_landing
         ExitHandler();
         return 0;
@@ -2090,13 +2095,55 @@ static int read_card(void) {
 #ifndef SELFTEST
 static int network_column = COLUMN_VALUE; // where the next module's name goes on its row
 
+// What the last module to be loaded gave: its number, or why it has none, and what its
+// start returned.
+static int load_id, load_result;
+
 static int load(const char *name, void *module, unsigned int size, int length, const char *arguments) {
     int result = 0;
     int id = SifExecModuleBuffer(module, size, length, arguments, &result);
     int failed = id < 0 || result == 1;
+    load_id = id, load_result = result;
     screen_text(ROW_NETWORK, network_column, failed ? COLOUR_BAD : COLOUR_TEXT, name);
     network_column += strlen(name) + 1;
     return failed;
+}
+
+// One of console/iop/bay.c's two modules, loaded for what it has to say and gone again: the
+// thirty bits of it, or all ones if it couldn't be asked.
+static unsigned int bay_ask(void *module, unsigned int size) {
+    int result = 0;
+    if (SifExecModuleBuffer(module, size, 0, NULL, &result) < 0 || (result & 3) != 1)
+        return 0xffffffff;
+    return (unsigned int)result >> 2;
+}
+
+// What's shown when a network module didn't load, in the two rows a program's name and
+// note would have, and printed whether or not one failed: the bay as it was found, how
+// long its driver took, the bay and the adapter after, and the module that failed with
+// what it gave. docs/games.md has what to make of them.
+static void bay_show(const char *failed, unsigned int before, unsigned int after, unsigned int tenths, int dev9_id,
+                     int dev9_result, int on_screen) {
+    static const char *const address[] = {"good", "EEPROM error", "chip's test failed", "all zeros", "sum wrong"};
+    char line[96];
+    if (before == 0xffffffff)
+        sprintf(line, "found: not asked");
+    else
+        sprintf(line, "found: chip %02x power %02x r60 %x r62 %x r64 %02x", before & 0xff, before >> 8 & 0xff,
+                before >> 16 & 0xf, before >> 20 & 0xf, before >> 24 & 0x3f);
+    sprintf(line + strlen(line), "; dev9 %u.%u s (%d, %d)", tenths / 10, tenths % 10, dev9_id, dev9_result);
+    if (on_screen)
+        screen_row(ROW_LAST, "Bay", COLOUR_TEXT, line);
+    printf("ps2mcp: the bay %s\n", line);
+    if (after == 0xffffffff)
+        sprintf(line, "after: not asked");
+    else
+        sprintf(line, "after: power %02x adapter rev %02x has %02x address %s", after >> 16 & 0xff, after & 0xff,
+                after >> 8 & 0xff, (after >> 24 & 7) < 5 ? address[after >> 24 & 7] : "?");
+    sprintf(line + strlen(line), "; %s (%d, %d)", failed, load_id, load_result);
+    if (on_screen)
+        screen_row(ROW_NOTE, "", COLOUR_TEXT, line);
+    printf("ps2mcp: the bay %s\n", line);
 }
 
 static int load_modules(void) {
@@ -2110,12 +2157,41 @@ static int load_modules(void) {
     length += sprintf(arguments + length, "%x", (unsigned int)exec_buffer) + 1;
     length += sprintf(arguments + length, "%x", (unsigned int)&memory_request) + 1;
 
-    failed |= load("dev9", dev9_irx, size_dev9_irx, 0, NULL);
-    failed |= load("netman", netman_irx, size_netman_irx, 0, NULL);
-    failed |= load("smap", smap_irx, size_smap_irx, 0, NULL);
-    failed |= load("ps2ip", ps2ip_irx, size_ps2ip_irx, 0, NULL);
-    failed |= load("ioptrap", ioptrap_irx, size_ioptrap_irx, 0, NULL);
-    failed |= load("ps2mcp", ps2mcp_irx, size_ps2mcp_irx, length, arguments);
+    // The bay is asked how it is before its driver has touched it, and the driver is timed:
+    // it tries the adapter up to eight times, six and a half seconds apart, when it finds
+    // the bay off. Neither is shown unless a module then fails.
+    {
+        static const struct {
+            const char *name;
+            unsigned char *module;
+            unsigned int *size;
+        } modules[] = {{"dev9", dev9_irx, &size_dev9_irx},          {"netman", netman_irx, &size_netman_irx},
+                       {"smap", smap_irx, &size_smap_irx},          {"ps2ip", ps2ip_irx, &size_ps2ip_irx},
+                       {"ioptrap", ioptrap_irx, &size_ioptrap_irx}, {"ps2mcp", ps2mcp_irx, &size_ps2mcp_irx}};
+        const unsigned int before = bay_ask(baybefore_irx, size_baybefore_irx), since = fields;
+        unsigned int tenths = 0, dev9_failed = 0;
+        int dev9_id = 0, dev9_result = 0;
+        for (i = 0; i < 6; i++) {
+            const int last = i == 5;
+            const int this_failed =
+                load(modules[i].name, modules[i].module, *modules[i].size, last ? length : 0, last ? arguments : NULL);
+            if (i == 0) {
+                tenths = (fields - since) / 6;
+                dev9_id = load_id, dev9_result = load_result, dev9_failed = this_failed;
+            }
+            if (this_failed && !failed) {
+                // The adapter's own registers only once the bay's driver has been at them
+                const int id = load_id, result = load_result;
+                const unsigned int after = dev9_failed ? 0xffffffff : bay_ask(bayafter_irx, size_bayafter_irx);
+                load_id = id, load_result = result;
+                bay_show(modules[i].name, before, after, tenths, dev9_id, dev9_result, 1);
+            }
+            failed |= this_failed;
+        }
+        if (!failed) // Printed all the same, for whoever reads what the console prints
+            bay_show("all loaded, the last", before, bay_ask(bayafter_irx, size_bayafter_irx), tenths, dev9_id,
+                     dev9_result, 0);
+    }
     return failed;
 }
 #endif

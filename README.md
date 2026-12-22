@@ -289,6 +289,7 @@ of them:
 | `console/ee/update.c` | Replaces a running ps2mcp with a new build |
 | `console/ee/handover.c` | What the loader leaves the console to another program with, kept inside `ps2mcp.elf` |
 | `console/game/` | What stays beside a game: the part on the EE, its way in and its hold (`stay.c`, `entry.S`), its own loading of a program the game starts (`load.c`), what the loader does to start a game (`start.h`), and the handler it puts on the IOP's loading service (`lmb.S`) |
+| `console/iop/bay.c` | Two modules of a few instructions that say how the expansion bay and its adapter are, for the loader to show when a network module won't load |
 | `console/net/` | `mcpnet.irx`, the network for a game's IOP: one TCP connection listened for, and no more |
 | `docs/games.md`, `docs/game-iop.md` | How a game is stayed beside, what was tried and what came of it; what ten games leave free on their IOP |
 | `console/tests/card_copy.c` | Lists a memory card's folders and copies one file to it, read back and compared: how a new `ps2mcp.elf` is put on the card a console starts it from, over the link |

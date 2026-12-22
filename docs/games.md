@@ -1032,6 +1032,27 @@ the drivers print it on the IOP, where a console of this model has nothing to re
 The game beside which the network didn't come up is the one thing this doesn't account
 for: there the bay was on, and the test isn't run.
 
+**So the loader now says what it found**, on the screen when a module doesn't load and in
+what it prints either way. A module of a few instructions (`console/iop/bay.c`) is loaded
+before the bay's driver and reads the bay's own registers; the driver's load is timed; and
+a second is loaded after and asks the driver for the Ethernet address and reads the
+adapter's revision. Two rows, "Bay" and the one under "Now":
+
+| On the screen | What it is |
+|---|---|
+| `found: chip 30 power 00 r60 0 r62 0 r64 00` | Before the driver: the bay's controller (30 an expansion bay, 20 a PC card slot, 00 none), its power register (bit 2, the 04, is "already on": the driver then skips its test), and three more of its registers |
+| `dev9 1.0 s (28, 0)` | How long the driver took, its module's number and what its start returned. A second is a bay powered on and a test passed at once; six and a half more for each test that failed, fifty-odd for all eight; next to nothing is a bay found on |
+| `after: power 05 adapter rev 11 has 01` | After the driver: the power register again, the adapter's revision and what it says it has (bit 0 Ethernet). The Ethernet driver wants a revision of 11 or more |
+| `address good` | What the driver says of the Ethernet address: `good`, `EEPROM error`, `chip's test failed` (all eight times), `all zeros` or `sum wrong`. Anything but the first is why smap won't load |
+| `smap (-200, 1)` | The module that failed, its number or the loader's error, and what its start returned |
+
+In Project Emotion with its adapter: `found: chip 30 power 00`, `dev9 1.0 s`, `after: power
+05 adapter rev 11 has 01 address good`. With no adapter there the bay's driver itself
+leaves, `chip 00`, and the second row says the adapter wasn't asked.
+
+It tells a failed start apart only on a console that starts this build, which is the one
+on its card.
+
 ### A driver for both stacks, kept for if it's wanted
 
 *Decided 2026-12-18: not now.* A game with Sony's network stack could keep its network
