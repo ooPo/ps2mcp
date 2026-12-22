@@ -19,7 +19,9 @@
   adapter running, and on an SCPH-70011 the ps2mcp started next then failed to load its
   network drivers, three times of three, needing the reset button. With the adapter shut
   down by its driver's own call first, the card's ps2mcp answered again 13 s after a
-  `reboot`. It needs this build on the console: an older one starts the
+  `reboot`. It isn't the whole cure: a game started after that had no network, and the
+  restart after it failed as before. On that console a restart through the ROM is not yet
+  to be relied on. It needs this build on the console: an older one starts the
   game as before, with no watch, and `start_game` says so.
 - **The mock can be beside a game.** `start_game` works against `--target mock`: the mock
   goes, and what comes back says `mode=game` and does what a console does there, down to

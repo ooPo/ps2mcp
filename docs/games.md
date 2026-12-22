@@ -982,7 +982,26 @@ The watch's restart is the part's, with no host to have asked ps2mcp.irx. So the
 it: a bit of the flags the other way (0x200), which ps2mcp.irx's build for a game takes as
 a request to shut the bay down, answering with a bit of its own (0x2000). The part waits
 three seconds for that and restarts the console either way. In the emulator ps2mcp.irx
-answered and the console was started again as before. Not yet tried on the console.
+answered and the console was started again as before.
+
+On the console it didn't end well, and showed something new. The try followed the one
+above with no press of the button between: the console had been started again once
+through the ROM, bay shut down first, and the card's ps2mcp was up with its network. With
+this build put in its memory and the game asked for with 60 s given, pings stopped at 7 s
+as the game restarted the IOP and never came back: ps2mcp's network beside the game didn't
+come up, where it had at 30 s twice that day after a press of the button. The watch then
+started the console again, and the card's ps2mcp showed smap in red once more.
+
+So shutting the bay down isn't the whole of it. Something a restart through the ROM leaves
+behind outlasts the next ps2mcp's start and shows later, in an Ethernet driver that won't
+load; the button clears it. What it is isn't known. What's been seen, in order:
+
+| Since the button | What was loaded, and how it went |
+|---|---|
+| Power on | card, `update-console`, the game: network each time. `reboot` from beside the game: the card's ps2mcp said a module didn't load |
+| Power on | card, `update-console`, the game: network each time. The watch's restart: the card's ps2mcp stopped at the bay's driver |
+| Button | card: network. `reboot`: the card's ps2mcp, smap red |
+| Button | card, `update-console`: network. `reboot` with the bay shut down: card, `update-console`: network. The game: none. The watch's restart: the card's ps2mcp, smap red |
 
 Not tried: a game that fails before the part's first call (the part's handler never
 added), where there's nothing to count the time.
