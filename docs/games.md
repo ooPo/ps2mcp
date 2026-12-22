@@ -1006,6 +1006,32 @@ load; the button clears it. What it is isn't known. What's been seen, in order:
 Not tried: a game that fails before the part's first call (the part's handler never
 added), where there's nothing to count the time.
 
+**What PS2SDK's two drivers do at their start**, read in its public source at the commit
+the toolchain's image was built from (ps2sdk `e349fa3c`, 2026-10-27; `iop/dev9/dev9` and
+`iop/network/smap` haven't changed since). It fits what was seen, and names what to ask
+the console next; it doesn't say why the console differs after a restart.
+
+- The bay's driver looks at one bit of the bay's power register. **Set**, it takes the
+  adapter as running: no power-on, no test, only the Ethernet address read from the
+  adapter's EEPROM. **Clear**, it powers the bay on (a second), then tests the Ethernet
+  chip by sending itself one frame through the PHY in loop-back and waiting some ten
+  milliseconds for it to come round. A test that fails is tried again after the bay is
+  shut down and four and a half seconds waited, eight times in all: about fifty seconds.
+  After the eighth the driver still loads, and marks the Ethernet address as not to be had.
+- The Ethernet driver refuses to load if the address isn't to be had (that mark, or an
+  EEPROM that answered with an error), if its sum is wrong, if the chip's revision reads
+  wrong, or if a reset of the chip's FIFOs or of the EMAC doesn't finish in ten milliseconds.
+
+So a screen stopped at "Starting" with the Network row empty is the bay's driver in those
+fifty seconds, and "smap" in red is what follows them, or one of the Ethernet driver's own
+refusals. Both of the day's failures are then one: **after a restart through the ROM the
+bay is found off, the chip's test of itself fails every time, and after the button it
+passes.** That the bay is found off says something between the restart and ps2mcp's start
+turns it off, the ROM or what the card starts. Which of the refusals it was isn't known:
+the drivers print it on the IOP, where a console of this model has nothing to read it.
+The game beside which the network didn't come up is the one thing this doesn't account
+for: there the bay was on, and the test isn't run.
+
 ### A driver for both stacks, kept for if it's wanted
 
 *Decided 2026-12-18: not now.* A game with Sony's network stack could keep its network
