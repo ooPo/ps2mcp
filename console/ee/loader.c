@@ -131,8 +131,8 @@
 
 extern unsigned char dev9_irx[], netman_irx[], smap_irx[], ps2ip_irx[], ioptrap_irx[], ps2mcp_irx[];
 extern unsigned int size_dev9_irx, size_netman_irx, size_smap_irx, size_ps2ip_irx, size_ioptrap_irx, size_ps2mcp_irx;
-extern unsigned char baybefore_irx[], bayafter_irx[], bayoff_irx[];
-extern unsigned int size_baybefore_irx, size_bayafter_irx, size_bayoff_irx;
+extern unsigned char baybefore_irx[], bayafter_irx[];
+extern unsigned int size_baybefore_irx, size_bayafter_irx;
 extern void __start(void);
 extern unsigned char handover_elf[];
 extern unsigned int size_handover_elf;
@@ -2123,14 +2123,14 @@ static unsigned int bay_ask(void *module, unsigned int size) {
 // long its driver took, the bay and the adapter after, and the module that failed with
 // what it gave. docs/games.md has what to make of them.
 static void bay_show(const char *failed, unsigned int before, unsigned int after, unsigned int tenths, int dev9_id,
-                     int dev9_result, int shut, int on_screen) {
+                     int dev9_result, int on_screen) {
     static const char *const address[] = {"good", "EEPROM error", "test failed", "all zeros", "sum wrong"};
     char line[96];
     if (before == 0xffffffff)
         sprintf(line, "not asked");
     else
-        sprintf(line, "chip %02x power %02x r60 %x r62 %x r64 %02x%s", before & 0xff, before >> 8 & 0xff,
-                before >> 16 & 0xf, before >> 20 & 0xf, before >> 24 & 0x3f, shut ? ", shut down" : "");
+        sprintf(line, "chip %02x power %02x r60 %x r62 %x r64 %02x", before & 0xff, before >> 8 & 0xff,
+                before >> 16 & 0xf, before >> 20 & 0xf, before >> 24 & 0x3f);
     sprintf(line + strlen(line), "; dev9 %u.%u s (%d, %d)", tenths / 10, tenths % 10, dev9_id, dev9_result);
     if (on_screen)
         screen_row(ROW_LAST, "Bay", COLOUR_TEXT, line);
@@ -2169,9 +2169,6 @@ static int load_modules(void) {
                        {"smap", smap_irx, &size_smap_irx},          {"ps2ip", ps2ip_irx, &size_ps2ip_irx},
                        {"ioptrap", ioptrap_irx, &size_ioptrap_irx}, {"ps2mcp", ps2mcp_irx, &size_ps2mcp_irx}};
         const unsigned int before = bay_ask(baybefore_irx, size_baybefore_irx);
-        // A bay that says it is on with an adapter that does not answer is shut down, for
-        // its driver to power on afresh: console/iop/bay.c has why.
-        const int shut = bay_ask(bayoff_irx, size_bayoff_irx) == 1;
         const unsigned int since = fields;
         unsigned int tenths = 0, dev9_failed = 0;
         int dev9_id = 0, dev9_result = 0;
@@ -2188,13 +2185,13 @@ static int load_modules(void) {
                 const int id = load_id, result = load_result;
                 const unsigned int after = dev9_failed ? 0xffffffff : bay_ask(bayafter_irx, size_bayafter_irx);
                 load_id = id, load_result = result;
-                bay_show(modules[i].name, before, after, tenths, dev9_id, dev9_result, shut, 1);
+                bay_show(modules[i].name, before, after, tenths, dev9_id, dev9_result, 1);
             }
             failed |= this_failed;
         }
         if (!failed) // Printed all the same, for whoever reads what the console prints
             bay_show("all loaded, the last", before, bay_ask(bayafter_irx, size_bayafter_irx), tenths, dev9_id,
-                     dev9_result, shut, 0);
+                     dev9_result, 0);
     }
     return failed;
 }

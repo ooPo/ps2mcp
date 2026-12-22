@@ -59,10 +59,7 @@ irx hello_iop console/tests/hello_iop.c console/tests/hello_iop.lst $out/tests/h
 irx baybefore console/iop/bay.c console/iop/baybefore.lst $out/baybefore.irx
 plain=$iop; iop="$iop -DAFTER"
 irx bayafter console/iop/bay.c console/iop/bayafter.lst $out/bayafter.irx
-iop="$plain -DOFF"
-irx bayoff console/iop/bay.c console/iop/bayoff.lst $out/bayoff.irx
 iop=$plain
-bin2c $out/bayoff.irx $out/bayoff_irx.c bayoff_irx
 bin2c $out/baybefore.irx $out/baybefore_irx.c baybefore_irx
 bin2c $out/bayafter.irx $out/bayafter_irx.c bayafter_irx
 bin2c $PS2SDK/iop/irx/ps2dev9.irx $out/dev9_irx.c dev9_irx
@@ -95,11 +92,11 @@ mips64r5900el-ps2-elf-objcopy -O binary $out/go.elf $out/go.bin
 bin2c $out/go.bin $out/go_bin.c go_bin
 mips64r5900el-ps2-elf-gcc $ee -T$out/linkfile console/ee/loader.c console/ee/entry.S $out/handover_elf.c $out/dev9_irx.c \
     $out/netman_irx.c $out/smap_irx.c $out/ps2ip_irx.c $out/ioptrap_irx.c $out/ps2mcp_irx.c \
-    $out/baybefore_irx.c $out/bayafter_irx.c $out/bayoff_irx.c $out/mcpnet_irx.c $out/ps2mcp_game_irx.c $out/stay_bin.c $out/go_bin.c \
+    $out/baybefore_irx.c $out/bayafter_irx.c $out/mcpnet_irx.c $out/ps2mcp_game_irx.c $out/stay_bin.c $out/go_bin.c \
     -o $out/ps2mcp.elf -lpatches -ldebug -lkernel
 mips64r5900el-ps2-elf-gcc $ee -DPREVIEW -T$out/linkfile console/ee/loader.c console/ee/entry.S $out/handover_elf.c \
     $out/dev9_irx.c $out/netman_irx.c $out/smap_irx.c $out/ps2ip_irx.c $out/ioptrap_irx.c \
-    $out/ps2mcp_irx.c $out/baybefore_irx.c $out/bayafter_irx.c $out/bayoff_irx.c -o $out/tests/preview.elf -lpatches -ldebug -lkernel
+    $out/ps2mcp_irx.c $out/baybefore_irx.c $out/bayafter_irx.c -o $out/tests/preview.elf -lpatches -ldebug -lkernel
 mips64r5900el-ps2-elf-gcc $ee -DSELFTEST -T$out/linkfile console/ee/loader.c console/ee/entry.S $out/handover_elf.c \
     -o $out/tests/selftest.elf -lpatches -ldebug -lkernel
 for test in hello_ee exit_test crash_test hang_test tlb_dump display_test file_test debug_test thread_dump watch_test fpu_test hw_test vu_test state_test card_copy; do

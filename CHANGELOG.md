@@ -19,10 +19,6 @@
   didn't load", two more rows now say how the expansion bay was found, how long its driver
   took, what the adapter says after, and which module failed with what it returned. The
   same is printed on every start. [docs/games.md](docs/games.md) has how to read them.
-- **An adapter left not answering by a restart is powered on afresh.** A slim started
-  again through its ROM can come back with the bay saying it's on and the adapter reading
-  as all ones, which PS2SDK's driver takes as running. The loader now shuts such a bay down
-  before loading the driver. Not yet tried on a console.
 - **`reboot` shuts the network adapter down first.** A restart through the ROM leaves the
   adapter running, and on an SCPH-70011 the ps2mcp started next then failed to load its
   network drivers, three times of three, needing the reset button. With the adapter shut

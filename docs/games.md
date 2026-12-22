@@ -1064,13 +1064,21 @@ wrote; the one at 0x1F801460, whose low bit that driver sets after powering on, 
 It also says why shutting the adapter down before a reboot helped the once: the power bit
 was then clear, and the driver powered the bay on afresh.
 
-The loader now does that for itself. A third module of `bay.c` is loaded before the
-driver: if the bay says it's on and the adapter's revision reads as all ones or all zeros,
-it shuts the bay down with the writes the driver's own `Dev9CardStop` makes and waits a
-second, and the driver then finds the bay off and powers it on. The "Bay" row says
-`shut down` when it did. In the emulator the writes, forced, are followed by a driver that
-loads as ever; the state itself isn't one the emulator gets into. **Not yet tried on the
-console.**
+**Shutting such a bay down before the driver loads was tried, and hung the console.** A
+third module of `bay.c` was loaded before the driver: if the bay said it was on and the
+adapter's revision read as all ones or zeros, it made the writes the driver's own
+`Dev9CardStop` makes and waited a second, for the driver to power the bay on. In the
+emulator, forced, the driver loaded after it as ever. On the SCPH-70011 the build stayed at
+"Starting" with no module named, three times: after a reboot that had shut the adapter
+down, after the reset button, and started from ps2link. The first of the builds also read
+the adapter while the bay was off; the second didn't, and hung the same. Which instruction
+stops the console isn't known, and the module is taken out again. The rows that say what
+was found stay.
+
+The card was put back to 1.3.0 by starting 1.3.0 from ps2link, which the owner had started
+by hand. **A build that changes how ps2mcp starts shouldn't go on a card before it has
+started on that console from ps2link or `update-console`**, and a backup on a card wants
+`.elf` at its end, since uLaunchELF runs nothing else.
 
 ### A driver for both stacks, kept for if it's wanted
 

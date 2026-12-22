@@ -17,14 +17,6 @@
 // one whose sum is right, 1 the adapter's EEPROM answered with an error, 2 the driver's test
 // of the Ethernet chip failed all eight times, 3 the address is all zeros, 4 its sum is wrong.
 //
-// A third, built with -DOFF, is loaded between the two and is the one that changes anything.
-// A console started again through its ROM can come back with the power register still
-// saying the bay is on while the adapter answers every read with ones (seen on an
-// SCPH-70011, 2026-12-22): the driver then takes the adapter as running, skips powering it
-// on, and the Ethernet driver won't load. So if the bay says it's on and the adapter's
-// revision reads as all ones or all zeros, the bay is shut down as the driver's own
-// Dev9CardStop does it, for the driver to power on afresh. It says 1 if it did, 0 if not.
-//
 // The registers' places and meanings are from PS2SDK's public headers (dev9regs.h,
 // speedregs.h) and its driver's source.
 
@@ -33,17 +25,12 @@
 #ifdef AFTER
 #include <dev9.h>
 #endif
-#ifdef OFF
-#include <thbase.h>
-#endif
 
 #define BAY(offset) (*(volatile unsigned short *)(0xbf801460 + (offset)))
 #define ADAPTER(offset) (*(volatile unsigned short *)(0xb0000000 + (offset)))
 
-#if defined(AFTER)
+#ifdef AFTER
 IRX_ID("bayafter", 1, 0);
-#elif defined(OFF)
-IRX_ID("bayoff", 1, 0);
 #else
 IRX_ID("baybefore", 1, 0);
 #endif
@@ -52,22 +39,7 @@ int _start(int argc, char *argv[]) {
     unsigned int says;
     (void)argc;
     (void)argv;
-#if defined(OFF)
-    // The adapter is read only if the bay says it is on: the driver never reads one that is off
-    unsigned int revision = 0x11;
-    says = 0;
-    if ((BAY(0x0e) & 0xf0) == 0x30 && (BAY(0x0c) & 4))
-        revision = ADAPTER(0x02) & 0xff;
-    if (revision == 0xff || revision == 0) {
-        BAY(0x06) = 1;
-        BAY(0x04) = 0;
-        BAY(0x00) = BAY(0x04);
-        BAY(0x0c) = BAY(0x0c) & ~4;
-        BAY(0x0c) = BAY(0x0c) & ~1;
-        DelayThread(1000000);
-        says = 1;
-    }
-#elif defined(AFTER)
+#ifdef AFTER
     unsigned short address[4] = {0, 0, 0, 0};
     unsigned int how = 0;
     const int got = SpdGetEthernetID(address);
