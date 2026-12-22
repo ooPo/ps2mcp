@@ -8,6 +8,7 @@
 #include <modload.h>
 #include <ps2ip.h>
 #include <sifcmd.h>
+#include <dev9.h>
 #include <sifman.h>
 #include <timrman.h>
 #include <loadcore.h>

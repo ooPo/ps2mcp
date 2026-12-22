@@ -27,6 +27,7 @@
 // sequences, and what the game prints.
 
 #include <cdvdman.h>
+#include <dev9.h>
 #include <intrman.h>
 #include <ioman.h>
 #include <ioptrap.h>
@@ -1422,6 +1423,15 @@ static void serve(int sock) {
         reply.status = result < 0 ? result : P2MC_OK;
         if (send_frame(header.type, P2MC_FLAG_REPLY, header.id, &reply, 4 + (result > 0 ? result : 0), NULL, 0))
             return;
+        if (reset_wanted == 2) {
+            // A restart through the ROM doesn't touch the adapter as the console's button
+            // does: it's left powered and running, and on an SCPH-70011 the bay's driver or
+            // the Ethernet driver of the ps2mcp started next then failed to load (2026-12-22).
+            // So the bay is shut down first, by its driver's own call, once the answer has
+            // had a moment to leave: the next driver finds it as it is after the button.
+            DelayThread(200000);
+            Dev9CardStop();
+        }
         if (reset_wanted) {
             // The resident on the EE starts the loader as it first started, which resets the
             // IOP and this module with it.
