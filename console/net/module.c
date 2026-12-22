@@ -40,7 +40,8 @@ static volatile unsigned out_length[FRAMES], out_first, out_count;
 static volatile unsigned ticks, link_came_up;
 static int lock, wake, readable, writable, connected;
 static int accepted; // The connection has been given out by lwip_accept
-static unsigned char mac[6], address[4] = {192, 168, 0, 10}, netmask[4] = {255, 255, 255, 0}, gateway[4] = {192, 168, 0, 1};
+static unsigned char mac[6], address[4] = {192, 168, 0, 10}, netmask[4] = {255, 255, 255, 0},
+                             gateway[4] = {192, 168, 0, 1};
 static unsigned short port;
 
 static int semaphore(int initial) {
@@ -64,11 +65,12 @@ static void link_up(void) {
     signal(wake);
 }
 
-static void link_down(void) {}
+static void link_down(void) {
+}
 
-static void* frame_for(unsigned size, void** payload) {
+static void *frame_for(unsigned size, void **payload) {
     int state, i;
-    void* frame = 0;
+    void *frame = 0;
     if (size > FRAME_ROOM) {
         return 0;
     }
@@ -77,7 +79,7 @@ static void* frame_for(unsigned size, void** payload) {
         if (in_state[i] == FREE) {
             in_state[i] = FILLING;
             in_length[i] = size;
-            frame = (void*)(i + 1);
+            frame = (void *)(i + 1);
             *payload = in_frames[i];
             break;
         }
@@ -86,9 +88,11 @@ static void* frame_for(unsigned size, void** payload) {
     return frame;
 }
 
-static void frame_unwanted(void* frame) { in_state[(int)frame - 1] = FREE; }
+static void frame_unwanted(void *frame) {
+    in_state[(int)frame - 1] = FREE;
+}
 
-static void frame_came(void* frame) {
+static void frame_came(void *frame) {
     int state;
     CpuSuspendIntr(&state);
     in_order[(int)frame - 1] = ++in_count;
@@ -97,7 +101,7 @@ static void frame_came(void* frame) {
     signal(wake);
 }
 
-static int next_to_send(void** payload) {
+static int next_to_send(void **payload) {
     if (!out_count) {
         return 0;
     }
@@ -115,13 +119,16 @@ static void sent(void) {
     CpuResumeIntr(state);
 }
 
-static const struct NetManNetProtStack stack = {link_up, link_down, frame_for, frame_unwanted, frame_came, next_to_send, sent, 0, 0};
+static const struct NetManNetProtStack stack = {link_up, link_down, frame_for, frame_unwanted, frame_came, next_to_send,
+                                                sent,    0,         0};
 
 // --- What net.c calls
 
-unsigned char* net_frame_to_send(void) { return out_count < FRAMES ? out_frames[(out_first + out_count) % FRAMES] : 0; }
+unsigned char *net_frame_to_send(void) {
+    return out_count < FRAMES ? out_frames[(out_first + out_count) % FRAMES] : 0;
+}
 
-void net_send(unsigned char* frame, unsigned length) {
+void net_send(unsigned char *frame, unsigned length) {
     int state;
     for (; length < 60; ++length) { // The least a frame is
         frame[length] = 0;
@@ -146,7 +153,7 @@ static void who(void) {
     net_is(mac, address, port);
 }
 
-static void worker(void* unused) {
+static void worker(void *unused) {
     (void)unused;
     for (;;) {
         WaitSema(wake);
@@ -174,7 +181,7 @@ static void worker(void* unused) {
     }
 }
 
-static void clock(void* unused) {
+static void clock(void *unused) {
     (void)unused;
     for (;;) {
         DelayThread(TICK * 1000);
@@ -183,10 +190,11 @@ static void clock(void* unused) {
     }
 }
 
-static int start_thread(void (*entry)(void*), int priority, int stack_size) {
+static int start_thread(void (*entry)(void *), int priority, int stack_size) {
     iop_thread_t thread;
     int id;
-    thread.attr = TH_C, thread.option = 0, thread.thread = entry, thread.stacksize = stack_size, thread.priority = priority;
+    thread.attr = TH_C, thread.option = 0, thread.thread = entry, thread.stacksize = stack_size,
+    thread.priority = priority;
     id = CreateThread(&thread);
     return id < 0 ? id : StartThread(id, 0);
 }
@@ -199,7 +207,7 @@ int lwip_socket(int domain, int type, int protocol) {
 }
 
 // The address is a sockaddr_in's: the port is its third and fourth bytes
-int lwip_bind(int socket, const unsigned char* to, int size) {
+int lwip_bind(int socket, const unsigned char *to, int size) {
     if (socket != LISTENER || size < 4) {
         return -1;
     }
@@ -215,7 +223,7 @@ int lwip_listen(int socket, int waiting) {
     return socket == LISTENER ? 0 : -1;
 }
 
-int lwip_accept(int socket, void* from, void* size) {
+int lwip_accept(int socket, void *from, void *size) {
     (void)from, (void)size;
     if (socket != LISTENER) {
         return -1;
@@ -232,7 +240,7 @@ int lwip_accept(int socket, void* from, void* size) {
     }
 }
 
-int lwip_recv(int socket, void* to, int size, unsigned flags) {
+int lwip_recv(int socket, void *to, int size, unsigned flags) {
     (void)flags;
     if (socket != CONNECTION || size <= 0) {
         return -1;
@@ -254,7 +262,7 @@ int lwip_recv(int socket, void* to, int size, unsigned flags) {
     }
 }
 
-int lwip_send(int socket, const void* from, int size, unsigned flags) {
+int lwip_send(int socket, const void *from, int size, unsigned flags) {
     int done = 0;
     (void)flags;
     if (socket != CONNECTION || size < 0) {
@@ -264,7 +272,7 @@ int lwip_send(int socket, const void* from, int size, unsigned flags) {
         int some, can;
         WaitSema(lock);
         can = accepted && net_takes();
-        some = can ? (int)net_give((const char*)from + done, (unsigned)(size - done)) : 0;
+        some = can ? (int)net_give((const char *)from + done, (unsigned)(size - done)) : 0;
         SignalSema(lock);
         if (!can) {
             return -1;
@@ -291,7 +299,7 @@ int lwip_close(int socket) {
     return 0;
 }
 
-int lwip_setsockopt(int socket, int level, int name, const void* value, int size) {
+int lwip_setsockopt(int socket, int level, int name, const void *value, int size) {
     (void)socket, (void)level, (void)name, (void)value, (void)size;
     return 0;
 }
@@ -305,7 +313,7 @@ struct Config {
     unsigned char mac[8];
 };
 
-int ps2ip_getconfig(char* name, struct Config* config) {
+int ps2ip_getconfig(char *name, struct Config *config) {
     int i;
     (void)name;
     WaitSema(lock);
@@ -322,7 +330,7 @@ int ps2ip_getconfig(char* name, struct Config* config) {
     return 1;
 }
 
-int ps2ip_setconfig(const struct Config* config) {
+int ps2ip_setconfig(const struct Config *config) {
     int i;
     WaitSema(lock);
     for (i = 0; i < 4; ++i) {
@@ -335,7 +343,7 @@ int ps2ip_setconfig(const struct Config* config) {
 }
 
 // A dotted address as the four bytes it is on the wire, which is how they're kept in a word
-unsigned ipaddr_addr(const char* text) {
+unsigned ipaddr_addr(const char *text) {
     unsigned char parts[4] = {0, 0, 0, 0};
     int part = 0;
     for (; *text && part < 4; ++text) {
@@ -351,16 +359,21 @@ unsigned ipaddr_addr(const char* text) {
 }
 
 // What ps2ip has at a number ps2mcp.irx doesn't use
-int net_has_not(void) { return -1; }
+int net_has_not(void) {
+    return -1;
+}
 
-int _start(int argc, char** argv) {
+int _start(int argc, char **argv) {
     (void)argc, (void)argv;
     net_start();
-    lock = semaphore(1), wake = semaphore(0), readable = semaphore(0), writable = semaphore(0), connected = semaphore(0);
-    if (lock < 0 || wake < 0 || readable < 0 || writable < 0 || connected < 0 || RegisterLibraryEntries(&_exp_ps2ip) != 0) {
+    lock = semaphore(1), wake = semaphore(0), readable = semaphore(0), writable = semaphore(0),
+    connected = semaphore(0);
+    if (lock < 0 || wake < 0 || readable < 0 || writable < 0 || connected < 0 ||
+        RegisterLibraryEntries(&_exp_ps2ip) != 0) {
         return MODULE_NO_RESIDENT_END; // The real ps2ip is there, or there's no room
     }
-    if (start_thread(worker, 0x28, 0x1000) < 0 || start_thread(clock, 0x28, 0x400) < 0 || NetManRegisterNetworkStack(&stack) != 0) {
+    if (start_thread(worker, 0x28, 0x1000) < 0 || start_thread(clock, 0x28, 0x400) < 0 ||
+        NetManRegisterNetworkStack(&stack) != 0) {
         ReleaseLibraryEntries(&_exp_ps2ip);
         return MODULE_NO_RESIDENT_END;
     }

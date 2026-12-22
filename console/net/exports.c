@@ -12,17 +12,17 @@ DECLARE_EXPORT(_start)
 DECLARE_EXPORT(net_has_not)
 DECLARE_EXPORT(net_has_not)
 DECLARE_EXPORT(net_has_not)
-DECLARE_EXPORT(lwip_accept)     // 4
+DECLARE_EXPORT(lwip_accept) // 4
 DECLARE_EXPORT(lwip_bind)
 DECLARE_EXPORT(lwip_close)
-DECLARE_EXPORT(net_has_not)     // 7, lwip_connect
+DECLARE_EXPORT(net_has_not) // 7, lwip_connect
 DECLARE_EXPORT(lwip_listen)
 DECLARE_EXPORT(lwip_recv)
-DECLARE_EXPORT(net_has_not)     // 10, lwip_recvfrom
+DECLARE_EXPORT(net_has_not) // 10, lwip_recvfrom
 DECLARE_EXPORT(lwip_send)
-DECLARE_EXPORT(net_has_not)     // 12, lwip_sendto
+DECLARE_EXPORT(net_has_not) // 12, lwip_sendto
 DECLARE_EXPORT(lwip_socket)
-DECLARE_EXPORT(net_has_not)     // 14 to 18: lwip_select, ioctl, getpeername, getsockname, getsockopt
+DECLARE_EXPORT(net_has_not) // 14 to 18: lwip_select, ioctl, getpeername, getsockname, getsockopt
 DECLARE_EXPORT(net_has_not)
 DECLARE_EXPORT(net_has_not)
 DECLARE_EXPORT(net_has_not)
@@ -30,7 +30,7 @@ DECLARE_EXPORT(net_has_not)
 DECLARE_EXPORT(lwip_setsockopt) // 19
 DECLARE_EXPORT(ps2ip_setconfig)
 DECLARE_EXPORT(ps2ip_getconfig)
-DECLARE_EXPORT(net_has_not)     // 22, ps2ip_input
-DECLARE_EXPORT(net_has_not)     // 23, etharp_output
-DECLARE_EXPORT(ipaddr_addr)     // 24, which ps2ip.h calls inet_addr
+DECLARE_EXPORT(net_has_not) // 22, ps2ip_input
+DECLARE_EXPORT(net_has_not) // 23, etharp_output
+DECLARE_EXPORT(ipaddr_addr) // 24, which ps2ip.h calls inet_addr
 END_EXPORT_TABLE

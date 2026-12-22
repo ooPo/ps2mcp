@@ -18,21 +18,21 @@
 #include <string.h>
 #include <unistd.h>
 
-static const char* const names[] = {"free", "ps2dev9", "netman", "smap", "ps2ip-nm", "ioptrap", "ps2mcp"};
+static const char *const names[] = {"free", "ps2dev9", "netman", "smap", "ps2ip-nm", "ioptrap", "ps2mcp"};
 enum { COUNT = sizeof names / sizeof names[0], FREE = 0 };
 static unsigned char files[COUNT][262144] __attribute__((aligned(64)));
 static int sizes[COUNT];
 static char image[256];
 
 // Straight to the EE's own console port: nothing of the IOP's is needed for it.
-static void say(const char* text) {
+static void say(const char *text) {
     for (; *text; ++text) {
-        *(volatile unsigned char*)0x1000F180 = (unsigned char)*text;
+        *(volatile unsigned char *)0x1000F180 = (unsigned char)*text;
     }
 }
 
 // The module that says how much is free, with a word for when.
-static void free_now(const char* when) {
+static void free_now(const char *when) {
     int result;
     SifExecModuleBuffer(files[FREE], sizes[FREE], strlen(when) + 1, when, &result);
 }
@@ -73,7 +73,8 @@ int main(void) {
 
     int result = 0x1234;
     int id = SifExecModuleBuffer(files[0], sizes[0], 0, NULL, &result);
-    sprintf(line, "after: a small module from memory, nothing patched: returns %d, its start's answer %d\n", id, result);
+    sprintf(line, "after: a small module from memory, nothing patched: returns %d, its start's answer %d\n", id,
+            result);
     say(line);
     sprintf(line, "after: the patch returns %d\n", sbv_patch_enable_lmb());
     say(line);

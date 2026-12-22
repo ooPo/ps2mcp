@@ -128,10 +128,8 @@
 
 #define MEMORY_MAX 16384
 
-
 extern unsigned char dev9_irx[], netman_irx[], smap_irx[], ps2ip_irx[], ioptrap_irx[], ps2mcp_irx[];
-extern unsigned int size_dev9_irx, size_netman_irx, size_smap_irx, size_ps2ip_irx, size_ioptrap_irx,
-    size_ps2mcp_irx;
+extern unsigned int size_dev9_irx, size_netman_irx, size_smap_irx, size_ps2ip_irx, size_ioptrap_irx, size_ps2mcp_irx;
 extern void __start(void);
 extern unsigned char handover_elf[];
 extern unsigned int size_handover_elf;
@@ -196,8 +194,8 @@ extern struct frame crash_frame;
 #define DEBUG_HOLD 1  // an exception holds the program where it is, and doesn't end it
 #define DEBUG_ENTRY 2 // the next program is held at its first instruction
 static unsigned int debug_flags KEPT = 0;
-static volatile int debug_held KEPT = 0;   // a program is held
-static unsigned int debug_stops KEPT = 0;  // how many times one has been, to tell them apart
+static volatile int debug_held KEPT = 0;  // a program is held
+static unsigned int debug_stops KEPT = 0; // how many times one has been, to tell them apart
 static struct frame debug_frame KEPT __attribute__((aligned(16))) = {{{1}}}; // its registers
 static unsigned int step_address KEPT = 0; // where a break of the debugger's own is, for a step
 static unsigned int step_word KEPT = 0;    // and the instruction it's in the place of
@@ -238,8 +236,8 @@ static void tlb_read(int index, unsigned int entry[4]) {
 
 static void tlb_write(int index, const unsigned int entry[4]) {
     __asm__ volatile("mfc0 $9, $10\n mfc0 $10, $5\n mtc0 %0, $0\n mtc0 %1, $5\n mtc0 %2, $10\n"
-                     "mtc0 %3, $2\n mtc0 %4, $3\n sync.p\n tlbwi\n sync.p\n mtc0 $9, $10\n mtc0 $10, $5\n sync.p"
-                     : : "r"(index), "r"(entry[0]), "r"(entry[1]), "r"(entry[2]), "r"(entry[3]) : "$9", "$10");
+                     "mtc0 %3, $2\n mtc0 %4, $3\n sync.p\n tlbwi\n sync.p\n mtc0 $9, $10\n mtc0 $10, $5\n sync.p" :
+                     : "r"(index), "r"(entry[0]), "r"(entry[1]), "r"(entry[2]), "r"(entry[3]) : "$9", "$10");
 }
 
 // Starts watching, if the kernel's entry is as it's expected to be. From a thread.
@@ -258,7 +256,7 @@ static void display_trap_install(void) {
         // The kernel's: 64 KiB from 0x12000000, valid. Its flags are kept.
         watched[0] = 0;
         watched[1] = GS_PAGE;
-        watched[2] = entry[2] & ~2u;                                   // 0x12000000, invalid
+        watched[2] = entry[2] & ~2u;                                      // 0x12000000, invalid
         watched[3] = ((GS_PAGE + 0x1000) >> 12 << 6) | (entry[2] & 0x3f); // 0x12001000
         trap_original[0] = entry[0], trap_original[1] = entry[1];
         trap_original[2] = entry[2], trap_original[3] = entry[3];
@@ -364,8 +362,8 @@ static int display_trap(void) {
     rt = instruction >> 16 & 31;
     store = op == 0x28 || op == 0x29 || op == 0x2b || op == 0x3f || op == 0x1f;
     next = delayed ? branch_target(crash_frame.epc) : crash_frame.epc + 4;
-    if (!next || !(store || op == 0x20 || op == 0x21 || op == 0x23 || op == 0x24 || op == 0x25 ||
-                   op == 0x27 || op == 0x37 || op == 0x1e)) {
+    if (!next || !(store || op == 0x20 || op == 0x21 || op == 0x23 || op == 0x24 || op == 0x25 || op == 0x27 ||
+                   op == 0x37 || op == 0x1e)) {
         // Not known: the kernel's entry goes back and the instruction is run as it is.
         trap_gave_up = instruction;
         display_trap_remove();
@@ -444,9 +442,8 @@ static void crash_landing(void) {
 // Where the loader is sent if it's the one that crashed.
 static void loader_landing(void) {
     init_scr();
-    scr_printf("ps2mcp crashed: cause 0x%08x at 0x%08x,\naddress 0x%08x, ra 0x%08x, sp 0x%08x.\n",
-               ended.cause, ended.epc, ended.bad_address, ended.registers[31][0],
-               ended.registers[29][0]);
+    scr_printf("ps2mcp crashed: cause 0x%08x at 0x%08x,\naddress 0x%08x, ra 0x%08x, sp 0x%08x.\n", ended.cause,
+               ended.epc, ended.bad_address, ended.registers[31][0], ended.registers[29][0]);
     for (;;) {
     }
 }
@@ -499,7 +496,8 @@ struct memory_request {
     unsigned int sequence;      // repeated in the answer
     unsigned int reply_address; // where on the IOP the answer goes
     unsigned int done_address;  // and the word that says it's all there
-    unsigned int write; // 0 a READ, 1 a WRITE, 2 a SEQUENCE (its payload the data, `count` its size), 3 a picture (a struct capture the data), 4 the display's registers
+    unsigned int
+        write; // 0 a READ, 1 a WRITE, 2 a SEQUENCE (its payload the data, `count` its size), 3 a picture (a struct capture the data), 4 the display's registers
     unsigned char space, width;
     unsigned short reserved;
     unsigned int address, count;
@@ -839,7 +837,7 @@ static void serve_sequence(struct memory_request *request, struct memory_reply *
 #define SPIN_MAX 3000000 // of a loop of a few instructions: some tens of milliseconds
 
 struct capture {
-    unsigned int base; // where in the GS's memory, in units of 64 pixels of 32 bits
+    unsigned int base;                   // where in the GS's memory, in units of 64 pixels of 32 bits
     unsigned short buffer_width, format; // the buffer's width in units of 64 pixels; the GS's PSM
     unsigned short x, y, width, height;
 };
@@ -891,7 +889,7 @@ static int capture_band(const struct capture *capture, unsigned int y, unsigned 
     words[12] = capture->x | y << 16;
     words[13] = 0, words[14] = 0x51, words[15] = 0; // TRXPOS
     words[16] = capture->width;
-    words[17] = rows, words[18] = 0x52, words[19] = 0; // TRXREG
+    words[17] = rows, words[18] = 0x52, words[19] = 0;             // TRXREG
     words[20] = 0, words[21] = 0, words[22] = 0x61, words[23] = 0; // FINISH
     words[24] = 1, words[25] = 0, words[26] = 0x53, words[27] = 0; // TRXDIR: out of the GS
 
@@ -1023,7 +1021,7 @@ static void serve_capture(struct memory_request *request, struct memory_reply *r
             return;
         }
     }
-    masked = REG32(GIF_STAT) & 2; // PATH3 masked already: the program's doing, and left so
+    masked = REG32(GIF_STAT) & 2;         // PATH3 masked already: the program's doing, and left so
     mask = GsPutIMR(GsGetIMR() | 0x0200); // FINISH interrupts nobody
     for (y = 0; y < capture.height && status == P2MC_OK; y += band) {
         unsigned int rows = capture.height - y < band ? capture.height - y : band;
@@ -1072,8 +1070,7 @@ static void serve_memory(void) {
 #ifdef SELFTEST
         selftest_capture_status = reply->status;
 #endif
-    }
-    else if (width != 0 && width != 1 && width != 2 && width != 4 && width != 8 && width != 16)
+    } else if (width != 0 && width != 1 && width != 2 && width != 4 && width != 8 && width != 16)
         reply->status = P2MC_BAD_REQUEST;
     else if (request->count > MEMORY_MAX || length > MEMORY_MAX)
         reply->status = P2MC_BAD_REQUEST;
@@ -1213,7 +1210,7 @@ static void reboot_console(void) {
     transfer.src = packet;
     transfer.dest = (void *)SifGetReg(2); // where the IOP takes commands
     transfer.size = 16 + 22 * 4;
-    transfer.attr = 0x44; // the IOP is told, and its transfer ends
+    transfer.attr = 0x44;  // the IOP is told, and its transfer ends
     SifSetReg(4, 0x70000); // the IOP's flags put down: the one seen after is the new IOP's
     for (i = 0, id = 0; i < 1000 && !id; i++) {
         DIntr();
@@ -1300,12 +1297,12 @@ static void stopper(void *unused) {
 #define DEBUG_REGISTERS 2 // the data is the registers to give the held program, as STATE gave them
 #define DEBUG_CONTINUE 3
 #define DEBUG_STEP 4
-#define DEBUG_HALT 5 // the program that's running is held at the next instruction a thread of its does
+#define DEBUG_HALT 5      // the program that's running is held at the next instruction a thread of its does
 #define DEBUG_EXTRA 7     // the answer has the registers a frame hasn't in the frame's place
 #define DEBUG_EXTRA_SET 8 // the data is those registers, as DEBUG_EXTRA gave them and changed
 #define DEBUG_VU0 9       // the answer has VU0's registers in the frame's place
 #define DEBUG_VU0_SET 10  // the data is those registers, as DEBUG_VU0 gave them and changed
-#define DEBUG_WATCH 6 // `count` is what to catch (1 loads, 2 stores, 0 nothing); the data an address and a mask
+#define DEBUG_WATCH 6     // `count` is what to catch (1 loads, 2 stores, 0 nothing); the data an address and a mask
 
 static volatile int debug_go; // what the host has said to do: DEBUG_CONTINUE or DEBUG_STEP
 
@@ -1324,7 +1321,7 @@ static volatile int debug_go; // what the host has said to do: DEBUG_CONTINUE or
 #define BPC_IAE (1u << 31) // the instruction breakpoint is on,
 #define BPC_IUE (1 << 26)  // in user mode,
 #define BPC_ITE (1 << 17)
-#define BPC_BED (1 << 15)  // and this is what turns the breakpoint's exception off
+#define BPC_BED (1 << 15)                 // and this is what turns the breakpoint's exception off
 static unsigned int halt_passed KEPT = 0; // how many times it's been let be
 
 // A watch is the EE's other breakpoint, the one on data: an address and a mask, and whether
@@ -1339,7 +1336,7 @@ static unsigned int halt_passed KEPT = 0; // how many times it's been let be
 #define BPC_DUE (1 << 21) // in user mode
 #define BPC_DTE (1 << 16)
 #define BPC_DVE (1 << 28) // and only for a value
-#define BPC_HIT_DATA 6 // a load or a store was what raised the exception: bits 1 and 2
+#define BPC_HIT_DATA 6    // a load or a store was what raised the exception: bits 1 and 2
 
 static unsigned int watch_bits KEPT = 0; // BPC's bits for the watch, or 0 for none
 static unsigned int watch_address KEPT = 0, watch_mask KEPT = 0;
@@ -1352,9 +1349,8 @@ static unsigned int watch_hit KEPT = 0;    // what the last hold for it was: 1 a
 static void breakpoints_set(int halt) {
     unsigned int control = watch_bits | (halt ? BPC_IAE | BPC_IUE | BPC_ITE : 0);
     __asm__ volatile("mtbpc %0\n sync.p\n mtiab $0\n mtiabm %1\n mtdab %2\n mtdabm %3\n mtdvb %5\n mtdvbm %6\n sync.p\n"
-                     "mtbpc %4\n sync.p"
-                     : : "r"(BPC_BED), "r"(0xff000000), "r"(watch_address), "r"(watch_mask), "r"(control ? control : BPC_BED),
-                         "r"(watch_value), "r"(watch_value_mask));
+                     "mtbpc %4\n sync.p" : : "r"(BPC_BED), "r"(0xff000000), "r"(watch_address), "r"(watch_mask),
+                                             "r"(control ? control : BPC_BED), "r"(watch_value), "r"(watch_value_mask));
 }
 
 // Called in a thread of the resident's or the loader's, not in an exception.
@@ -1418,7 +1414,7 @@ static void halt_install(void) {
     unsigned int *vector = (unsigned int *)0x80000100, to = (unsigned int)halt_vector;
     DIntr();
     ee_kmode_enter();
-    breakpoints_set(0); // a watch is kept from one program to the next
+    breakpoints_set(0);                     // a watch is kept from one program to the next
     vector[0] = vector[1] = 0;              // as PS2SDK's own begins: nothing, twice
     vector[2] = 0x3c1a0000 | to >> 16;      // lui k0
     vector[3] = 0x375a0000 | (to & 0xffff); // ori k0, k0
@@ -1456,8 +1452,7 @@ static void extra_keep(struct extra *extra) {
                      "lw $t0, 128(%0)\n ctc1 $t0, $31\n"
                      "mfsa $t0\n sw $t0, 140(%0)\n"
                      "mfhi1 $t0\n sd $t0, 144(%0)\n mflo1 $t0\n sd $t0, 152(%0)\n"
-                     ".set pop"
-                     : : "r"(extra) : "$8", "memory");
+                     ".set pop" : : "r"(extra) : "$8", "memory");
 }
 
 static void extra_put(const struct extra *extra) {
@@ -1468,8 +1463,7 @@ static void extra_put(const struct extra *extra) {
                      "lw $t0, 128(%0)\n ctc1 $t0, $31\n"
                      "lw $t0, 140(%0)\n mtsa $t0\n"
                      "ld $t0, 144(%0)\n mthi1 $t0\n ld $t0, 152(%0)\n mtlo1 $t0\n"
-                     ".set pop"
-                     : : "r"(extra) : "$8");
+                     ".set pop" : : "r"(extra) : "$8");
 }
 
 // VU0's registers, which the EE has as its second coprocessor: vf0 to vf31, vi0 to vi15, and
@@ -1504,8 +1498,7 @@ static void vu0_read(struct vu0 *vu0) {
                      "cfc2 $t0, $28\n sw $t0, 624(%0)\n"
                      "cfc2 $t0, $29\n sw $t0, 628(%0)\n"
                      "cfc2 $t0, $31\n sw $t0, 636(%0)\n"
-                     ".set pop"
-                     : : "r"(vu0) : "$8", "memory");
+                     ".set pop" : : "r"(vu0) : "$8", "memory");
 }
 
 // vf0 and vi0 are what they are, whatever is written to them.
@@ -1515,8 +1508,7 @@ static void vu0_write(const struct vu0 *vu0) {
                      "lqc2 $vf\\n, (\\n*16)(%0)\n .endr\n"
                      ".irp n,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15\n"
                      "lw $t0, (512+\\n*4)(%0)\n ctc2 $t0, $\\n\n .endr\n"
-                     ".set pop"
-                     : : "r"(vu0) : "$8");
+                     ".set pop" : : "r"(vu0) : "$8");
 }
 
 // COP0 as it is now, but for what the exception left, which is the held program's.
@@ -1782,8 +1774,7 @@ static int patch_exit(const char *path) {
             lseek(fd, header.phoff + i * sizeof(segment), SEEK_SET);
             if (read(fd, &segment, sizeof(segment)) != sizeof(segment))
                 break;
-            if (segment.type != 1 || segment.vaddr < 0x00100000 ||
-                segment.vaddr + segment.filesz > 0x01a00000)
+            if (segment.type != 1 || segment.vaddr < 0x00100000 || segment.vaddr + segment.filesz > 0x01a00000)
                 continue;
             word = (unsigned int *)(segment.vaddr & ~3);
             end = (unsigned int *)((segment.vaddr + segment.filesz) & ~3) - 1;
@@ -1827,7 +1818,8 @@ static int start_program(int argc, char *argv[], int control) {
     screen_row(ROW_NOTE, "", COLOUR_DIM, "");
     if (record[1] == P2MC_OK) {
         if (!patch_exit(argv[0]))
-            screen_row(ROW_NOTE, "", COLOUR_DIM, "It has no Exit to be found: if it exits, the console is its own again.");
+            screen_row(ROW_NOTE, "", COLOUR_DIM,
+                       "It has no Exit to be found: if it exits, the console is its own again.");
         sprintf(line, "Running %.56s", last_name);
         screen_row(ROW_NOW, "Now", COLOUR_BUSY, line);
     } else {
@@ -2032,7 +2024,7 @@ static __attribute__((unused)) void run(int control) {
         start_game(count, argv, control);
     else
 #endif
-    if (payload[1] & P2MC_RUN_HAND_OVER)
+        if (payload[1] & P2MC_RUN_HAND_OVER)
         hand_over(count, argv, control);
     else
         start_program(count, argv, control);
@@ -2166,8 +2158,8 @@ static __attribute__((unused)) void describe_end(char *text) { // the self-test'
     if (ended.kind == ENDED_EXITED)
         sprintf(text, "exited with %d", ended.code);
     else if (ended.kind == ENDED_CRASHED)
-        sprintf(text, "crashed: cause 0x%08x at 0x%08x, address 0x%08x, ra 0x%08x", ended.cause,
-                ended.epc, ended.bad_address, ended.registers[31][0]);
+        sprintf(text, "crashed: cause 0x%08x at 0x%08x, address 0x%08x, ra 0x%08x", ended.cause, ended.epc,
+                ended.bad_address, ended.registers[31][0]);
     else if (ended.kind == ENDED_STOPPED)
         sprintf(text, "was stopped");
     else
@@ -2181,8 +2173,8 @@ static unsigned int pads_open; // the controller ports a padman has open, as the
 static __attribute__((unused)) void show_console(int control) {
     static struct p2mc_console console __attribute__((aligned(64)));
     static unsigned int record[16] __attribute__((aligned(64)));
-    static const char *const regions[][2] = {{"J", "Japan"}, {"A", "America"}, {"E", "Europe"},
-                                             {"H", "Asia"},  {"C", "China"}};
+    static const char *const regions[][2] = {
+        {"J", "Japan"}, {"A", "America"}, {"E", "Europe"}, {"H", "Asia"}, {"C", "China"}};
     char text[80], place[24];
     const char *v = console.romver;
     unsigned int prid, fcr0, i;
@@ -2206,8 +2198,8 @@ static __attribute__((unused)) void show_console(int control) {
         for (i = 0; i < sizeof(regions) / sizeof(regions[0]); i++)
             if (v[4] == regions[i][0][0])
                 strcpy(place, regions[i][1]);
-        sprintf(text, "%c.%c%c for %.10s, %.4s-%.2s-%.2s", v[0] == '0' ? v[1] : v[0], v[2], v[3], place, v + 6,
-                v + 10, v + 12);
+        sprintf(text, "%c.%c%c for %.10s, %.4s-%.2s-%.2s", v[0] == '0' ? v[1] : v[0], v[2], v[3], place, v + 6, v + 10,
+                v + 12);
     } else {
         sprintf(text, "Not known");
     }
@@ -2298,8 +2290,7 @@ static void note(const char *text) {
     }
 }
 
-static void try_memory(const char *label, unsigned int address, int width, int count, int write,
-                       unsigned int value) {
+static void try_memory(const char *label, unsigned int address, int width, int count, int write, unsigned int value) {
     struct memory_request *request = (struct memory_request *)UNCACHED_SEG(&memory_request);
     struct memory_reply *reply = (struct memory_reply *)UNCACHED_SEG(&memory_reply);
     char text[160];
@@ -2313,8 +2304,8 @@ static void try_memory(const char *label, unsigned int address, int width, int c
     memcpy(request->data, &value, 4);
     serve_memory();
     memcpy(words, reply->data, reply->length < 16 ? reply->length : 16);
-    sprintf(text, "memory: %s: status %d, %u bytes, %08x %08x %08x %08x", label, reply->status,
-            reply->length, words[0], words[1], words[2], words[3]);
+    sprintf(text, "memory: %s: status %d, %u bytes, %08x %08x %08x %08x", label, reply->status, reply->length, words[0],
+            words[1], words[2], words[3]);
     note(text);
 }
 
@@ -2373,7 +2364,8 @@ static void selftest_sequences(void) {
         add_step(OP_READ, 4, 0xbfc00000), add_step(OP_TIME, 4, 0);
         try_sequence("a delay of 100000 and a read of the ROM, timed", off);
         add_step(OP_WRITE, 4, (unsigned int)target), word(0xbbbb0001);
-        add_step(OP_REPEAT, 0, 3), add_step(OP_READ, 4, (unsigned int)target), add_step(OP_READ, 2, (unsigned int)target + 4), add_step(OP_END, 0, 0);
+        add_step(OP_REPEAT, 0, 3), add_step(OP_READ, 4, (unsigned int)target),
+            add_step(OP_READ, 2, (unsigned int)target + 4), add_step(OP_END, 0, 0);
         add_step(OP_READ, 8, (unsigned int)target + 8);
         try_sequence("a write, three rounds of two reads, a read of 8", off);
         add_step(OP_CALL, 4, (unsigned int)called);
@@ -2381,7 +2373,8 @@ static void selftest_sequences(void) {
         add_step(OP_WAIT, 4, (unsigned int)target), word(50000), word(0xffffffff), word(0x12121212);
         add_step(OP_TIME, 4, 0);
         try_sequence("a call, a wait that's met, one that isn't", off);
-        add_step(OP_READ, 4, (unsigned int)target), add_step(OP_READ, 4, 0x40000000), add_step(OP_READ, 4, (unsigned int)target);
+        add_step(OP_READ, 4, (unsigned int)target), add_step(OP_READ, 4, 0x40000000),
+            add_step(OP_READ, 4, (unsigned int)target);
         try_sequence("a read of nothing in the middle", off);
         add_step(OP_TIME, 4, 0), add_step(OP_DELAY, 0, 30000000), add_step(OP_TIME, 4, 0);
         try_sequence("a tenth of a second", off);
@@ -2401,8 +2394,8 @@ static void selftest_capture(void) {
     memcpy(request->data, &capture, sizeof(capture));
     serve_memory();
     memcpy(answer, reply->data, 16);
-    sprintf(text, "capture: status %d, %u bytes at 0x%08x, %u by %u, format %u", reply->status, answer[1],
-            answer[0], answer[2] & 0xffff, answer[2] >> 16, answer[3]);
+    sprintf(text, "capture: status %d, %u bytes at 0x%08x, %u by %u, format %u", reply->status, answer[1], answer[0],
+            answer[2] & 0xffff, answer[2] >> 16, answer[3]);
     note(text);
     if (reply->status == P2MC_OK) {
         fd = open("host:capture.bin", O_WRONLY | O_CREAT | O_TRUNC);
@@ -2413,7 +2406,9 @@ static void selftest_capture(void) {
 
 static void selftest_display(const char *when) {
     char text[300];
-    sprintf(text, "display %s: watching %d, gave up on %08x, %u writes, mask %04x: PMODE %08x DISPFB1 %08x%08x DISPLAY1 %08x%08x DISPFB2 %08x%08x DISPLAY2 %08x%08x",
+    sprintf(text,
+            "display %s: watching %d, gave up on %08x, %u writes, mask %04x: PMODE %08x DISPFB1 %08x%08x DISPLAY1 "
+            "%08x%08x DISPFB2 %08x%08x DISPLAY2 %08x%08x",
             when, trap_index, trap_gave_up, display.count, display.written, (unsigned int)display.registers[0],
             (unsigned int)(display.registers[7] >> 32), (unsigned int)display.registers[7],
             (unsigned int)(display.registers[8] >> 32), (unsigned int)display.registers[8],
@@ -2440,16 +2435,11 @@ static void selftest_memory(void) {
 
 static void selftest(int was_warm) {
     static char *programs[][3] = {
-        {"host:exit_test.elf", "7", NULL},
-        {"host:crash_test.elf", "tlb", NULL},
-        {"host:crash_test.elf", "address", NULL},
-        {"host:hang_test.elf", "spin", NULL},
-        {"host:display_test.elf", "", NULL},
-        {"host:hang_test.elf", "sleep", NULL},
-        {"host:debug_test.elf", NULL, NULL},
-        {"host:file_test.elf", NULL, NULL},
-        {"host:pad_test.elf", "2", NULL},
-        {"host:exit_test.elf", "0", NULL},
+        {"host:exit_test.elf", "7", NULL},        {"host:crash_test.elf", "tlb", NULL},
+        {"host:crash_test.elf", "address", NULL}, {"host:hang_test.elf", "spin", NULL},
+        {"host:display_test.elf", "", NULL},      {"host:hang_test.elf", "sleep", NULL},
+        {"host:debug_test.elf", NULL, NULL},      {"host:file_test.elf", NULL, NULL},
+        {"host:pad_test.elf", "2", NULL},         {"host:exit_test.elf", "0", NULL},
     };
     char text[400];
 
@@ -2462,7 +2452,9 @@ static void selftest(int was_warm) {
             selftest_display("of the program");
             display = now;
         }
-        sprintf(text, "capture beside it: status %d; trouble %u: D_CTRL %08x D_ENABLER %08x D1_CHCR %08x GIF_STAT before %08x VIF1_STAT %08x GS_CSR %08x GIF_STAT %08x",
+        sprintf(text,
+                "capture beside it: status %d; trouble %u: D_CTRL %08x D_ENABLER %08x D1_CHCR %08x GIF_STAT before "
+                "%08x VIF1_STAT %08x GS_CSR %08x GIF_STAT %08x",
                 selftest_capture_status, capture_trouble[0], capture_trouble[1], capture_trouble[2], capture_trouble[3],
                 capture_trouble[4], capture_trouble[5], capture_trouble[6], capture_trouble[7]);
         note(text);
@@ -2535,7 +2527,8 @@ int main(int argc, char *argv[]) {
     SifAddCmdHandler(SIF_EXEC, on_exec, NULL);
     FlushCache(0); // nothing of exec_buffer is left in the cache to be written over the IOP's
 #ifndef SELFTEST
-    SMFLG = FLAG_STOP | FLAG_RESET | FLAG_REQUEST | FLAG_REBOOT; // nothing asked of an earlier program is meant for this one
+    SMFLG = FLAG_STOP | FLAG_RESET | FLAG_REQUEST |
+            FLAG_REBOOT; // nothing asked of an earlier program is meant for this one
     // The resident is there before anything is asked of the IOP, which may not answer: a
     // padman asked to close a port, a module that doesn't load. Its thread comes before this
     // one, so RESET starts the loader afresh wherever this one is waiting.

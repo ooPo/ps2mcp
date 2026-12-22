@@ -52,7 +52,8 @@ static int list(const char *folder) {
         struct stat about;
         snprintf(path, sizeof(path), "%s%s%s", folder, folder[strlen(folder) - 1] == '/' ? "" : "/", entry->d_name);
         if (stat(path, &about) == 0)
-            printf("card_copy:   %-32s %8u bytes%s\n", entry->d_name, (unsigned int)about.st_size, S_ISDIR(about.st_mode) ? ", a folder" : "");
+            printf("card_copy:   %-32s %8u bytes%s\n", entry->d_name, (unsigned int)about.st_size,
+                   S_ISDIR(about.st_mode) ? ", a folder" : "");
         else
             printf("card_copy:   %-32s\n", entry->d_name);
         count++;
@@ -75,7 +76,8 @@ int main(int argc, char *argv[]) {
             closedir(dir);
         } else {
             printf("card_copy: the card isn't reached: loading the ROM's modules for it\n");
-            printf("card_copy: SIO2MAN %d, MCMAN %d\n", SifLoadModule("rom0:SIO2MAN", 0, NULL), SifLoadModule("rom0:MCMAN", 0, NULL));
+            printf("card_copy: SIO2MAN %d, MCMAN %d\n", SifLoadModule("rom0:SIO2MAN", 0, NULL),
+                   SifLoadModule("rom0:MCMAN", 0, NULL));
         }
     }
     if (!strcmp(argv[1], "list"))

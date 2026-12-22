@@ -20,7 +20,7 @@
 
 enum { VBLANK = 2, UNDER = 0x000F0000, ABOVE = 0x01800000, MARK = 0x4B454550 };
 
-extern void* _gp;
+extern void *_gp;
 extern void __start(void);
 
 // Kept from one run to the next: in data, which the start-up code doesn't clear
@@ -28,7 +28,7 @@ int run = 1;
 volatile int ticks = 1;
 int handler_number = -1;
 char argument_0[] = "keep";
-char* arguments[2] = {argument_0, 0};
+char *arguments[2] = {argument_0, 0};
 
 static int tick(int cause) {
     (void)cause;
@@ -52,8 +52,8 @@ static int counted(void) {
 }
 
 int main(void) {
-    volatile unsigned* under = (volatile unsigned*)UNDER;
-    volatile unsigned* above = (volatile unsigned*)ABOVE;
+    volatile unsigned *under = (volatile unsigned *)UNDER;
+    volatile unsigned *above = (volatile unsigned *)ABOVE;
     if (run == 1) {
         handler_number = AddIntcHandler(VBLANK, tick, 0);
         EnableIntc(VBLANK);
@@ -71,7 +71,7 @@ int main(void) {
     }
     ++run;
     // Run 2 is started plainly; runs 3 and 4 through the instructions that add the handler
-    ExecPS2(run == 2 ? (void*)__start : (void*)resident_start, &_gp, 1, arguments);
+    ExecPS2(run == 2 ? (void *)__start : (void *)resident_start, &_gp, 1, arguments);
     printf("keep: ExecPS2 came back\n");
     return 0;
 }

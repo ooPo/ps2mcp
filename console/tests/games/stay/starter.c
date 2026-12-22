@@ -20,8 +20,8 @@ extern unsigned char answer_irx[];
 extern unsigned int size_answer_irx;
 
 int main(void) {
-    static const char* const addresses[3] = {"192.168.0.10", "255.255.255.0", "192.168.0.1"};
-    const char* problem = game_check(NULL);
+    static const char *const addresses[3] = {"192.168.0.10", "255.255.255.0", "192.168.0.1"};
+    const char *problem = game_check(NULL);
     if (problem) {
         printf("starter: %s\n", problem);
         SleepThread();

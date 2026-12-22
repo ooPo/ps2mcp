@@ -35,7 +35,7 @@
 #define ROW_NETWORK 20
 #define ROW_LAST 22
 #define ROW_NOW 24
-#define ROW_NOTE 26 // a word about the program that's running, when there is one
+#define ROW_NOTE 26      // a word about the program that's running, when there is one
 #define COLUMN_SECOND 46 // the console's second column: its labels, and what they say
 #define COLUMN_SECOND_VALUE 53
 #define COLUMN_LABEL 3
@@ -62,8 +62,8 @@ static void gif_registers(int count) {
 
 static void screen_rectangle(int x, int y, int width, int height, unsigned int colour) {
     gif_registers(4);
-    gif_put(6, 0x00);                                                    // PRIM: a sprite
-    gif_put(colour | 0x80000000u | 0x3f800000ull << 32, 0x01);           // RGBAQ
+    gif_put(6, 0x00);                                                                 // PRIM: a sprite
+    gif_put(colour | 0x80000000u | 0x3f800000ull << 32, 0x01);                        // RGBAQ
     gif_put((unsigned long long)(x << 4) | (unsigned long long)(y << 4) << 16, 0x05); // XYZ2
     gif_put((unsigned long long)((x + width) << 4) | (unsigned long long)((y + height) << 4) << 16, 0x05);
 }
@@ -73,13 +73,13 @@ static void screen_backdrop(void) {
     unsigned int i;
 
     gif_registers(7);
-    gif_put(1, 0x1a);                                // PRMODECONT: PRIM says how to draw
-    gif_put(10ull << 16, 0x4c);                      // FRAME_1: at the start, 640 wide, 32 bits
-    gif_put(1ull << 32, 0x4e);                       // ZBUF_1: no depth written
-    gif_put(0x30000, 0x47);                          // TEST_1: every pixel passes
-    gif_put(0, 0x18);                                // XYOFFSET_1
-    gif_put(639ull << 16 | 447ull << 48, 0x40);      // SCISSOR_1
-    gif_put(1, 0x46);                                // COLCLAMP
+    gif_put(1, 0x1a);                           // PRMODECONT: PRIM says how to draw
+    gif_put(10ull << 16, 0x4c);                 // FRAME_1: at the start, 640 wide, 32 bits
+    gif_put(1ull << 32, 0x4e);                  // ZBUF_1: no depth written
+    gif_put(0x30000, 0x47);                     // TEST_1: every pixel passes
+    gif_put(0, 0x18);                           // XYOFFSET_1
+    gif_put(639ull << 16 | 447ull << 48, 0x40); // SCISSOR_1
+    gif_put(1, 0x46);                           // COLCLAMP
 
     screen_rectangle(0, 0, 640, 448, ICON_BACKGROUND);
     // A pixel of the icon is 8 of memory across and 4 down: square, on the television.

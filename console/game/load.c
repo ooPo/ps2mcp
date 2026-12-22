@@ -28,11 +28,11 @@ static struct Program program __attribute__((aligned(64)));
 static struct Arguments kept;
 extern u32 stay_entry[];
 
-void stay_keep(const char* name, s32 count, char** arguments) {
+void stay_keep(const char *name, s32 count, char **arguments) {
     u32 used = 0;
     kept.count = 0;
     for (s32 i = -1; i < count && kept.count < 16; ++i) {
-        const char* text = i < 0 ? name : arguments[i];
+        const char *text = i < 0 ? name : arguments[i];
         u32 length = 0;
         while (text[length]) {
             ++length;
@@ -49,14 +49,14 @@ void stay_keep(const char* name, s32 count, char** arguments) {
 
 static void restart_iop(void) {
     static const char how[] = "rom0:UDNL rom0:EELOADCNF";
-    u32* packet = AROUND_THE_CACHE(out);
+    u32 *packet = AROUND_THE_CACHE(out);
     for (u32 i = 4; i < 26; ++i) {
         packet[i] = 0;
     }
     packet[4] = sizeof how; // Its length, with its end
     packet[5] = 0;          // The mode
     for (u32 i = 0; i < sizeof how; ++i) {
-        ((char*)&packet[6])[i] = how[i];
+        ((char *)&packet[6])[i] = how[i];
     }
     sys(K_SifSetReg, IOP_FLAGS, LINK_UP | COMMANDS_UP | STARTED, 0, 0);
     send(RESET, 0, 22, 0, 0, 0);
@@ -65,7 +65,7 @@ static void restart_iop(void) {
 }
 
 // The file's program is put in memory by the IOP's loading service. Where it starts, or 0.
-static u32 load(const char* name, u32* gp) {
+static u32 load(const char *name, u32 *gp) {
     // Asked for until it's there: the IOP says it's started before its list of modules
     // has reached the loading service
     u32 buffer, server = 0;
@@ -76,7 +76,7 @@ static u32 load(const char* name, u32* gp) {
     if (!server) {
         return 0;
     }
-    struct Program* asked = (struct Program*)((u32)&program | 0x20000000);
+    struct Program *asked = (struct Program *)((u32)&program | 0x20000000);
     asked->entry = asked->gp = 0;
     u32 at = 0;
     for (; at < sizeof asked->name - 1 && name[at]; ++at) {
@@ -88,7 +88,7 @@ static u32 load(const char* name, u32* gp) {
     for (at = 0; at < sizeof asked->part; ++at) {
         asked->part[at] = at < 3 ? "all"[at] : 0;
     }
-    const u32* result = call(server, buffer, LOAD_PROGRAM, &program, sizeof program, 8);
+    const u32 *result = call(server, buffer, LOAD_PROGRAM, &program, sizeof program, 8);
     *gp = result[1];
     return result[0];
 }
@@ -97,10 +97,10 @@ void stay_stage_main(void) {
     say("stay: the game asks for a program by LoadExecPS2, and the part starts it: ");
     say(kept.count > 0 ? kept.text[0] : "(none)");
     say("\n");
-    for (volatile u32* at = (volatile u32*)0x00100000; at < (volatile u32*)0x02000000; ++at) {
+    for (volatile u32 *at = (volatile u32 *)0x00100000; at < (volatile u32 *)0x02000000; ++at) {
         *at = 0;
     }
-    for (volatile u32* at = (volatile u32*)0x70000000; at < (volatile u32*)0x70004000; ++at) {
+    for (volatile u32 *at = (volatile u32 *)0x70000000; at < (volatile u32 *)0x70004000; ++at) {
         *at = 0;
     }
     restart_iop();

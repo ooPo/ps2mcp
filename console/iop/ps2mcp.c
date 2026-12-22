@@ -131,8 +131,8 @@ static int transmit(int sock, const void *from, int size) {
 }
 
 // Sends a frame whose payload is in up to two pieces. Any thread may; one at a time.
-static int send_frame(int type, int flags, unsigned int id, const void *first, int first_size,
-                      const void *second, int second_size) {
+static int send_frame(int type, int flags, unsigned int id, const void *first, int first_size, const void *second,
+                      int second_size) {
     struct p2mc_header header;
     int sock, failed;
 
@@ -143,8 +143,7 @@ static int send_frame(int type, int flags, unsigned int id, const void *first, i
     header.flags = flags;
     header.id = id;
     header.length = first_size + second_size;
-    failed = sock < 0 || transmit(sock, &header, sizeof(header)) ||
-             (first_size && transmit(sock, first, first_size)) ||
+    failed = sock < 0 || transmit(sock, &header, sizeof(header)) || (first_size && transmit(sock, first, first_size)) ||
              (second_size && transmit(sock, second, second_size));
     SignalSema(send_lock);
     return failed ? -1 : 0;
@@ -162,8 +161,8 @@ static int call_capacity, call_status, call_length;
 
 // Returns the length of the reply's body, of which up to `capacity` bytes are in `out`, or a
 // status below zero.
-static int host_call(int type, const void *head, int head_size, const void *data, int data_size,
-                     void *out, int capacity) {
+static int host_call(int type, const void *head, int head_size, const void *data, int data_size, void *out,
+                     int capacity) {
     int result;
     if (link < 0)
         return P2MC_IO;
@@ -378,10 +377,9 @@ static int device_no() {
 }
 
 static iop_device_ops_t tty_ops = {
-    (void *)device_ok, (void *)device_ok, (void *)device_no, (void *)device_ok, (void *)device_ok,
-    (void *)device_no, tty_write,         (void *)device_no, (void *)device_no, (void *)device_no,
+    (void *)device_ok, (void *)device_ok, (void *)device_no, (void *)device_ok, (void *)device_ok, (void *)device_no,
+    tty_write,         (void *)device_no, (void *)device_no, (void *)device_no, (void *)device_no, (void *)device_no,
     (void *)device_no, (void *)device_no, (void *)device_no, (void *)device_no, (void *)device_no,
-    (void *)device_no, (void *)device_no,
 };
 
 static iop_device_t tty_device = {"tty", IOP_DT_CHAR | IOP_DT_CONS, 1, "ps2mcp's console", &tty_ops};
@@ -391,8 +389,7 @@ static iop_device_t tty_device = {"tty", IOP_DT_CHAR | IOP_DT_CONS, 1, "ps2mcp's
 
 static int host_open(iop_file_t *file, const char *name, int flags) {
     // The IOP's flags: 1 to read, 2 to write, 0x100 to append, 0x200 to create, 0x400 to empty.
-    unsigned int ours = (flags & 3) | (flags & 0x100 ? 4 : 0) | (flags & 0x200 ? 8 : 0) |
-                        (flags & 0x400 ? 16 : 0);
+    unsigned int ours = (flags & 3) | (flags & 0x100 ? 4 : 0) | (flags & 0x200 ? 8 : 0) | (flags & 0x400 ? 16 : 0);
     int fd;
     int result = host_call(P2MC_FILE_OPEN, &ours, 4, name, strlen(name) + 1, &fd, 4);
     if (result != 4)
@@ -447,10 +444,9 @@ static int host_lseek(iop_file_t *file, int offset, int whence) {
 }
 
 static iop_device_ops_t host_ops = {
-    (void *)device_ok, (void *)device_ok, (void *)device_no, host_open,         host_close,
-    host_read,         host_write,        host_lseek,        (void *)device_no, (void *)device_no,
+    (void *)device_ok, (void *)device_ok, (void *)device_no, host_open,         host_close,        host_read,
+    host_write,        host_lseek,        (void *)device_no, (void *)device_no, (void *)device_no, (void *)device_no,
     (void *)device_no, (void *)device_no, (void *)device_no, (void *)device_no, (void *)device_no,
-    (void *)device_no, (void *)device_no,
 };
 
 static iop_device_t host_device = {"host", IOP_DT_FS, 1, "the host's files", &host_ops};
@@ -480,9 +476,9 @@ struct ended {
 
 static int exec_done;
 static volatile int exec_status;
-static volatile int ee_idle; // the loader is there, waiting to be given a program
+static volatile int ee_idle;      // the loader is there, waiting to be given a program
 static volatile int reset_wanted; // 1 a RESET, 2 one that's a reboot
-static volatile int run_busy; // a RUN is with the runner, unanswered
+static volatile int run_busy;     // a RUN is with the runner, unanswered
 
 // The loader is back. The host is told how the program ended, after the last of what it
 // printed, unless it was the host that stopped it.
@@ -505,8 +501,8 @@ static void program_ended(const struct ended *ended, int size) {
         exception.epc = ended->epc;
         exception.bad_address = ended->bad_address;
         exception.status = ended->status;
-        send_frame(P2MC_EXCEPTION, P2MC_FLAG_EVENT, 0, &exception, sizeof(exception),
-                   ended->registers, sizeof(ended->registers));
+        send_frame(P2MC_EXCEPTION, P2MC_FLAG_EVENT, 0, &exception, sizeof(exception), ended->registers,
+                   sizeof(ended->registers));
     }
     ee_idle = 1;
 }
@@ -612,10 +608,9 @@ static int control_read(iop_file_t *file, void *data, int size) {
 }
 
 static iop_device_ops_t control_ops = {
-    (void *)device_ok, (void *)device_ok, (void *)device_no, (void *)device_ok, (void *)device_ok,
-    control_read,      control_write,     (void *)device_no, (void *)device_no, (void *)device_no,
+    (void *)device_ok, (void *)device_ok, (void *)device_no, (void *)device_ok, (void *)device_ok, control_read,
+    control_write,     (void *)device_no, (void *)device_no, (void *)device_no, (void *)device_no, (void *)device_no,
     (void *)device_no, (void *)device_no, (void *)device_no, (void *)device_no, (void *)device_no,
-    (void *)device_no, (void *)device_no,
 };
 
 static iop_device_t control_device = {"ps2mcp", IOP_DT_CHAR, 1, "the loader's word", &control_ops};
@@ -724,16 +719,16 @@ static volatile unsigned int ee_done[4] __attribute__((aligned(16)));
 
 #define EE_READ 0
 #define EE_WRITE 1
-#define EE_DISPLAY 4 // the answer is the display's registers as the program has written them
-#define EE_DEBUG 5 // the debugger's: the memory header's address is what to do, its count an argument
-#define EE_CAPTURE 3 // the data is the rectangle of the GS's memory wanted; the answer is where it was put
+#define EE_DISPLAY 4  // the answer is the display's registers as the program has written them
+#define EE_DEBUG 5    // the debugger's: the memory header's address is what to do, its count an argument
+#define EE_CAPTURE 3  // the data is the rectangle of the GS's memory wanted; the answer is where it was put
 #define EE_SEQUENCE 2 // the data is a SEQUENCE's payload, and the answer's a body whatever the status
 
 static int failed_body; // how much of reply.body goes with a status that isn't OK
 
 // Has the resident do what's asked, and waits `seconds` for its answer.
-static int ee_ask(int what, const struct p2mc_memory *memory, void *data, int data_length,
-                  unsigned char *out, int seconds) {
+static int ee_ask(int what, const struct p2mc_memory *memory, void *data, int data_length, unsigned char *out,
+                  int seconds) {
     static unsigned int sequence;
     SifDmaTransfer_t transfers[2];
     int state, id, i, count = 1;
@@ -874,7 +869,7 @@ static void sequence_setup(void) {
     int timer = AllocHardTimer(1 /* the system clock */, 32, 1);
     int code = timer > 0 ? GetHardTimerIntrCode(timer) : -1;
     if (code < 14 || code > 16)
-        return; // none to be had: sequences for the IOP are refused
+        return;             // none to be had: sequences for the IOP are refused
     SetTimerMode(timer, 0); // counting freely, interrupting nobody
     sequence_clock = (volatile unsigned int *)(0xbf801480 + 0x10 * (code - 14));
 }
@@ -893,8 +888,8 @@ static inline unsigned int read_once(unsigned int address, unsigned int width) {
 
 // Runs the steps, with results into `results`. How far it got is left in sequence_done and
 // sequence_length whatever the status.
-static int sequence_run(const unsigned char *steps, unsigned int size, unsigned int limit,
-                        int interrupts_off, unsigned char *results) {
+static int sequence_run(const unsigned char *steps, unsigned int size, unsigned int limit, int interrupts_off,
+                        unsigned char *results) {
     struct {
         unsigned int at, count;
     } loops[3];
@@ -1030,8 +1025,7 @@ static int sequence_run(const unsigned char *steps, unsigned int size, unsigned 
 // Answers a SEQUENCE for the IOP: the reply's body, or a status with failed_body set.
 static int iop_sequence(int length) {
     unsigned int *counts = (unsigned int *)reply.body;
-    int status = sequence_run(request + 8, length - 8, unaligned_word(request + 4), request[1] & 1,
-                              reply.body + 8);
+    int status = sequence_run(request + 8, length - 8, unaligned_word(request + 4), request[1] & 1, reply.body + 8);
     if (status == P2MC_UNSUPPORTED)
         return status;
     counts[0] = sequence_done;
@@ -1246,14 +1240,19 @@ static int answer(int type, int length) {
         // Beside a game the EE's side is the part that stays, which reads and writes memory
         // and does nothing else yet
 #ifdef GAME
-        words[2] = (ee_memory ? P2MC_CAP_MEMORY_EE | P2MC_CAP_DEBUG | P2MC_CAP_REBOOT : 0) | P2MC_CAP_PAD | P2MC_CAP_MEMORY_IOP | P2MC_CAP_LIVE |
+        words[2] = (ee_memory ? P2MC_CAP_MEMORY_EE | P2MC_CAP_DEBUG | P2MC_CAP_REBOOT : 0) | P2MC_CAP_PAD |
+                   P2MC_CAP_MEMORY_IOP | P2MC_CAP_LIVE |
 #else
-        words[2] = (ee_memory ? P2MC_CAP_MEMORY_EE | P2MC_CAP_SEQUENCE | P2MC_CAP_CALL | P2MC_CAP_SCREENSHOT | P2MC_CAP_DISPLAY | P2MC_CAP_DEBUG : 0) | P2MC_CAP_PAD | P2MC_CAP_MEMORY_IOP | P2MC_CAP_LIVE |
+        words[2] = (ee_memory ? P2MC_CAP_MEMORY_EE | P2MC_CAP_SEQUENCE | P2MC_CAP_CALL | P2MC_CAP_SCREENSHOT |
+                                    P2MC_CAP_DISPLAY | P2MC_CAP_DEBUG
+                              : 0) |
+                   P2MC_CAP_PAD | P2MC_CAP_MEMORY_IOP | P2MC_CAP_LIVE |
 #endif
 #ifndef GAME
                    P2MC_CAP_RUN_IOP | P2MC_CAP_RUN_EE | P2MC_CAP_HOST_FILES |
 #endif
-                   P2MC_CAP_RESET | (ee_buffer ? P2MC_CAP_HAND_OVER | P2MC_CAP_REBOOT | P2MC_CAP_GAME : 0) | (sequence_clock ? P2MC_CAP_SEQUENCE_IOP : 0);
+                   P2MC_CAP_RESET | (ee_buffer ? P2MC_CAP_HAND_OVER | P2MC_CAP_REBOOT | P2MC_CAP_GAME : 0) |
+                   (sequence_clock ? P2MC_CAP_SEQUENCE_IOP : 0);
         words[3] = 0;
         console_gather();
         return 16 + sprintf((char *)reply.body + 16,
@@ -1265,10 +1264,9 @@ static int answer(int type, int length) {
                             "mode=game\n" // beside a game, with what the part that stays does of the EE's side
 #endif
                             ,
-                            processor_id(), (unsigned int)QueryMemSize(), MAX_PAYLOAD, console.model,
-                            console.romver, console.drive[0], console.drive[1], console.drive[2],
-                            ee_says[0], ee_says[1], ee_says[2], ee_says[3],
-                            (unsigned int)QueryTotalFreeMemSize(), (unsigned int)QueryMaxFreeMemSize(),
+                            processor_id(), (unsigned int)QueryMemSize(), MAX_PAYLOAD, console.model, console.romver,
+                            console.drive[0], console.drive[1], console.drive[2], ee_says[0], ee_says[1], ee_says[2],
+                            ee_says[3], (unsigned int)QueryTotalFreeMemSize(), (unsigned int)QueryMaxFreeMemSize(),
 #ifdef GAME
                             "program=running\n"); // the game, which a halt holds
 #else
@@ -1408,16 +1406,14 @@ static void serve(int sock) {
                 if (result < 0 && failed_body) {
                     // A sequence that failed part way: its status, and what it got to.
                     reply.status = result;
-                    if (send_frame(header.type, P2MC_FLAG_REPLY, header.id, &reply, 4 + failed_body,
-                                   NULL, 0))
+                    if (send_frame(header.type, P2MC_FLAG_REPLY, header.id, &reply, 4 + failed_body, NULL, 0))
                         return;
                     continue;
                 }
             }
         }
         reply.status = result < 0 ? result : P2MC_OK;
-        if (send_frame(header.type, P2MC_FLAG_REPLY, header.id, &reply, 4 + (result > 0 ? result : 0),
-                       NULL, 0))
+        if (send_frame(header.type, P2MC_FLAG_REPLY, header.id, &reply, 4 + (result > 0 ? result : 0), NULL, 0))
             return;
         if (reset_wanted) {
             // The resident on the EE starts the loader as it first started, which resets the
@@ -1616,8 +1612,8 @@ int _start(int argc, char *argv[]) {
     AddDrv(&control_device);
 
     if (start_thread(listener, 0x40, 0x2000) < 0 || start_thread(server, 0x40, 0x2000) < 0 ||
-        start_thread(runner, 0x48, 0x4000) < 0 ||
-        start_thread(talker, 0x44, 0x1000) < 0 || start_thread(watcher, 0x46, 0x1000) < 0)
+        start_thread(runner, 0x48, 0x4000) < 0 || start_thread(talker, 0x44, 0x1000) < 0 ||
+        start_thread(watcher, 0x46, 0x1000) < 0)
         return MODULE_NO_RESIDENT_END;
     return MODULE_RESIDENT_END;
 }

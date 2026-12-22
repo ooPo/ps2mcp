@@ -12,8 +12,8 @@ int main(int argc, char *argv[]) {
     setbuf(stdout, NULL);
     memset(&status, 0, sizeof(status));
     ReferThreadStatus(GetThreadId(), &status);
-    printf("hang_test: thread %d of priority %d, about to %s for ever\n", GetThreadId(),
-           status.current_priority, argc > 1 ? argv[1] : "spin");
+    printf("hang_test: thread %d of priority %d, about to %s for ever\n", GetThreadId(), status.current_priority,
+           argc > 1 ? argv[1] : "spin");
     if (argc > 1 && !strcmp(argv[1], "sleep"))
         SleepThread();
     for (;;)

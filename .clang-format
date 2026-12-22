@@ -1,0 +1,10 @@
+# How the C for the console is laid out. scripts/check holds the sources to it.
+BasedOnStyle: LLVM
+IndentWidth: 4
+ColumnLimit: 120
+# The order of the includes is left as written: PS2SDK's headers lean on one another.
+SortIncludes: Never
+AllowShortFunctionsOnASingleLine: None
+# A long comment is left as it was written.
+ReflowComments: false
+BreakBeforeInlineASMColon: Never

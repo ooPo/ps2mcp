@@ -9,6 +9,7 @@ typedef unsigned char u8;
 typedef unsigned short u16;
 typedef unsigned int u32;
 
+// clang-format off
 enum {
     ETHERNET = 14, IP = 20, TCP = 20,
     TYPE_IP = 0x0800, TYPE_ARP = 0x0806,
@@ -21,6 +22,7 @@ enum {
     LINGER = 3000,                          // Milliseconds a connection hung up has to finish closing
     LISTENING = 0, ANSWERED = 1, CONNECTED = 2,
 };
+// clang-format on
 
 static struct {
     u8 mac[6], address[4];
@@ -29,8 +31,8 @@ static struct {
 
     // The connection
     u8 state;
-    u8 open, lost;                // As what uses it sees it
-    u8 they_closed;               // Their FIN has come
+    u8 open, lost;  // As what uses it sees it
+    u8 they_closed; // Their FIN has come
     u8 closing, fin_sent, fin_acknowledged;
     u8 their_mac[6], their_address[4];
     u16 their_port, their_segment;
@@ -44,18 +46,26 @@ static struct {
     u32 received_in, received_out, to_send_in, to_send_out;
 } net;
 
-static u16 get16(const u8* at) { return (u16)(at[0] << 8 | at[1]); }
-static u32 get32(const u8* at) { return (u32)at[0] << 24 | (u32)at[1] << 16 | (u32)at[2] << 8 | at[3]; }
-static void put16(u8* at, u32 value) { at[0] = (u8)(value >> 8), at[1] = (u8)value; }
-static void put32(u8* at, u32 value) { put16(at, value >> 16), put16(at + 2, value); }
+static u16 get16(const u8 *at) {
+    return (u16)(at[0] << 8 | at[1]);
+}
+static u32 get32(const u8 *at) {
+    return (u32)at[0] << 24 | (u32)at[1] << 16 | (u32)at[2] << 8 | at[3];
+}
+static void put16(u8 *at, u32 value) {
+    at[0] = (u8)(value >> 8), at[1] = (u8)value;
+}
+static void put32(u8 *at, u32 value) {
+    put16(at, value >> 16), put16(at + 2, value);
+}
 
-static void copy(u8* to, const u8* from, u32 size) {
+static void copy(u8 *to, const u8 *from, u32 size) {
     while (size--) {
         *to++ = *from++;
     }
 }
 
-static int same(const u8* a, const u8* b, u32 size) {
+static int same(const u8 *a, const u8 *b, u32 size) {
     while (size--) {
         if (*a++ != *b++) {
             return 0;
@@ -65,7 +75,7 @@ static int same(const u8* a, const u8* b, u32 size) {
 }
 
 // The Internet's sum over some bytes, carried on from `sum`
-static u32 add_up(const u8* at, u32 size, u32 sum) {
+static u32 add_up(const u8 *at, u32 size, u32 sum) {
     for (; size > 1; at += 2, size -= 2) {
         sum += get16(at);
     }
@@ -82,14 +92,16 @@ static u16 fold(u32 sum) {
     return (u16)~sum;
 }
 
-static u32 window(void) { return NET_RECEIVED - (net.received_in - net.received_out); }
+static u32 window(void) {
+    return NET_RECEIVED - (net.received_in - net.received_out);
+}
 
 // ---------------------------------------------------------------------------------------
 // Frames out.
 
 // An Ethernet header and an IP header for `size` bytes after them, to an address
-static void headers(u8* frame, const u8* to_mac, const u8* to_address, u32 protocol, u32 size) {
-    u8* ip = frame + ETHERNET;
+static void headers(u8 *frame, const u8 *to_mac, const u8 *to_address, u32 protocol, u32 size) {
+    u8 *ip = frame + ETHERNET;
     copy(frame, to_mac, 6);
     copy(frame + 6, net.mac, 6);
     put16(frame + 12, TYPE_IP);
@@ -107,14 +119,14 @@ static void headers(u8* frame, const u8* to_mac, const u8* to_address, u32 proto
 // A segment: its flags, its number, and bytes of what's to send from `offset` past the
 // first unacknowledged. With SYN it says the most a segment may carry. Returns whether
 // there was a frame to send it in.
-static int segment_to(const u8* to_mac, const u8* to_address, u32 to_port, u32 flags, u32 number, u32 acknowledges,
+static int segment_to(const u8 *to_mac, const u8 *to_address, u32 to_port, u32 flags, u32 number, u32 acknowledges,
                       u32 offset, u32 size) {
-    u8* frame = net_frame_to_send();
+    u8 *frame = net_frame_to_send();
     if (!frame) {
         return 0;
     }
     const u32 header = flags & SYN ? TCP + 4 : TCP;
-    u8* tcp = frame + ETHERNET + IP;
+    u8 *tcp = frame + ETHERNET + IP;
     headers(frame, to_mac, to_address, PROTOCOL_TCP, header + size);
     put16(tcp, net.port);
     put16(tcp + 2, to_port);
@@ -141,7 +153,9 @@ static int segment(u32 flags, u32 number, u32 offset, u32 size) {
     return segment_to(net.their_mac, net.their_address, net.their_port, flags, number, net.expected, offset, size);
 }
 
-static void acknowledge(void) { segment(ACK, net.next, 0, 0); }
+static void acknowledge(void) {
+    segment(ACK, net.next, 0, 0);
+}
 
 // Sends what there's room at the other end for. `probe` lets one byte go to a window
 // that's shut, to learn when it opens.
@@ -192,19 +206,21 @@ static void forget(int lost) {
     net_changed();
 }
 
-static void reset_them(void) { segment(RST | ACK, net.next, 0, 0); }
+static void reset_them(void) {
+    segment(RST | ACK, net.next, 0, 0);
+}
 
 // ---------------------------------------------------------------------------------------
 // Frames in.
 
-static void arp(const u8* frame, u32 length) {
-    const u8* in = frame + ETHERNET;
+static void arp(const u8 *frame, u32 length) {
+    const u8 *in = frame + ETHERNET;
     // A request, for an IPv4 address on Ethernet, and the address is ours
     if (length < ETHERNET + 28 || get16(in) != 1 || get16(in + 2) != TYPE_IP || in[4] != 6 || in[5] != 4 ||
         get16(in + 6) != 1 || !same(in + 24, net.address, 4)) {
         return;
     }
-    u8* out = net_frame_to_send();
+    u8 *out = net_frame_to_send();
     if (!out) {
         return;
     }
@@ -220,7 +236,7 @@ static void arp(const u8* frame, u32 length) {
 }
 
 void net_announce(void) {
-    u8* out = net_frame_to_send();
+    u8 *out = net_frame_to_send();
     if (!out) {
         return;
     }
@@ -240,16 +256,16 @@ void net_announce(void) {
     net_send(out, ETHERNET + 28);
 }
 
-static void echo(const u8* frame, const u8* ip, const u8* in, u32 size) {
+static void echo(const u8 *frame, const u8 *ip, const u8 *in, u32 size) {
     if (size < 8 || in[0] != 8 || fold(add_up(in, size, 0)) != 0) {
         return;
     }
-    u8* out = net_frame_to_send();
+    u8 *out = net_frame_to_send();
     if (!out) {
         return;
     }
     headers(out, frame + 6, ip + 12, ICMP, size);
-    u8* icmp = out + ETHERNET + IP;
+    u8 *icmp = out + ETHERNET + IP;
     copy(icmp, in, size);
     icmp[0] = 0;
     put16(icmp + 2, 0);
@@ -258,7 +274,7 @@ static void echo(const u8* frame, const u8* ip, const u8* in, u32 size) {
 }
 
 // A segment that belongs to no connection is answered with a reset, as TCP has it
-static void refuse(const u8* frame, const u8* ip, const u8* in, u32 flags, u32 data) {
+static void refuse(const u8 *frame, const u8 *ip, const u8 *in, u32 flags, u32 data) {
     if (flags & RST) {
         return;
     }
@@ -270,7 +286,7 @@ static void refuse(const u8* frame, const u8* ip, const u8* in, u32 flags, u32 d
     }
 }
 
-static void tcp(const u8* frame, const u8* ip, const u8* in, u32 size) {
+static void tcp(const u8 *frame, const u8 *ip, const u8 *in, u32 size) {
     if (size < TCP || fold(add_up(in, size, add_up(ip + 12, 8, PROTOCOL_TCP + size))) != 0) {
         return;
     }
@@ -278,7 +294,7 @@ static void tcp(const u8* frame, const u8* ip, const u8* in, u32 size) {
     if (header < TCP || header > size || get16(in + 2) != net.port) {
         return;
     }
-    const u8* bytes = in + header;
+    const u8 *bytes = in + header;
     u32 data = size - header;
     const int theirs = net.state != LISTENING && same(ip + 12, net.their_address, 4) && get16(in) == net.their_port;
 
@@ -416,7 +432,7 @@ static void tcp(const u8* frame, const u8* ip, const u8* in, u32 size) {
     }
 }
 
-void net_frame(const unsigned char* frame, unsigned length) {
+void net_frame(const unsigned char *frame, unsigned length) {
     if (length < ETHERNET + IP) {
         return;
     }
@@ -425,7 +441,7 @@ void net_frame(const unsigned char* frame, unsigned length) {
         arp(frame, length);
         return;
     }
-    const u8* ip = frame + ETHERNET;
+    const u8 *ip = frame + ETHERNET;
     const u32 header = (u32)(ip[0] & 15) * 4, total = get16(ip + 2);
     // IPv4, whole, to us, and all of it there
     if (type != TYPE_IP || ip[0] >> 4 != 4 || header < IP || total < header || total > length - ETHERNET ||
@@ -473,7 +489,7 @@ void net_time(unsigned now) {
 
 void net_start(void) {
     for (u32 i = 0; i < sizeof net; ++i) {
-        ((u8*)&net)[i] = 0;
+        ((u8 *)&net)[i] = 0;
     }
 }
 
@@ -484,18 +500,24 @@ void net_is(const unsigned char mac[6], const unsigned char address[4], unsigned
     net.first += get32(mac + 2);
 }
 
-int net_takes(void) { return net.state == CONNECTED && net.open && !net.closing; }
+int net_takes(void) {
+    return net.state == CONNECTED && net.open && !net.closing;
+}
 
-int net_open(void) { return net.open; }
-int net_lost(void) { return net.lost; }
+int net_open(void) {
+    return net.open;
+}
+int net_lost(void) {
+    return net.lost;
+}
 int net_ended(void) {
     return net.open && net.received_in == net.received_out && (net.they_closed || net.state != CONNECTED);
 }
 
-unsigned net_take(void* to, unsigned most) {
+unsigned net_take(void *to, unsigned most) {
     const u32 before = window(), there = net.received_in - net.received_out, taken = most < there ? most : there;
     for (u32 i = 0; i < taken; ++i) {
-        ((u8*)to)[i] = net.received[(net.received_out + i) % NET_RECEIVED];
+        ((u8 *)to)[i] = net.received[(net.received_out + i) % NET_RECEIVED];
     }
     net.received_out += taken;
     // The other end is told when a window too small for a segment has become room for one
@@ -505,13 +527,13 @@ unsigned net_take(void* to, unsigned most) {
     return taken;
 }
 
-unsigned net_give(const void* from, unsigned size) {
+unsigned net_give(const void *from, unsigned size) {
     if (!net_takes()) {
         return 0;
     }
     const u32 room = NET_TO_SEND - (net.to_send_in - net.to_send_out), taken = size < room ? size : room;
     for (u32 i = 0; i < taken; ++i) {
-        net.to_send[(net.to_send_in + i) % NET_TO_SEND] = ((const u8*)from)[i];
+        net.to_send[(net.to_send_in + i) % NET_TO_SEND] = ((const u8 *)from)[i];
     }
     net.to_send_in += taken;
     push(0);

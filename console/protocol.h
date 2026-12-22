@@ -24,6 +24,7 @@ struct p2mc_console {
 #define P2MC_FLAG_REPLY 1
 #define P2MC_FLAG_EVENT 2
 
+// clang-format off
 enum {
     P2MC_HELLO = 0x0001,
     P2MC_PING = 0x0002,
@@ -47,7 +48,9 @@ enum {
     P2MC_HELD = 0x0702,
     P2MC_PAD = 0x0801,
 };
+// clang-format on
 
+// clang-format off
 enum {
     P2MC_OK = 0,
     P2MC_UNSUPPORTED = -1,
@@ -59,6 +62,7 @@ enum {
     P2MC_IO = -7,
     P2MC_FAULT = -8,
 };
+// clang-format on
 
 #define P2MC_CAP_MEMORY_EE (1 << 0)
 #define P2MC_CAP_MEMORY_IOP (1 << 1)
@@ -112,9 +116,9 @@ struct p2mc_memory {
 
 // What PAD is: a controller of the target's own making, in a port. 8 bytes.
 struct p2mc_pad {
-    unsigned char port;     // 0 or 1
-    unsigned char plugged;  // 1 for a controller there, 0 for the port as it really is
-    unsigned short buttons; // a bit for each that's down, in the order a controller gives them
+    unsigned char port;      // 0 or 1
+    unsigned char plugged;   // 1 for a controller there, 0 for the port as it really is
+    unsigned short buttons;  // a bit for each that's down, in the order a controller gives them
     unsigned char sticks[4]; // the right's x and y, the left's: 0x80 is the middle
 };
 

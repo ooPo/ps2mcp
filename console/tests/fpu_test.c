@@ -22,10 +22,8 @@ int main(void) {
                      "add.s $f22, $f20, $f21\n mfc1 %[sum], $f22\n"
                      "mtc1 $0, $f23\n madd.s $f22, $f23, $f23\n mfc1 %[acc], $f22\n"
                      "mfhi1 %[hi1]\n mflo1 %[lo1]\n mfsa %[sa]\n"
-                     ".set pop"
-                     : [sum] "=&r"(sum), [acc] "=&r"(acc), [hi1] "=&r"(hi1), [lo1] "=&r"(lo1), [sa] "=&r"(sa)
-                     : [v] "r"(values)
-                     : "$8", "$f20", "$f21", "$f22", "$f23");
+                     ".set pop" : [sum] "=&r"(sum), [acc] "=&r"(acc), [hi1] "=&r"(hi1), [lo1] "=&r"(lo1), [sa] "=&r"(sa)
+                     : [v] "r"(values) : "$8", "$f20", "$f21", "$f22", "$f23");
     printf("fpu_test finished: f20 + f21 is 0x%08x, acc 0x%08x, hi1 0x%x, lo1 0x%x, sa %u\n", sum, acc,
            (unsigned int)hi1, (unsigned int)lo1, sa);
     {

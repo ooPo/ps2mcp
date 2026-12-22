@@ -17,7 +17,15 @@
 
 IRX_ID("ps2mcp_stay_answer", 1, 2);
 
-enum { MAILBOX = 0x00088000, SCRATCH = 0x00090080, PROGRAM = 0x00100000, MOST = 16384, FLAG_REQUEST = 0x400, READ = 0, WRITE = 1 };
+enum {
+    MAILBOX = 0x00088000,
+    SCRATCH = 0x00090080,
+    PROGRAM = 0x00100000,
+    MOST = 16384,
+    FLAG_REQUEST = 0x400,
+    READ = 0,
+    WRITE = 1
+};
 
 static struct {
     unsigned sequence, reply_address, done_address, write;
@@ -48,7 +56,7 @@ static int ask(int what, int width, unsigned address, unsigned count) {
     request.write = what;
     request.space = 0, request.width = width, request.reserved = 0;
     request.address = address, request.count = count;
-    transfer.src = &request, transfer.dest = (void*)MAILBOX, transfer.attr = 0;
+    transfer.src = &request, transfer.dest = (void *)MAILBOX, transfer.attr = 0;
     transfer.size = what == WRITE ? sizeof request : 32;
     CpuSuspendIntr(&state);
     const int id = sceSifSetDma(&transfer, 1);
@@ -63,7 +71,7 @@ static int ask(int what, int width, unsigned address, unsigned count) {
     return done[0] == sequence && reply.sequence == sequence;
 }
 
-static void rounds(void* unused) {
+static void rounds(void *unused) {
     unsigned right = 0, least = ~0u, least_piece = ~0u;
     (void)unused;
     for (unsigned round = 1;; ++round) {
@@ -76,7 +84,7 @@ static void rounds(void* unused) {
         good &= ask(WRITE, 4, SCRATCH, 8) && reply.status == 0 && reply.length == 0;
         good &= ask(READ, 1, SCRATCH, 16) && reply.status == 0 && reply.length == 16;
         for (int i = 0; i < 16; ++i) {
-            good &= reply.data[i] == ((const unsigned char*)request.data)[i];
+            good &= reply.data[i] == ((const unsigned char *)request.data)[i];
         }
         good &= ask(READ, 0, PROGRAM, MOST) && reply.status == 0 && reply.length == MOST;
         right += good;
@@ -84,7 +92,7 @@ static void rounds(void* unused) {
     }
 }
 
-int _start(int argc, char** argv) {
+int _start(int argc, char **argv) {
     (void)argc, (void)argv;
     thread.attr = TH_C, thread.thread = rounds, thread.stacksize = 0x1000, thread.priority = 40;
     const int number = CreateThread(&thread);

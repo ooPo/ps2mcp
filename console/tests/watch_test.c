@@ -10,7 +10,8 @@ volatile int other = 0;
 extern char watch_store[], watch_load[];
 
 __attribute__((noinline)) void store(int value) {
-    __asm__ volatile(".globl watch_store\nwatch_store: sw %0, 0(%1)\n nop\n nop" : : "r"(value), "r"(&watched) : "memory");
+    __asm__ volatile(".globl watch_store\nwatch_store: sw %0, 0(%1)\n nop\n nop" : : "r"(value),
+                                                                                     "r"(&watched) : "memory");
 }
 
 __attribute__((noinline)) int load(void) {

@@ -18,11 +18,13 @@
 extern unsigned char stay_bin[], go_bin[];
 extern unsigned int size_stay_bin, size_go_bin;
 extern unsigned char dev9_irx[], netman_irx[], smap_irx[], mcpnet_irx[], ioptrap_irx[], ps2mcp_game_irx[];
-extern unsigned int size_dev9_irx, size_netman_irx, size_smap_irx, size_mcpnet_irx, size_ioptrap_irx, size_ps2mcp_game_irx;
+extern unsigned int size_dev9_irx, size_netman_irx, size_smap_irx, size_mcpnet_irx, size_ioptrap_irx,
+    size_ps2mcp_game_irx;
 extern char _ftext[];
 
 // What's under where programs load, from the kernel's end: the mailbox and the answer's
 // place (stay.c), the table of the modules, the modules, the part, and the last step
+// clang-format off
 enum {
     GAME_STAY_AT = 0x000D0000, GAME_START_AT = GAME_STAY_AT + 8, GAME_MAILBOX = 0x00088000, GAME_TABLE_AT = 0x00090100,
     GAME_ARGUMENTS_AT = 0x00090400, GAME_MODULES_AT = 0x00091000,
@@ -30,6 +32,7 @@ enum {
     GAME_PLAIN = 1,      // For comparison: the game started with no part beside it
     GAME_NO_MODULES = 2, // Nothing of ps2mcp for the IOP: what's given as extra alone
 };
+// clang-format on
 
 struct game_module { // A row of the table, as stay.c reads it
     char name[12];
@@ -61,7 +64,7 @@ static char game_problem[160];
 static unsigned int game_next_module;
 
 // The program's name into game_name. Returns what's wrong, or nothing.
-static const char* game_check(const char* program) {
+static const char *game_check(const char *program) {
     static char text[512];
     struct game_header header;
     if (program && program[0]) {
@@ -77,7 +80,7 @@ static const char* game_check(const char* program) {
         const int length = read(file, text, sizeof text - 1);
         close(file);
         text[length > 0 ? length : 0] = 0;
-        const char* boot = strstr(text, "cdrom0:");
+        const char *boot = strstr(text, "cdrom0:");
         if (!boot) {
             return "the disc's SYSTEM.CNF names no program";
         }
@@ -101,7 +104,8 @@ static const char* game_check(const char* program) {
         lseek(file, header.parts_at + i * header.part_size, SEEK_SET);
         read(file, &part, sizeof part);
         if (part.type == 1 && part.in_memory != 0 &&
-            (part.address < 0x00100000 || (part.in_file && game_on_caller(part.address, part.address + part.in_file)))) {
+            (part.address < 0x00100000 ||
+             (part.in_file && game_on_caller(part.address, part.address + part.in_file)))) {
             close(file);
             sprintf(game_problem, "a part at %08x with %x bytes of the file falls on what's starting it, %08x to %08x",
                     part.address, part.in_file, (unsigned int)_ftext, (unsigned int)sbrk(0));
@@ -112,9 +116,9 @@ static const char* game_check(const char* program) {
     return NULL;
 }
 
-static void game_add(const char* name, const unsigned char* bytes, unsigned int size, unsigned int arguments_size) {
-    struct game_table* table = (struct game_table*)GAME_TABLE_AT;
-    struct game_module* module = &table->module[table->count++];
+static void game_add(const char *name, const unsigned char *bytes, unsigned int size, unsigned int arguments_size) {
+    struct game_table *table = (struct game_table *)GAME_TABLE_AT;
+    struct game_module *module = &table->module[table->count++];
     if (game_next_module + size > GAME_STAY_AT) {
         printf("game: no room under the part for %s\n", name);
         SleepThread();
@@ -123,15 +127,15 @@ static void game_add(const char* name, const unsigned char* bytes, unsigned int 
     strcpy(module->name, name);
     module->at = game_next_module, module->size = size;
     module->arguments_at = GAME_ARGUMENTS_AT, module->arguments_size = arguments_size;
-    memcpy((void*)game_next_module, bytes, size);
+    memcpy((void *)game_next_module, bytes, size);
     game_next_module = (game_next_module + size + 63) & ~63u;
 }
 
 // What the start has to say once the caller's own way of printing may be gone: on the
 // EE's serial port, which an emulator shows and a console leaves unconnected
-static void game_note(const char* text) {
+static void game_note(const char *text) {
     for (; *text; ++text) {
-        *(volatile unsigned char*)0x1000F180 = (unsigned char)*text;
+        *(volatile unsigned char *)0x1000F180 = (unsigned char)*text;
     }
 }
 
@@ -141,8 +145,8 @@ static void game_note(const char* text) {
 // is where the kernel's own was. Returns the word's address, or 0 if it wasn't found once.
 static unsigned int game_kernel_was[0x80000 / 4];
 
-static unsigned int game_give(int number, unsigned int ours, unsigned int* kernels) {
-    volatile unsigned int* const kernel = (volatile unsigned int*)0x80000000;
+static unsigned int game_give(int number, unsigned int ours, unsigned int *kernels) {
+    volatile unsigned int *const kernel = (volatile unsigned int *)0x80000000;
     static unsigned int places[64]; // Where what's given has been found each time so far
     unsigned int found = 0, at = 0;
     ours |= 0x80000000;
@@ -158,7 +162,7 @@ static unsigned int game_give(int number, unsigned int ours, unsigned int* kerne
     // table, in seven games of ten. Only the table's word follows all three.
     for (unsigned int round = 0; round < 3; ++round) {
         const unsigned int given = round == 1 ? ours + 4 : ours;
-        SetSyscall(number, (void*)given);
+        SetSyscall(number, (void *)given);
         DIntr();
         ee_kmode_enter();
         if (round == 0) {
@@ -193,8 +197,8 @@ static unsigned int game_give(int number, unsigned int ours, unsigned int* kerne
 // the part's way in too, and its stay_load for LoadExecPS2, which takes both away again
 // before memory is cleared. Done as a game is started and at no other time: ps2mcp as it
 // ordinarily runs leaves the kernel as it found it. Returns what's wrong, or nothing.
-static const char* game_hook(void) {
-    unsigned int* const part = (unsigned int*)GAME_STAY_AT;
+static const char *game_hook(void) {
+    unsigned int *const part = (unsigned int *)GAME_STAY_AT;
     part[8] = game_give(6, part[6], &part[5]);
     if (!part[8]) {
         return "the kernel's LoadExecPS2 wasn't found in its memory, and it's lost";
@@ -206,7 +210,7 @@ static const char* game_hook(void) {
     // And the jump to the part at the kernel's vector for the processor's breakpoint, which
     // nothing raises until the host asks for the game to be held (stay.c)
     {
-        volatile unsigned int* const vector = (volatile unsigned int*)0x80000100;
+        volatile unsigned int *const vector = (volatile unsigned int *)0x80000100;
         const unsigned int to = part[10];
         DIntr();
         ee_kmode_enter();
@@ -221,7 +225,9 @@ static const char* game_hook(void) {
         FlushCache(2);
     }
     static char text[160];
-    sprintf(text, "game: the kernel's ExecPS2 was %08x at %08x and its LoadExecPS2 %08x at %08x, and the part's are in their places\n",
+    sprintf(text,
+            "game: the kernel's ExecPS2 was %08x at %08x and its LoadExecPS2 %08x at %08x, and the part's are in their "
+            "places\n",
             part[3], part[7], part[5], part[8]);
     game_note(text);
     return NULL;
@@ -234,11 +240,11 @@ static const char* game_hook(void) {
 // Nothing of ps2mcp's uses that second library, so in the copy the game's IOP is given its
 // name is changed, in the table that gives it. Called with netman the module just added.
 static void game_rename_netdev(void) {
-    const struct game_table* table = (const struct game_table*)GAME_TABLE_AT;
-    const struct game_module* module = &table->module[table->count - 1];
-    unsigned char* bytes = (unsigned char*)module->at;
+    const struct game_table *table = (const struct game_table *)GAME_TABLE_AT;
+    const struct game_module *module = &table->module[table->count - 1];
+    unsigned char *bytes = (unsigned char *)module->at;
     for (unsigned int at = 0; at + 20 <= module->size; at += 4) {
-        if (*(unsigned int*)(bytes + at) == 0x41C00000 && !memcmp(bytes + at + 12, "netdev\0", 8)) {
+        if (*(unsigned int *)(bytes + at) == 0x41C00000 && !memcmp(bytes + at + 12, "netdev\0", 8)) {
             memcpy(bytes + at + 12, "netmcp\0", 8);
         }
     }
@@ -246,7 +252,7 @@ static void game_rename_netdev(void) {
 
 // After game_check() has found nothing wrong. The addresses are the console's, its netmask
 // and its gateway, as text; extra is one more module for the IOP, or nothing.
-static void game_go(const char* const addresses[3], int how, const char* extra_name, const unsigned char* extra,
+static void game_go(const char *const addresses[3], int how, const char *extra_name, const unsigned char *extra,
                     unsigned int extra_size) {
     struct game_header header;
     int file = open(game_name, O_RDONLY);
@@ -255,7 +261,7 @@ static void game_go(const char* const addresses[3], int how, const char* extra_n
         SleepThread();
     }
     unsigned int top = 0, pieces = 0;
-    unsigned int* list = (unsigned int*)GAME_LIST_AT;
+    unsigned int *list = (unsigned int *)GAME_LIST_AT;
     for (int i = 0; i < header.parts; ++i) {
         struct game_part part;
         lseek(file, header.parts_at + i * header.part_size, SEEK_SET);
@@ -263,12 +269,13 @@ static void game_go(const char* const addresses[3], int how, const char* extra_n
         if (part.type != 1 || part.in_memory == 0) {
             continue;
         }
-        const unsigned int own = (unsigned int)_ftext, filed = part.address + part.in_file, end = part.address + part.in_memory;
+        const unsigned int own = (unsigned int)_ftext, filed = part.address + part.in_file,
+                           end = part.address + part.in_memory;
         lseek(file, part.at, SEEK_SET);
-        read(file, (void*)part.address, part.in_file);
+        read(file, (void *)part.address, part.in_file);
         // What's to be cleared: under the caller now, and the rest by the last step
         if (filed < own) {
-            memset((void*)filed, 0, (end < own ? end : own) - filed);
+            memset((void *)filed, 0, (end < own ? end : own) - filed);
         }
         if (end > own && end > filed) {
             const unsigned int from = filed > own ? filed : own;
@@ -280,15 +287,15 @@ static void game_go(const char* const addresses[3], int how, const char* extra_n
     }
     close(file);
     // The part's own zeroed memory isn't in its bytes, and what was here before left its own
-    memset((void*)GAME_STAY_AT, 0, 0x10000);
-    memcpy((void*)GAME_STAY_AT, stay_bin, size_stay_bin);
-    *(unsigned int*)GAME_START_AT = header.entry;
-    memset((void*)GAME_MAILBOX, 0, GAME_MODULES_AT - GAME_MAILBOX);
+    memset((void *)GAME_STAY_AT, 0, 0x10000);
+    memcpy((void *)GAME_STAY_AT, stay_bin, size_stay_bin);
+    *(unsigned int *)GAME_START_AT = header.entry;
+    memset((void *)GAME_MAILBOX, 0, GAME_MODULES_AT - GAME_MAILBOX);
     game_next_module = GAME_MODULES_AT;
     if (!(how & GAME_NO_MODULES)) {
         // ps2mcp.irx's arguments as the loader gives them: the three addresses, no buffer
         // for a program to start, and the mailbox
-        char* to = (char*)GAME_ARGUMENTS_AT;
+        char *to = (char *)GAME_ARGUMENTS_AT;
         unsigned int length = 0;
         for (int i = 0; i < 3; ++i) {
             strcpy(to + length, addresses[i]);
@@ -311,13 +318,13 @@ static void game_go(const char* const addresses[3], int how, const char* extra_n
     printf("game: the modules are %u bytes from %08x\n", game_next_module - GAME_MODULES_AT, GAME_MODULES_AT);
     printf("game: %s loaded to %08x, starting at %08x through the part that stays, %u bytes at %08x\n", game_name, top,
            header.entry, size_stay_bin, GAME_STAY_AT);
-    memcpy((void*)GAME_GO_AT, go_bin, size_go_bin);
-    strcpy((char*)GAME_NAME_AT, game_name);
-    ((char**)(GAME_NAME_AT + 0x100))[0] = (char*)GAME_NAME_AT;
-    ((char**)(GAME_NAME_AT + 0x100))[1] = 0;
+    memcpy((void *)GAME_GO_AT, go_bin, size_go_bin);
+    strcpy((char *)GAME_NAME_AT, game_name);
+    ((char **)(GAME_NAME_AT + 0x100))[0] = (char *)GAME_NAME_AT;
+    ((char **)(GAME_NAME_AT + 0x100))[1] = 0;
     if (!(how & GAME_PLAIN)) {
-            game_note("game: giving the kernel the part's two calls\n");
-    const char* problem = game_hook();
+        game_note("game: giving the kernel the part's two calls\n");
+        const char *problem = game_hook();
         if (problem) { // A call of the kernel's goes nowhere by now: nothing can be started
             game_note("game: ");
             game_note(problem);

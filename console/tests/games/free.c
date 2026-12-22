@@ -10,7 +10,7 @@
 
 IRX_ID("Tabula_free_memory", 1, 1);
 
-int _start(int argc, char** argv) {
+int _start(int argc, char **argv) {
     printf("\nafter: free %7u in all, %7u the largest piece: %s\n", (unsigned)QueryTotalFreeMemSize(),
            (unsigned)QueryMaxFreeMemSize(), argc > 1 ? argv[1] : "");
     return 1;

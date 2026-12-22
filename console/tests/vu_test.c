@@ -18,10 +18,8 @@ int main(void) {
                      ".globl vu_break\nvu_break: break\n"
                      "vadd.xyzw $vf12, $vf10, $vf11\n sqc2 $vf12, 0(%[sum])\n"
                      "cfc2 %[vi5], $vi5\n"
-                     ".set pop"
-                     : [vi5] "=&r"(vi5)
-                     : [v] "r"(values), [sum] "r"(sum)
-                     : "$8", "memory");
-    printf("vu_test finished: the sum is %d %d %d %d, vi5 0x%x\n", (int)sum[0], (int)sum[1], (int)sum[2], (int)sum[3], vi5);
+                     ".set pop" : [vi5] "=&r"(vi5) : [v] "r"(values), [sum] "r"(sum) : "$8", "memory");
+    printf("vu_test finished: the sum is %d %d %d %d, vi5 0x%x\n", (int)sum[0], (int)sum[1], (int)sum[2], (int)sum[3],
+           vi5);
     return (int)sum[0];
 }

@@ -25,8 +25,8 @@ int main(void) {
     EIntr();
     printf("tlb_dump: wired %u\n", wired);
     for (i = 0; i < 48; i++)
-        printf("tlb_dump: %2d mask %08x hi %08x lo0 %08x lo1 %08x\n", i, entries[i][0], entries[i][1],
-               entries[i][2], entries[i][3]);
+        printf("tlb_dump: %2d mask %08x hi %08x lo0 %08x lo1 %08x\n", i, entries[i][0], entries[i][1], entries[i][2],
+               entries[i][3]);
     printf("tlb_dump finished\n");
     return 0;
 }

@@ -25,10 +25,13 @@ static int tap, lose_in, lose_out, slow;
 static unsigned frames_in, frames_out;
 static unsigned char out[NET_FRAME];
 
-unsigned char* net_frame_to_send(void) { return out; }
-void net_changed(void) {}
+unsigned char *net_frame_to_send(void) {
+    return out;
+}
+void net_changed(void) {
+}
 
-void net_send(unsigned char* frame, unsigned length) {
+void net_send(unsigned char *frame, unsigned length) {
     unsigned char padded[60] = {0};
     if (lose_out && ++frames_out % lose_out == 0) {
         return;
@@ -48,7 +51,7 @@ static unsigned now(void) {
     return (unsigned)(time.tv_sec * 1000 + time.tv_nsec / 1000000);
 }
 
-int main(int argc, char** argv) {
+int main(int argc, char **argv) {
     static const unsigned char mac[6] = {0x02, 0, 0, 0, 0, 0x02};
     unsigned char address[4], frame[2048], held[1024];
     unsigned parts[4], holding = 0, sent = 0;
