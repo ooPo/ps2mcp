@@ -1040,18 +1040,37 @@ adapter's revision. Two rows, "Bay" and the one under "Now":
 
 | On the screen | What it is |
 |---|---|
-| `found: chip 30 power 00 r60 0 r62 0 r64 00` | Before the driver: the bay's controller (30 an expansion bay, 20 a PC card slot, 00 none), its power register (bit 2, the 04, is "already on": the driver then skips its test), and three more of its registers |
+| `chip 30 power 00 r60 0 r62 0 r64 00` | Before the driver: the bay's controller (30 an expansion bay, 20 a PC card slot, 00 none), its power register (bit 2, the 04, is "already on": the driver then skips its test), and three more of its registers |
 | `dev9 1.0 s (28, 0)` | How long the driver took, its module's number and what its start returned. A second is a bay powered on and a test passed at once; six and a half more for each test that failed, fifty-odd for all eight; next to nothing is a bay found on |
-| `after: power 05 adapter rev 11 has 01` | After the driver: the power register again, the adapter's revision and what it says it has (bit 0 Ethernet). The Ethernet driver wants a revision of 11 or more |
-| `address good` | What the driver says of the Ethernet address: `good`, `EEPROM error`, `chip's test failed` (all eight times), `all zeros` or `sum wrong`. Anything but the first is why smap won't load |
+| `after: power 05 rev 11 has 01` | After the driver: the power register again, the adapter's revision and what it says it has (bit 0 Ethernet). The Ethernet driver wants a revision of 11 or more |
+| `addr good` | What the driver says of the Ethernet address: `good`, `EEPROM error`, `test failed` (the chip's, all eight times), `all zeros` or `sum wrong`. Anything but the first is why smap won't load |
 | `smap (-200, 1)` | The module that failed, its number or the loader's error, and what its start returned |
 
-In Project Emotion with its adapter: `found: chip 30 power 00`, `dev9 1.0 s`, `after: power
-05 adapter rev 11 has 01 address good`. With no adapter there the bay's driver itself
+In Project Emotion with its adapter: `chip 30 power 00`, `dev9 1.0 s`, `after: power
+05 rev 11 has 01 addr good`. With no adapter there the bay's driver itself
 leaves, `chip 00`, and the second row says the adapter wasn't asked.
 
 It tells a failed start apart only on a console that starts this build, which is the one
 on its card.
+
+**What an SCPH-70011 said after a restart through its ROM** (2026-12-22, this build on its
+card, `reboot` sent from 1.3.0): `chip 32 power 05 r60 0 r62 0 r64 03; dev9 0.0 s`, then
+`after: power 05 adapter rev ff has ff address EEPROM error`, smap in red. So the reading
+above had it the wrong way round: **the bay is found saying it's on, and the adapter
+answers every read with ones.** The driver takes the adapter as running and does nothing,
+no time at all; the EEPROM's error bit is one of the ones; and the Ethernet driver leaves.
+The power register and the one at 0x1F801464 have kept what the driver before the restart
+wrote; the one at 0x1F801460, whose low bit that driver sets after powering on, reads 0.
+It also says why shutting the adapter down before a reboot helped the once: the power bit
+was then clear, and the driver powered the bay on afresh.
+
+The loader now does that for itself. A third module of `bay.c` is loaded before the
+driver: if the bay says it's on and the adapter's revision reads as all ones or all zeros,
+it shuts the bay down with the writes the driver's own `Dev9CardStop` makes and waits a
+second, and the driver then finds the bay off and powers it on. The "Bay" row says
+`shut down` when it did. In the emulator the writes, forced, are followed by a driver that
+loads as ever; the state itself isn't one the emulator gets into. **Not yet tried on the
+console.**
 
 ### A driver for both stacks, kept for if it's wanted
 
