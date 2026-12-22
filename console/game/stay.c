@@ -42,6 +42,9 @@ enum {
     FLAG_REQUEST = 0x400,         // The bit of the link's flags ps2mcp.irx sets for a request
     FLAG_REBOOT = 0x800,          // And for the console to be started again from its ROM
     FLAG_HOST = 0x1000,           // And once a host has said hello to it
+    FLAG_LEFT = 0x2000,           // And once it has shut the bay down, asked to by FLAG_LEAVING the other way
+    FLAG_LEAVING = 0x200,
+    LEAVE = 180,                  // Fields ps2mcp.irx is given to shut the bay down in, if it's there at all
     WATCHDOG = 0x000900C0,        // The starter's word: the seconds a host is given to say hello, or 0
     FLAG_HELD = 0x100,            // The bit of the flags the other way that says the game is held
     MOST = 16384,                 // The most a request reads or writes
@@ -153,6 +156,7 @@ static const char *const names[] = {"waiting",
                                     "taking a driver back"};
 u32 stay_starts; // Programs started through the way in (entry.S)
 static u32 starts_seen, up_at, fresh, left;
+static u32 leaving_since;
 static u32 watch_fields, host_met; // The watch for a host: the fields it's given, and whether one has come
 static u32 ticks, sum_at_first, modules_at_first, state, since, answered, loads, module, module_at, flag_was,
     flag_since;
@@ -1096,10 +1100,17 @@ static void watch_for_a_host(void) {
         IOP_FLAGS = FLAG_HOST;
         host_met = 1;
         say("stay: a host has said hello, and the watch for one is over\n");
-    } else if (ticks >= watch_fields) {
+    } else if (ticks >= watch_fields && !leaving_since) {
         say("stay: no host has said hello in the time given, while ");
         say(names[state]);
         say(": the console is started again\n");
+        // ps2mcp.irx, if it's there, shuts the bay down first: a restart through the ROM
+        // leaves the adapter running, and the ps2mcp a console starts next has then been
+        // seen not to get its drivers loaded. Three seconds for it, and on without it.
+        HELD_FLAGS = FLAG_LEAVING;
+        leaving_since = ticks;
+    } else if (leaving_since && ((IOP_FLAGS & FLAG_LEFT) || ticks - leaving_since >= LEAVE)) {
+        say(IOP_FLAGS & FLAG_LEFT ? "stay: the bay is shut down\n" : "stay: nothing shut the bay down\n");
         reboot();
     }
 }

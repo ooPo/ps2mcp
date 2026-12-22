@@ -967,10 +967,22 @@ module didn't load. Once it stopped at "Starting" with its address shown and the
 row empty: the first module, the bay's driver, never came back from being loaded. The
 reset button brought ps2mcp up as usual each time. On the 18th a `reboot` from beside the
 same demo had ps2mcp back in 31 s, and the loader's start is the same code now as then.
-One thing known: a restart through the ROM's vector leaves the adapter powered and
-running as the game's IOP had it, where the button doesn't, and PS2SDK's driver for the
-bay skips its reset of the chip when it finds the bay powered. Whether that's the cause
-isn't shown. Until it is, the watch gets a console started again but not ps2mcp back on it.
+A `reboot` from ps2mcp as it ordinarily is, with no game, then did the same: every
+module's name on the screen and smap's in red. So it was the restart, not the game.
+
+A restart through the ROM's vector leaves the adapter powered and running, where the
+button doesn't, and PS2SDK's driver for the bay skips its reset of the chip when it finds
+the bay powered. So ps2mcp.irx now shuts the bay down, by the driver's own call
+(`Dev9CardStop`), before it asks for a reboot. With that build in the console's memory, a
+`reboot` from ordinary mode had the card's ps2mcp answering again 13 s after. One try,
+after three failures without it. Why a `reboot` on the 18th and one on the 19th came back
+without this isn't known.
+
+The watch's restart is the part's, with no host to have asked ps2mcp.irx. So the part asks
+it: a bit of the flags the other way (0x200), which ps2mcp.irx's build for a game takes as
+a request to shut the bay down, answering with a bit of its own (0x2000). The part waits
+three seconds for that and restarts the console either way. In the emulator ps2mcp.irx
+answered and the console was started again as before. Not yet tried on the console.
 
 Not tried: a game that fails before the part's first call (the part's handler never
 added), where there's nothing to count the time.

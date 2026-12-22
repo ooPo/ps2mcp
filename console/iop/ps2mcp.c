@@ -1532,6 +1532,11 @@ static void listener(void *unused) {
 // A program that's held by the debugger says so with a bit of MSFLG, which the EE sets and
 // the IOP clears. The host is told, and asks for the rest.
 #define FLAG_HELD 0x100
+// Beside a game, the part that stays is about to start the console again with no host to
+// have asked (its watch for one): it says so with this bit of MSFLG, for the bay to be shut
+// down as it is before a reboot a host asks for, and is told when that's done by FLAG_LEFT.
+#define FLAG_LEAVING 0x200
+#define FLAG_LEFT 0x2000
 
 static void watcher(void *unused) {
     (void)unused;
@@ -1542,6 +1547,13 @@ static void watcher(void *unused) {
             pad_fresh[0]--;
         if (pad_fresh[1])
             pad_fresh[1]--;
+#ifdef GAME
+        if (sceSifGetMSFlag() & FLAG_LEAVING) {
+            sceSifSetMSFlag(FLAG_LEAVING);
+            Dev9CardStop();
+            sceSifSetSMFlag(FLAG_LEFT);
+        }
+#endif
         if (run_busy || !(sceSifGetMSFlag() & FLAG_HELD))
             continue; // a RUN is answered before anything is said of its program
         sceSifSetMSFlag(FLAG_HELD);
