@@ -918,7 +918,7 @@ Not tried on a console: a crash; a game that starts a program of its own (ExecPS
 LoadExecPS2 and the part's own loading); a game with its own driver for the bay; any
 disc but this one; the SCPH-30001.
 
-### A watch for a host, for a game that can't be stayed beside (2026-12-22, the emulator only)
+### A watch for a host, for a game that can't be stayed beside (2026-12-22)
 
 A game ps2mcp couldn't stay beside left a console that nothing reached: the IOP with no
 memory for a module, a driver of the game's own in the way, a network that never came up.
@@ -952,8 +952,28 @@ Tekken 5 in Project Emotion (BIOS 1.10), through ps2mcp's own loader, 60 seconds
 The host's side is tried against the mock, which has the ability: a game nothing comes
 back from, one that's there and never said hello to, and one said hello to and left.
 
-Not tried: a console; a game that fails before the part's first call (the part's handler
-never added), where there's nothing to count the time.
+On the SCPH-70011 the same day, with Final Fantasy XII's demo and this build put in its
+memory by `scripts/update-console` (its card has 1.3.0, which has no watch):
+
+| The host | What came of it |
+|---|---|
+| `start_game` with 90 s given, and stayed | Answered from beside the game 28 s after the asking, 383,488 bytes of the IOP free; twelve reads over the next 110 s all answered, and it was beside the game still at 139 s: the hello had ended the watch |
+| Asked with 60 s given and stayed away, pinging only | Pings stopped at 7 s and came again at 30 s, ps2mcp's network beside the game; they stopped for good at 67 s, a minute after the game's start. The console had started again |
+
+**What came after the restart is not right, and not understood.** Both times the console
+was started again from beside the game that day (the host's `reboot` after the first try,
+the watch after the second), the ps2mcp its card starts didn't come up. Once it said a
+module didn't load. Once it stopped at "Starting" with its address shown and the Network
+row empty: the first module, the bay's driver, never came back from being loaded. The
+reset button brought ps2mcp up as usual each time. On the 18th a `reboot` from beside the
+same demo had ps2mcp back in 31 s, and the loader's start is the same code now as then.
+One thing known: a restart through the ROM's vector leaves the adapter powered and
+running as the game's IOP had it, where the button doesn't, and PS2SDK's driver for the
+bay skips its reset of the chip when it finds the bay powered. Whether that's the cause
+isn't shown. Until it is, the watch gets a console started again but not ps2mcp back on it.
+
+Not tried: a game that fails before the part's first call (the part's handler never
+added), where there's nothing to count the time.
 
 ### A driver for both stacks, kept for if it's wanted
 

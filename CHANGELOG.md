@@ -12,8 +12,10 @@
   from its ROM, and a console that starts ps2mcp by itself is back with nobody at its
   button: `start_game` returns "restarted without the game". The first hello ends the
   watch for good, so a game being looked at or played is never started over. `watchdog`
-  false turns it off. Seen in an emulator both ways, with a host that left and one that
-  came; not yet on a console. It needs this build on the console: an older one starts the
+  false turns it off. Seen both ways in an emulator and on an SCPH-70011, with a host
+  that left and one that came. On the console, though, the ps2mcp its card starts didn't
+  come up after either restart from beside a game that day, and needed the reset button:
+  not understood yet ([docs/games.md](docs/games.md)). It needs this build on the console: an older one starts the
   game as before, with no watch, and `start_game` says so.
 - **The mock can be beside a game.** `start_game` works against `--target mock`: the mock
   goes, and what comes back says `mode=game` and does what a console does there, down to
