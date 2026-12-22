@@ -47,6 +47,7 @@ class Session:
         self.watch_pc = None  # where the program is held by the watch, its access not yet made
         self.at_entry = False  # or the one asked for at the program's first instruction
         self.watch = None  # (address, length, what's caught, a value or None, its mask), if a watch is set
+        self.game_grace = 120.0  # the seconds more a target is given to start itself again in, its watch over
         self.game_poll = 2.0  # the seconds between one try and the next at a target that's starting a game
 
     @property
@@ -601,16 +602,23 @@ class Session:
                 await asyncio.sleep(1)
         return False
 
-    async def start_game(self, path=p.DISC_PROGRAM, wait=180.0):
+    async def start_game(self, path=p.DISC_PROGRAM, wait=180.0, watchdog=0):
         """Has the target start a game with ps2mcp beside it. The target that answered goes,
         and one that says it's beside a game comes at the same address once the game has
-        settled. Returns what was seen in `wait` seconds: whether that one answered
-        ("answering"), and how long after the asking the target that was there last
-        answered ("before_last") and first didn't ("gone"), each None if it never did."""
+        settled. `watchdog` is the seconds the target gives a host to say hello there before
+        it starts itself again from its ROM, for a target that can; 0 is for ever. Returns
+        what was seen in `wait` seconds: whether the one beside the game answered
+        ("answering"), how long after the asking the target that was there last answered
+        ("before_last") and first didn't ("gone"), each None if it never did, the seconds
+        the target was given ("watchdog", 0 if it took none), and whether what answered
+        after the quiet was the target as it starts ("restarted")."""
         await self.ensure()
         if not self.supports(p.Cap.GAME):
             raise p.TargetError(p.Status.UNSUPPORTED)
-        payload = struct.pack("<BBH", p.Space.EE, p.RUN_GAME, 1) + path.encode() + b"\0"
+        watchdog = int(watchdog) if self.supports(p.Cap.WATCHDOG) else 0
+        arguments = [path] + ([str(watchdog)] if watchdog else [])
+        payload = struct.pack("<BBH", p.Space.EE, p.RUN_GAME, len(arguments))
+        payload += b"".join(argument.encode() + b"\0" for argument in arguments)
         await self.request(p.Type.RUN, payload, timeout=60)
         await self.hang_up()
         self.program = {"state": "idle"}
@@ -618,8 +626,9 @@ class Session:
         self.watch = None
         clock = asyncio.get_running_loop().time
         asked = clock()
-        seen = {"answering": False, "before_last": None, "gone": None}
-        while clock() < asked + wait:
+        seen = {"answering": False, "before_last": None, "gone": None, "watchdog": watchdog, "restarted": False}
+        # With a watch set the target has a while more, to start itself again and say so
+        while clock() < asked + wait + (self.game_grace if watchdog else 0):
             await asyncio.sleep(self.game_poll)
             try:
                 await self.ensure()
@@ -629,6 +638,10 @@ class Session:
                 continue
             if self.identity.get("mode") == "game":
                 seen["answering"] = True
+                break
+            if seen["gone"] is not None:
+                # Quiet, and now as it starts: it started itself again, with no host come
+                seen["restarted"] = True
                 break
             # What answered is what was there before, until the game restarts the IOP
             seen["before_last"] = clock() - asked

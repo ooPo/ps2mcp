@@ -6,6 +6,15 @@
   own descriptions can't say. The first is `game`: starting a game, looking, holding it, a
   crash, and getting the console back. The same text is an MCP prompt, and a file anyone
   can read, `src/ps2mcp/guides/game.md`.
+- **A watchdog for a game ps2mcp can't stay beside.** `start_game` now tells the console
+  how long a host has to say hello from beside the game: the time it waits itself, 180
+  seconds unless told otherwise. If none has, the part that stays starts the console again
+  from its ROM, and a console that starts ps2mcp by itself is back with nobody at its
+  button: `start_game` returns "restarted without the game". The first hello ends the
+  watch for good, so a game being looked at or played is never started over. `watchdog`
+  false turns it off. Seen in an emulator both ways, with a host that left and one that
+  came; not yet on a console. It needs this build on the console: an older one starts the
+  game as before, with no watch, and `start_game` says so.
 - **The mock can be beside a game.** `start_game` works against `--target mock`: the mock
   goes, and what comes back says `mode=game` and does what a console does there, down to
   the addresses it will touch and four kilobytes a request. Its game can be halted,

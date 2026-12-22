@@ -28,6 +28,7 @@ extern char _ftext[];
 enum {
     GAME_STAY_AT = 0x000D0000, GAME_START_AT = GAME_STAY_AT + 8, GAME_MAILBOX = 0x00088000, GAME_TABLE_AT = 0x00090100,
     GAME_ARGUMENTS_AT = 0x00090400, GAME_MODULES_AT = 0x00091000,
+    GAME_WATCHDOG_AT = 0x000900C0, // The seconds a host is given to say hello beside the game, for the part
     GAME_GO_AT = 0x000F8000, GAME_LIST_AT = 0x000FC000, GAME_NAME_AT = 0x000FD000, // The last step, its list, the game's name for it
     GAME_PLAIN = 1,      // For comparison: the game started with no part beside it
     GAME_NO_MODULES = 2, // Nothing of ps2mcp for the IOP: what's given as extra alone
@@ -250,6 +251,10 @@ static void game_rename_netdev(void) {
     }
 }
 
+// The seconds the part gives a host to say hello beside the game before it starts the
+// console again from its ROM, or 0 for however long it takes. Set before game_go().
+static unsigned int game_watchdog;
+
 // After game_check() has found nothing wrong. The addresses are the console's, its netmask
 // and its gateway, as text; extra is one more module for the IOP, or nothing.
 static void game_go(const char *const addresses[3], int how, const char *extra_name, const unsigned char *extra,
@@ -291,6 +296,7 @@ static void game_go(const char *const addresses[3], int how, const char *extra_n
     memcpy((void *)GAME_STAY_AT, stay_bin, size_stay_bin);
     *(unsigned int *)GAME_START_AT = header.entry;
     memset((void *)GAME_MAILBOX, 0, GAME_MODULES_AT - GAME_MAILBOX);
+    *(unsigned int *)GAME_WATCHDOG_AT = game_watchdog;
     game_next_module = GAME_MODULES_AT;
     if (!(how & GAME_NO_MODULES)) {
         // ps2mcp.irx's arguments as the loader gives them: the three addresses, no buffer

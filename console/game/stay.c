@@ -41,6 +41,8 @@ enum {
     TABLE = 0x00090100,           // The starter's table of the modules
     FLAG_REQUEST = 0x400,         // The bit of the link's flags ps2mcp.irx sets for a request
     FLAG_REBOOT = 0x800,          // And for the console to be started again from its ROM
+    FLAG_HOST = 0x1000,           // And once a host has said hello to it
+    WATCHDOG = 0x000900C0,        // The starter's word: the seconds a host is given to say hello, or 0
     FLAG_HELD = 0x100,            // The bit of the flags the other way that says the game is held
     MOST = 16384,                 // The most a request reads or writes
     PROGRAMS_MEMORY = 0x00080000, MAIN_MEMORY = 0x02000000, // Where the kernel's memory ends, and all of it
@@ -151,6 +153,7 @@ static const char *const names[] = {"waiting",
                                     "taking a driver back"};
 u32 stay_starts; // Programs started through the way in (entry.S)
 static u32 starts_seen, up_at, fresh, left;
+static u32 watch_fields, host_met; // The watch for a host: the fields it's given, and whether one has come
 static u32 ticks, sum_at_first, modules_at_first, state, since, answered, loads, module, module_at, flag_was,
     flag_since;
 static struct Client memory_client __attribute__((aligned(64)));
@@ -1078,6 +1081,29 @@ static void reboot(void) {
     }
 }
 
+// The watch for a host. A game ps2mcp couldn't stay beside is a console nothing can reach:
+// the IOP had no memory for a module, or a driver of the game's own is in the way, or the
+// network never came up. Nobody may be at the console to press its button. So the starter
+// can say how long a host is given: if none has said hello to ps2mcp.irx by then, the
+// console is started again from its ROM, to whatever it starts by itself. One hello ends
+// the watch for good: a host that leaves after it, or a game that restarts the IOP, is
+// nothing to start a console again for.
+static void watch_for_a_host(void) {
+    if (!watch_fields || host_met) {
+        return;
+    }
+    if (IOP_FLAGS & FLAG_HOST) {
+        IOP_FLAGS = FLAG_HOST;
+        host_met = 1;
+        say("stay: a host has said hello, and the watch for one is over\n");
+    } else if (ticks >= watch_fields) {
+        say("stay: no host has said hello in the time given, while ");
+        say(names[state]);
+        say(": the console is started again\n");
+        reboot();
+    }
+}
+
 // A request of ps2mcp.irx's, if its bit is up
 static void answer_request(void) {
     if (!(IOP_FLAGS & FLAG_REQUEST)) {
@@ -1129,8 +1155,11 @@ int stay_tick(int cause) {
         modules_at_first = sum_of_modules();
         say("stay: called for the first time\n");
         starts_seen = stay_starts;
+        // Kept here from the first call: the word is in memory a game could write
+        watch_fields = *(const volatile u32 *)WATCHDOG * 60;
     }
     ++ticks;
+    watch_for_a_host();
     if (stay_starts != starts_seen) {
         // The game started a program of its own, by ExecPS2 through stay_exec. Its memory
         // is kept and the IOP is left as it was, so what was served goes on being served;

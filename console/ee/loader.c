@@ -100,6 +100,7 @@
 #include <sifcmd.h>
 #include <sifrpc.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -1991,6 +1992,12 @@ static __attribute__((unused)) int start_game(int argc, char *argv[], int contro
     program_running = 0;
     for (i = 0; i < 3; i++)
         game_addresses[i] = addresses[i];
+    // A second argument is the seconds a host has to say hello beside the game, before the
+    // part that stays has the console started again: without one a game ps2mcp couldn't
+    // stay beside is a console nothing reaches until its button is pressed.
+    game_watchdog = argc > 1 ? strtoul(argv[1], NULL, 10) : 0;
+    if (game_watchdog)
+        printf("ps2mcp: the console starts again if no host has said hello %u s into the game\n", game_watchdog);
     game_go(game_addresses, 0, NULL, NULL, 0);
     return P2MC_IO;
 }

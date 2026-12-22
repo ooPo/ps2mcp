@@ -219,7 +219,7 @@ command in it).
 | `run` | Runs an ELF on the EE or a module on the IOP, and waits for it to end or to print a given text: exited, crashed (with the exception), loaded, or still running. `folder` runs it in a folder of its own under the root, with its `host:` files there; `count` repeats it |
 | `output` | What's been printed since last asked |
 | `stop`, `reset` | Ends the program; puts the target back as it starts |
-| `start_game` | Starts the disc's game with a smaller ps2mcp beside it, and waits for that to answer. From there the memory tools, `controller`, the debugger's tools and `reboot` work while the game plays ([docs/games.md](docs/games.md)) |
+| `start_game` | Starts the disc's game with a smaller ps2mcp beside it, and waits for that to answer. From there the memory tools, `controller`, the debugger's tools and `reboot` work while the game plays. If nothing answers from beside the game in the time it waits, the console starts itself again, unless that's turned off ([docs/games.md](docs/games.md)) |
 | `hand_over` | Gives the console to another program for good, ps2link on a memory card say, and ends ps2mcp on it. Not a way to run a program: nothing comes back |
 | `reboot` | Starts the console again from its ROM, as its reset button nearly does, and ends ps2mcp on it. It comes back only on a console set up to start ps2mcp by itself. Beside a game it's the way back from the game |
 | `breakpoint`, `halt`, `resume`, `step` | Holds a program, or a game, at an instruction, or wherever it is; sends it on; steps it an instruction at a time |

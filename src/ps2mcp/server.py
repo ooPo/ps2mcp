@@ -499,7 +499,7 @@ async def run(
 
 
 @tool
-async def start_game(path: str = "", wait: float = 180.0) -> dict[str, Any]:
+async def start_game(path: str = "", wait: float = 180.0, watchdog: bool = True) -> dict[str, Any]:
     """Starts the game in the target's drive with ps2mcp beside it, and waits for ps2mcp to
     answer again from there. A game restarts the IOP and takes the EE for itself, which ends
     ps2mcp as it is; what comes back, some twenty seconds after the game's own modules are
@@ -524,13 +524,37 @@ async def start_game(path: str = "", wait: float = 180.0) -> dict[str, Any]:
     the state "beside the game" once the target answers from there, or "started, not
     answering" if it hasn't within `wait` seconds, with what was seen of the target in that
     time: nothing can be heard from a game ps2mcp couldn't stay beside, so it's told from
-    whether and when the ps2mcp that was there went quiet. If a program is running, `stop` it first. Only a target
-    with the game ability can do this."""
+    whether and when the ps2mcp that was there went quiet.
+
+    With `watchdog`, as it is unless turned off, a target that can is told to give up too:
+    if no host has said hello to ps2mcp beside the game `wait` seconds into it, the target
+    starts itself again from its ROM, as `reboot` does, and a console that starts ps2mcp by
+    itself is back with nobody having pressed its button. This call then waits up to two
+    minutes more and returns the state "restarted without the game". The watch is over at
+    the first hello from beside the game and never comes back, so a game that's being
+    played is left alone whoever is or isn't connected. A reboot ends the game where it
+    is, as `reboot` does: a game that writes to a memory card in its first minutes with no
+    host yet come could be caught mid-write. `watchdog` in what's returned is the seconds
+    the target took, or 0.
+
+    If a program is running, `stop` it first. Only a target with the game ability can do
+    this."""
     with explained("start_game"):
-        seen = await session.start_game(path or p.DISC_PROGRAM, wait)
+        seen = await session.start_game(path or p.DISC_PROGRAM, wait, wait if watchdog else 0)
     outcome = {"state": "beside the game" if seen["answering"] else "started, not answering"}
+    outcome["watchdog"] = seen["watchdog"]
     if seen["answering"]:
         outcome["target"] = session.identity.get("stub")
+    elif seen["restarted"]:
+        outcome["state"] = "restarted without the game"
+        outcome["target"] = session.identity.get("stub")
+        outcome["seen"] = (
+            f"ps2mcp as it was stopped answering {seen['gone']:.0f} s after the asking, as it does when a "
+            f"game restarts the IOP, nothing said hello from beside the game in the {seen['watchdog']} s "
+            "it was given, and the target started itself again: ps2mcp answers as it ordinarily is. The "
+            "game's IOP may not have taken ps2mcp's modules: too little memory free there, or drivers of "
+            "the game's own that ps2mcp's can't load beside"
+        )
     elif seen["gone"] is None:
         outcome["seen"] = (
             "ps2mcp as it was before the game still answers: the game hasn't restarted the IOP, "
@@ -542,8 +566,16 @@ async def start_game(path: str = "", wait: float = 180.0) -> dict[str, Any]:
             "a game restarts the IOP, and nothing has answered since. The game may still be starting; "
             "or its IOP may not have taken ps2mcp's modules: too little memory free there, "
             "or drivers of the game's own that ps2mcp's can't load beside. Nothing can be heard from a "
-            "game ps2mcp isn't beside, and the console then needs its reset button"
+            "game ps2mcp isn't beside"
         )
+        if seen["watchdog"]:
+            outcome["seen"] += (
+                f". It was given {seen['watchdog']} s to be said hello to before starting itself again, and "
+                "nothing has answered since that either: it doesn't start ps2mcp by itself, or it didn't "
+                "start again, and it needs someone at it"
+            )
+        else:
+            outcome["seen"] += ", and the console then needs its reset button"
     session.record("start_game", {"path": path}, outcome)
     return outcome
 

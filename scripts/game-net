@@ -17,7 +17,9 @@ ps2mcp.irx's alone.
 With --launch it's the whole of it as it would be used: the emulator starts ps2mcp's own
 loader (build/console/ps2mcp.elf) with the disc in the drive, the host connects to ps2mcp
 as it ordinarily is and asks for the game (the server's `start_game`), ps2mcp goes, and
-the host waits for the one beside the game to answer at the same address.
+the host waits for the one beside the game to answer at the same address. --watchdog gives
+the part that many seconds for a host to say hello in before it starts the console again,
+and --absent is a host that asks for the game and never comes back, to see it do so.
 
 Each game runs in a network of its own that nothing else is in (a user namespace, so no
 root), with the emulator's tap device as its one card. Nothing of a disc or the BIOS is
@@ -42,7 +44,7 @@ OURS, THEIRS = "192.168.0.1", "192.168.0.10"
 STAY_AT, SCRATCH = 0x000D0000, 0x00090080  # Where the part that stays is, and thirty-two bytes nothing uses
 
 
-async def ask(emulator, image, launch, reboot=0):
+async def ask(emulator, image, launch, reboot=0, watchdog=0, absent=False):
     """What the host saw, as lines."""
     sys.path.insert(0, str(ROOT / "src"))
     from ps2mcp import protocol as p
@@ -65,8 +67,17 @@ async def ask(emulator, image, launch, reboot=0):
             f"{'with' if session.supports(p.Cap.GAME) else 'WITHOUT'} the ability to start a game"
         )
         asked = time.monotonic()
+        if absent:
+            # Asked for and left: the part's watch for a host is what's being tried
+            session.game_grace = 0
+            seen = await session.start_game(wait=0, watchdog=watchdog)
+            while emulator.poll() is None:
+                await asyncio.sleep(1)
+            return said + [
+                f"the host: asked for the game with {seen['watchdog']} s for a host to say hello in, and never came back"
+            ]
         try:
-            starting = asyncio.create_task(session.start_game(wait=3600))
+            starting = asyncio.create_task(session.start_game(wait=3600, watchdog=watchdog))
             while not starting.done() and emulator.poll() is None:
                 await asyncio.sleep(1)
             if not starting.done():
@@ -315,7 +326,7 @@ async def debugger(session, first):
     return said
 
 
-def inside(name, seconds, image, launch, reboot=0):
+def inside(name, seconds, image, launch, reboot=0, watchdog=0, absent=False):
     """In the network of its own: the emulator, its tap device given an address, and the host."""
     # A name that isn't one of the list's is a disc image's, with no steps to play it
     game = tomllib.loads((EMOTION / "scripts/games.toml").read_text()).get(name, {"disc": name})
@@ -345,7 +356,7 @@ def inside(name, seconds, image, launch, reboot=0):
     time.sleep(1)
     for command in (["ip", "addr", "replace", OURS + "/24", "dev", "tap0"], ["ip", "link", "set", "tap0", "up"]):
         subprocess.run(command, check=True)
-    said = asyncio.run(ask(emulator, image, launch, reboot))
+    said = asyncio.run(ask(emulator, image, launch, reboot, watchdog, absent))
     emulator.wait()
     lines = log.read_text(errors="replace").splitlines()
     if os.environ.get("KEEP_LOG"):
@@ -387,6 +398,17 @@ def inside(name, seconds, image, launch, reboot=0):
             f"{len(lines) - at - 1} lines"
         )
     for line in lines:
+        if "stay: a host has said hello" in line or "stay: no host has said hello" in line:
+            at = [
+                int(f.split("stay: field ")[1].split()[0], 16)
+                for f in lines[: lines.index(line)]
+                if "stay: field " in f
+            ]
+            print(
+                f"  the watch for a host, {at[-1] / 59.94 if at else 0:.0f} s into the game: "
+                + line.split("stay: ")[1].strip()
+            )
+    for line in lines:
         if "no game started: " in line:
             print("  the loader: " + line.split("ps2mcp: ")[-1].strip())
     print(
@@ -405,11 +427,17 @@ def main():
     parser.add_argument(
         "--reboot", type=int, default=0, help="seconds after the host connects to start the console again"
     )
+    parser.add_argument(
+        "--watchdog", type=int, default=0, help="with --launch: seconds the part gives a host to say hello in"
+    )
+    parser.add_argument("--absent", action="store_true", help="with --launch: the host asks for the game and leaves")
     parser.add_argument("--inside", action="store_true", help=argparse.SUPPRESS)
     options = parser.parse_args()
     image = options.bios.resolve()
     if options.inside:
-        inside(options.games[0], options.seconds, image, options.launch, options.reboot)
+        inside(
+            options.games[0], options.seconds, image, options.launch, options.reboot, options.watchdog, options.absent
+        )
         return
     names = options.games or list(tomllib.loads((EMOTION / "scripts/games.toml").read_text()))
     if not (ROOT / "build/console/mcpnet_irx.c").exists():
@@ -440,6 +468,9 @@ def main():
                 image,
                 "--reboot",
                 str(options.reboot),
+                "--watchdog",
+                str(options.watchdog),
+                *(["--absent"] if options.absent else []),
                 *(["--launch"] if options.launch else []),
             ],
             capture_output=True,

@@ -83,6 +83,7 @@ enum {
 #define P2MC_CAP_HAND_OVER (1 << 16)
 #define P2MC_CAP_REBOOT (1 << 17)
 #define P2MC_CAP_GAME (1 << 18)
+#define P2MC_CAP_WATCHDOG (1 << 19)
 
 // RESET's modes.
 #define P2MC_RESET_STUB 0

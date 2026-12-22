@@ -918,6 +918,43 @@ Not tried on a console: a crash; a game that starts a program of its own (ExecPS
 LoadExecPS2 and the part's own loading); a game with its own driver for the bay; any
 disc but this one; the SCPH-30001.
 
+### A watch for a host, for a game that can't be stayed beside (2026-12-22, the emulator only)
+
+A game ps2mcp couldn't stay beside left a console that nothing reached: the IOP with no
+memory for a module, a driver of the game's own in the way, a network that never came up.
+`start_game` could only say "started, not answering", and someone had to press the button.
+
+So the starter can be told how long a host is given (RUN's second argument with the game
+flag, the WATCHDOG ability: [protocol.md](protocol.md)). The loader writes the seconds to a
+word under the table of modules (0x900C0), and the part that stays keeps them at its first
+call. ps2mcp.irx's build for a game raises a bit of the link's flags of its own (0x1000)
+each time it answers a HELLO. The part looks for the bit at every vertical blank, in
+whatever state its loading is in: seen once, the watch is over for good. If the time
+comes first, it starts the console again from its ROM as it does for the host's `reboot`.
+
+The watch is for the start alone, on purpose. Once a host has said hello nothing starts
+the console again: not the host leaving, not the game restarting the IOP and the modules
+being loaded a second time. A console started over under someone playing would be worse
+than one that needs its button. What it costs is that a game whose IOP won't take the
+modules the second time is as it was before this.
+
+It ends the game where it is, as `reboot` does. A game that writes to a memory card in
+its first minutes, with no host yet come, could be caught mid-write; the host's
+`start_game` can turn the watch off for one.
+
+Tekken 5 in Project Emotion (BIOS 1.10), through ps2mcp's own loader, 60 seconds given:
+
+| The host | What came of it |
+|---|---|
+| Asked for the game and never came back | The part loaded all six modules and was serving; at 59 s into the game it said no host had said hello and started the console again |
+| Asked and waited, as `start_game` does | Answered from beside the game 31 s after the asking; the part said the watch was over 24 s into the game; the reads, writes, holds, steps, breakpoint, watch and crash of the earlier trials all right, and the part still being called at the run's end, 143 s in |
+
+The host's side is tried against the mock, which has the ability: a game nothing comes
+back from, one that's there and never said hello to, and one said hello to and left.
+
+Not tried: a console; a game that fails before the part's first call (the part's handler
+never added), where there's nothing to count the time.
+
 ### A driver for both stacks, kept for if it's wanted
 
 *Decided 2026-12-18: not now.* A game with Sony's network stack could keep its network

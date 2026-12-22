@@ -24,9 +24,21 @@ Call `start_game`, with no path for the program the disc itself names.
   waits for it, 180 seconds unless told otherwise.
 - "beside the game": go on. Call `status`: its identity says `mode` is `game`, and its
   capabilities are the ones that are left.
-- "started, not answering": nothing more can be learned from here. The game may be
-  playing with no ps2mcp beside it, and the console then needs its reset button, which
-  only a person can press. Say so; don't keep trying.
+- "restarted without the game": ps2mcp couldn't stay beside this game, nothing said hello
+  to it in the time `start_game` waits, and the console started itself again. It answers
+  as it ordinarily is. This is the watchdog, on unless `start_game` is told otherwise, and
+  only a target that lists `watchdog` among its capabilities has it. This game isn't one
+  to try again as it is.
+- "started, not answering": nothing more can be learned from here. With the watchdog, the
+  console started again and doesn't start ps2mcp by itself, or never started again; without
+  it, the game may be playing with no ps2mcp beside it. Either way it needs someone at the
+  console. Say so; don't keep trying.
+
+The watchdog is over at the first hello from beside the game, which `start_game` itself
+says, and never comes back: nothing starts the console again under a game that's being
+looked at or played. Where it does act it ends the game as `reboot` does, without asking
+the game anything, so a game that writes to a memory card in its first minutes could be
+caught at it. Turn it off (`watchdog` false) for a game known to do that.
 
 ## Looking, while the game plays
 
@@ -91,7 +103,8 @@ There's no way from beside a game back to ps2mcp's loader but this.
 
 | What you see | What it is |
 |---|---|
-| `start_game` returns "started, not answering" | ps2mcp couldn't stay beside this game. The reset button, and this game isn't one to try again as it is |
+| `start_game` returns "restarted without the game" | ps2mcp couldn't stay beside this game, and the watchdog brought the console back. This game isn't one to try again as it is |
+| `start_game` returns "started, not answering" | ps2mcp couldn't stay beside this game, and nothing brought the console back. The reset button |
 | A connection is refused straight after another closed | A console beside a game takes a few seconds. It's tried again for you; if it still fails, wait and call `status` |
 | `halt` returns "running" | No thread of the game ran in three seconds: they're all waiting. It's held when one runs; `status` will say |
 | A request times out while the game is held | Shouldn't happen: the part that answers runs in the game's interrupts. If the game has interrupts off for good, nothing can be asked until `reboot`, and that may not get through either |

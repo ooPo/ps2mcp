@@ -467,6 +467,7 @@ static iop_device_t host_device = {"host", IOP_DT_FS, 1, "the host's files", &ho
 #define FLAG_RESET 0x200
 #define FLAG_REBOOT 0x800
 #define FLAG_REQUEST 0x400
+#define FLAG_HOST 0x1000 // beside a game: a host has said hello, for the part's watch on that
 
 struct ended {
     int record, kind, code;
@@ -1251,9 +1252,15 @@ static int answer(int type, int length) {
 #ifndef GAME
                    P2MC_CAP_RUN_IOP | P2MC_CAP_RUN_EE | P2MC_CAP_HOST_FILES |
 #endif
-                   P2MC_CAP_RESET | (ee_buffer ? P2MC_CAP_HAND_OVER | P2MC_CAP_REBOOT | P2MC_CAP_GAME : 0) |
+                   P2MC_CAP_RESET |
+                   (ee_buffer ? P2MC_CAP_HAND_OVER | P2MC_CAP_REBOOT | P2MC_CAP_GAME | P2MC_CAP_WATCHDOG : 0) |
                    (sequence_clock ? P2MC_CAP_SEQUENCE_IOP : 0);
         words[3] = 0;
+#ifdef GAME
+        // The part that stays starts the console again if no host comes in the time it was
+        // given: one has
+        sceSifSetSMFlag(FLAG_HOST);
+#endif
         console_gather();
         return 16 + sprintf((char *)reply.body + 16,
                             "stub=ps2mcp " VERSION "\niop_prid=0x%08x\niop_ram=%u\nmax_payload=%u\n"

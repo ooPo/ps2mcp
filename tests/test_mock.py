@@ -50,7 +50,18 @@ async def test_the_guides(session):
     import re
 
     for name in set(re.findall(r"`([a-z_]+)`", text)):
-        assert name in names or name in ("game", "mode", "general", "fpu", "cop0", "other", "vu0", "wait", "pc"), name
+        assert name in names or name in (
+            "game",
+            "mode",
+            "general",
+            "fpu",
+            "cop0",
+            "other",
+            "vu0",
+            "wait",
+            "pc",
+            "watchdog",
+        ), name
     prompts = await server.server.list_prompts()
     assert [prompt.name for prompt in prompts] == ["game"]
     assert "no topic" in await refused("guide", topic="nothing")
@@ -436,7 +447,7 @@ async def test_a_game_is_stayed_beside(session, tmp_path):
     await call("write_memory", address="0x00100000", values=[1])
     assert "game" in (await structured("status"))["capabilities"]
     outcome = await structured("start_game")
-    assert outcome == {"state": "beside the game", "target": (await structured("status"))["identity"]["stub"]}
+    assert outcome == {"state": "beside the game", "watchdog": 180, "target": "ps2mcp-mock " + server.__version__}
     status = await structured("status")
     assert status["identity"]["mode"] == "game" and status["program"] == {"state": "running"}
     assert status["capabilities"] == ["memory_ee", "memory_iop", "live", "debug", "reset", "pad", "reboot"]
@@ -522,10 +533,35 @@ async def test_a_game_that_crashes_is_held(quick):
 async def test_a_game_that_cannot_be_stayed_beside(quick):
     assert "found no such program" in await refused("start_game", path="cdrom0:\\MISSING.ELF;1")
     assert "game" in (await structured("status"))["capabilities"]  # and the mock is still there
+    # A game nothing comes back from, with the watch for a host that's set unless it's
+    # turned off: the mock starts itself again when the time is up, and is as it was.
     outcome = await structured("start_game", path="cdrom0:\\NEVER.ELF;1", wait=1)
-    assert outcome["state"] == "started, not answering"
+    assert outcome["state"] == "restarted without the game" and outcome["watchdog"] == 1
+    assert "stopped answering" in outcome["seen"] and "started itself again" in outcome["seen"]
+    status = await structured("status")
+    assert "mode" not in status["identity"] and status["program"] == {"state": "idle"}
+    # The same when it's there beside the game and no host comes: this one never says hello.
+    await quick.connection.run(struct.pack("<BBH", p.Space.EE, p.RUN_GAME, 2) + b"cdrom0:\0" + b"1\0")
+    await asyncio.sleep(0.5)
+    assert quick.mode == "game"
+    await asyncio.sleep(0.8)
+    assert quick.mode == "normal"
+    # Without the watch there's nothing to be done from here.
+    server.session.game_grace = 0.5
+    outcome = await structured("start_game", path="cdrom0:\\NEVER.ELF;1", wait=1, watchdog=False)
+    assert outcome["state"] == "started, not answering" and outcome["watchdog"] == 0
     assert "stopped answering" in outcome["seen"] and "reset button" in outcome["seen"]
     assert "closed the link" in await refused("status")
+
+
+async def test_a_hello_beside_a_game_ends_the_watch(quick):
+    outcome = await structured("start_game", wait=1)
+    assert outcome["state"] == "beside the game" and outcome["watchdog"] == 1
+    await server.session.hang_up()
+    await asyncio.sleep(1.5)  # past the time given, with no host there
+    assert quick.mode == "game"
+    assert (await structured("status"))["identity"]["mode"] == "game"
+    assert (await structured("reboot", wait=5))["back"]
 
 
 async def test_screenshot(session):

@@ -19,7 +19,7 @@ kilobytes a request, the controller, the debugger, and a reboot as the way back.
 sixteen instructions gone round for ever from 0x00100000, so a halt, a breakpoint and a
 watch all find it. Three words in the game's path, in any case, change what happens:
 `missing` is a program that isn't there, `never` a game ps2mcp can't stay beside, which
-nothing answers from until the mock is started again, and `crash` a game that dies as it
+nothing answers from until the watchdog it was started with has run, and `crash` a game that dies as it
 starts, and is held where it did.
 
 usage: ps2mcp-mock [--port <port>]
@@ -41,7 +41,7 @@ MAX_STEPS = 10_000_000
 CAPABILITIES = (
     p.Cap.MEMORY_EE | p.Cap.MEMORY_IOP | p.Cap.RUN_EE | p.Cap.SEQUENCE | p.Cap.SCREENSHOT
     | p.Cap.LIVE | p.Cap.DETERMINISTIC | p.Cap.HOST_FILES | p.Cap.RESET | p.Cap.DEBUG | p.Cap.PAD
-    | p.Cap.REBOOT | p.Cap.GAME
+    | p.Cap.REBOOT | p.Cap.GAME | p.Cap.WATCHDOG
 )  # fmt: skip
 # Beside a game: what a console's smaller module says there.
 GAME_CAPABILITIES = (
@@ -145,6 +145,8 @@ class MockTarget:
         self.mode = "normal"  # or "away", with a game starting and nothing to answer, or "game"
         self.connection = None
         self.game_task = None
+        self.watch_task = None
+        self.met = False  # a host has said hello beside the game
         self.memory = Memory()
         self.cycles = 0
         self.running = False
@@ -166,8 +168,9 @@ class MockTarget:
         return self.server.sockets[0].getsockname()[1]
 
     async def close(self):
-        if self.game_task:
-            self.game_task.cancel()
+        for task in (self.game_task, self.watch_task):
+            if task:
+                task.cancel()
         if self.server:
             self.server.close()
             await self.server.wait_closed()
@@ -219,10 +222,22 @@ class MockTarget:
         self.running = False
         self.event(p.Type.EXIT, struct.pack("<i", 0))
 
-    def start_game(self, path):
-        """A game is started: the mock goes, and is beside the game after a while, or never."""
+    def start_game(self, path, watchdog=0):
+        """A game is started: the mock goes, and is beside the game after a while, or never.
+        With a watchdog it's as it starts again that many seconds on, unless a host has said
+        hello beside the game by then."""
         self.mode = "away"
+        self.met = False
         self.game_task = asyncio.create_task(self.game(path.lower()))
+        if watchdog:
+            self.watch_task = asyncio.create_task(self.watch_for_a_host(watchdog))
+
+    async def watch_for_a_host(self, seconds):
+        await asyncio.sleep(seconds)
+        if not self.met:
+            self.leave_game()
+            if self.connection:  # one that hasn't said hello
+                self.connection.writer.close()
 
     async def game(self, path):
         await asyncio.sleep(self.game_delay)
@@ -247,9 +262,10 @@ class MockTarget:
 
     def leave_game(self):
         """A reboot: the game is gone, and the mock is as it starts."""
-        if self.game_task:
-            self.game_task.cancel()
-        self.game_task = None
+        for task in (self.game_task, self.watch_task):
+            if task and task is not asyncio.current_task():
+                task.cancel()
+        self.game_task = self.watch_task = None
         self.mode = "normal"
         self.memory = Memory()
         self.cycles = 0
@@ -333,6 +349,7 @@ class Connection:
         capabilities = CAPABILITIES
         if self.target.mode == "game":
             capabilities = GAME_CAPABILITIES
+            self.target.met = True
             identity |= {"max_payload": GAME_MAX_PAYLOAD, "mode": "game"}
         if self.target.running:
             identity["program"] = "running"
@@ -408,7 +425,7 @@ class Connection:
             # A game's program is on a device of the target's own, not among the host's files.
             if "missing" in arguments[0].lower():
                 raise Fail(p.Status.NOT_FOUND)
-            return self.target.start_game(arguments[0])
+            return self.target.start_game(arguments[0], int(arguments[1]) if argc > 1 else 0)
         fd = struct.unpack("<i", await self.ask_host(
             p.Type.FILE_OPEN, struct.pack("<I", p.FILE_READ) + arguments[0].encode() + b"\0"))[0]  # fmt: skip
         image = bytearray()

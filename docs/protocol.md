@@ -118,6 +118,7 @@ A target may add others, and the host keeps them all.
 | 16 | HAND_OVER | RUN's flag for a program that takes the target's place |
 | 17 | REBOOT | RESET's mode 1: the target started again from its ROM |
 | 18 | GAME | RUN's flag for a game started with the target beside it |
+| 19 | WATCHDOG | With RUN's game flag, a second argument: the seconds a host is given to say hello beside the game |
 
 ### PING (0x0002)
 
@@ -193,7 +194,16 @@ be there, the controller, DEBUG, and RESET's mode 1 alone). It says `program=run
 too: the game is the program, DEBUG's halt holds it, and an exception it would have died
 of holds it as a program run with the hold flag is held, with HELD sent. A host that
 connects later asks DEBUG's state to learn of a hold it wasn't there for. A
-host asks HELLO again of whatever answers until it's the one that says so. If the game
+host asks HELLO again of whatever answers until it's the one that says so.
+
+A target with WATCHDOG takes a second argument with the game flag: a number of seconds in
+decimal, counted from the game's start. If no host has had HELLO answered from beside the
+game by then, the target starts itself again as for RESET's mode 1, whatever state the game
+or the target's own loading is in. The first HELLO answered there ends the watch for good:
+a host that leaves after it, or a game that restarts the IOP, starts nothing again. No
+second argument, or 0, is no watch, and a target without the ability ignores the argument.
+A console counts the seconds as sixty vertical blanks each, so they're a fifth longer on a
+PAL game. If the game
 won't have it, nothing comes. [games.md](games.md) has how it's done on a console and what's
 been seen of it.
 
