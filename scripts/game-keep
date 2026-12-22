@@ -10,6 +10,7 @@ prints what each run finds. With no image named, the two of Project Emotion's bi
 that the other measurements here use. Never run on a console: a program that starts
 another this way ends ps2mcp's part there and costs the button.
 """
+
 import pathlib
 import subprocess
 import sys
@@ -17,22 +18,40 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 EMOTION = ROOT.parent / "project-emotion"
 SECOND = 294_912_000
-BUILD = ("mkdir -p build/gameiop && mips64r5900el-ps2-elf-gcc -O2 -G0 -Wall -D_EE -I$PS2SDK/ee/include "
-         "-I$PS2SDK/common/include -T$PS2SDK/ee/startup/linkfile -L$PS2SDK/ee/lib -Wl,-zmax-page-size=128 "
-         "console/tests/games/keep.c -o build/gameiop/keep.elf")
+BUILD = (
+    "mkdir -p build/gameiop && mips64r5900el-ps2-elf-gcc -O2 -G0 -Wall -D_EE -I$PS2SDK/ee/include "
+    "-I$PS2SDK/common/include -T$PS2SDK/ee/startup/linkfile -L$PS2SDK/ee/lib -Wl,-zmax-page-size=128 "
+    "console/tests/games/keep.c -o build/gameiop/keep.elf"
+)
 
 
 def main():
     if "--help" in sys.argv or "-h" in sys.argv:
         sys.exit(__doc__)
     images = [pathlib.Path(name).resolve() for name in sys.argv[1:]] or [
-        EMOTION / "bios/ps2-0110a-20000727.bin", EMOTION / "bios/SCPH-39001_BIOS_V7_USA_160.BIN"]
+        EMOTION / "bios/ps2-0110a-20000727.bin",
+        EMOTION / "bios/SCPH-39001_BIOS_V7_USA_160.BIN",
+    ]
     subprocess.run([ROOT / "scripts/ps2dev", "sh", "-c", BUILD], cwd=ROOT, check=True)
     for image in images:
         run = subprocess.run(
-            [EMOTION / "build/release/src/ps2emu", "--bios", image, "--software-gs", "--iop-console-port",
-             "--stop-on", "keep: all finished", "--elf", ROOT / "build/gameiop/keep.elf", str(60 * SECOND)],
-            capture_output=True, text=True, errors="replace", cwd=EMOTION)
+            [
+                EMOTION / "build/release/src/ps2emu",
+                "--bios",
+                image,
+                "--software-gs",
+                "--iop-console-port",
+                "--stop-on",
+                "keep: all finished",
+                "--elf",
+                ROOT / "build/gameiop/keep.elf",
+                str(60 * SECOND),
+            ],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            cwd=EMOTION,
+        )
         print(f"{image.name}:")
         for line in (run.stdout + run.stderr).splitlines():
             if "console: keep: " in line:

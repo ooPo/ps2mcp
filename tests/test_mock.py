@@ -47,6 +47,7 @@ async def test_the_guides(session):
     # Every tool a guide names is one the server has
     names = {tool.name for tool in await server.server.list_tools()}
     import re
+
     for name in set(re.findall(r"`([a-z_]+)`", text)):
         assert name in names or name in ("game", "mode", "general", "fpu", "cop0", "other", "vu0", "wait", "pc"), name
     prompts = await server.server.list_prompts()
@@ -68,9 +69,7 @@ async def test_memory_keeps_what_is_written(session):
     read = await structured("read_memory", address="0x00100000", count=4, width=1)
     assert read["values"] == ["0x44", "0x33", "0x22", "0x11"]
     await call("write_memory", address="0x1f801000", values=[7], space="iop")
-    assert (await structured("read_memory", address="0x1f801000", space="iop"))["values"] == [
-        "0x00000007"
-    ]
+    assert (await structured("read_memory", address="0x1f801000", space="iop"))["values"] == ["0x00000007"]
 
 
 async def test_a_wide_register(session):
@@ -148,9 +147,7 @@ async def test_a_sequence_that_fails_keeps_its_results(session):
     assert measured["failed"] == "TIMEOUT" and measured["steps_done"] == 1
     assert len(measured["results"]) == 1
 
-    measured = await structured(
-        "measure", steps=[{"op": "time"}, {"op": "read", "address": "0x40000000"}]
-    )
+    measured = await structured("measure", steps=[{"op": "time"}, {"op": "read", "address": "0x40000000"}])
     assert measured["failed"] == "BAD_ADDRESS" and len(measured["results"]) == 1
 
 
@@ -243,9 +240,7 @@ async def test_a_program_that_hangs(session, tmp_path):
 
 async def test_run_until_a_marker(session, tmp_path):
     (tmp_path / "demo.elf").write_bytes(elf())
-    outcome = await structured(
-        "run", path="demo.elf", arguments=["--mock-hang"], timeout=20, until="entry 0x"
-    )
+    outcome = await structured("run", path="demo.elf", arguments=["--mock-hang"], timeout=20, until="entry 0x")
     assert outcome["state"] == "running" and "entry 0x00100000" in outcome["output"]
     await call("stop")
 
@@ -352,7 +347,11 @@ async def test_other_registers(session, tmp_path):
     await call("set_register", register="sa", value=5)
     fpu = await structured("registers", group="fpu")
     assert fpu["f2"] == {"bits": "0x3fc00000", "value": "1.5"} and fpu["f3"]["value"] == "2.25"
-    assert await structured("registers", group="other") == {"hi1": "0x0000000000001234", "lo1": "0x0000000000000000", "sa": 5}
+    assert await structured("registers", group="other") == {
+        "hi1": "0x0000000000001234",
+        "lo1": "0x0000000000000000",
+        "sa": 5,
+    }
     assert "status" in await structured("registers", group="cop0")
     await call("set_register", register="vf3", value="1.0, 2.0, 3.0, 4.0")
     await call("set_register", register="vi5", value=0x123)

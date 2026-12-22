@@ -53,6 +53,7 @@ GUIDES = {
 def guide_text(topic):
     return (pathlib.Path(__file__).parent / "guides" / f"{topic}.md").read_text()
 
+
 server = MCPServer("ps2mcp", instructions=INSTRUCTIONS, version=__version__)
 session: Session | None = None
 
@@ -89,7 +90,9 @@ def explained(what):
                 "interrupts off) the console's own reset button is needed"
             )
         if error.status == p.Status.BAD_REQUEST and what in ("resume", "step", "registers", "set_register", "halt"):
-            reasons[error.status] = "no program is held (or, for `halt`, running): `run` one with a breakpoint set, or with `hold`"
+            reasons[error.status] = (
+                "no program is held (or, for `halt`, running): `run` one with a breakpoint set, or with `hold`"
+            )
         raise ValueError(f"{what}: {reasons.get(error.status, error)}") from None
 
 
@@ -177,9 +180,7 @@ async def status() -> dict[str, Any]:
 
 
 @tool
-async def read_memory(
-    address: int | str, count: int = 1, width: int = 4, space: str = "ee"
-) -> dict[str, Any]:
+async def read_memory(address: int | str, count: int = 1, width: int = 4, space: str = "ee") -> dict[str, Any]:
     """Reads `count` values of `width` bytes (1, 2, 4, 8 or 16) starting at `address`, each
     with one access of exactly that width, in ascending order. This is the way to read a
     hardware register, where the width of the access matters. `space` is "ee" or "iop".
@@ -198,9 +199,7 @@ async def read_memory(
 
 
 @tool
-async def write_memory(
-    address: int | str, values: list[int | str], width: int = 4, space: str = "ee"
-) -> str:
+async def write_memory(address: int | str, values: list[int | str], width: int = 4, space: str = "ee") -> str:
     """Writes values of `width` bytes (1, 2, 4, 8 or 16) starting at `address`, each with one
     access of exactly that width, in ascending order: the way to write a hardware register.
     `space` is "ee" or "iop"."""
@@ -221,9 +220,7 @@ async def write_memory(
 
 
 @tool
-async def dump_memory(
-    address: int | str, length: int = 256, space: str = "ee", save_to: str | None = None
-) -> str:
+async def dump_memory(address: int | str, length: int = 256, space: str = "ee", save_to: str | None = None) -> str:
     """Reads a block of plain memory as bytes. Returns a hex dump of up to 4096 bytes; with
     `save_to`, a file name under the server's root, any length is written there as raw bytes
     instead and only a summary is returned. Not for hardware registers: use `read_memory`."""
@@ -278,9 +275,7 @@ async def measure(
     for _ in range(count):
         try:
             with explained("measure"):
-                results, done, failure = await session.measure(
-                    steps, interrupts_off, processor=space_of(processor)
-                )
+                results, done, failure = await session.measure(steps, interrupts_off, processor=space_of(processor))
         except (KeyError, TypeError) as error:
             raise ValueError(f"measure: a step is missing or has a bad {error}") from None
         result: dict[str, Any] = {"steps_done": done, "results": results}
@@ -314,10 +309,7 @@ def quadwords(words, what):
     words = [number(word) & 0xFFFFFFFF for word in words]
     if not words or len(words) % 4:
         raise ValueError(f"transfer: {what} is whole quadwords, four 32-bit words each")
-    return [
-        sum(word << (32 * i) for i, word in enumerate(words[at : at + 4]))
-        for at in range(0, len(words), 4)
-    ]
+    return [sum(word << (32 * i) for i, word in enumerate(words[at : at + 4])) for at in range(0, len(words), 4)]
 
 
 @tool
@@ -535,14 +527,18 @@ async def start_game(path: str = "", wait: float = 180.0) -> dict[str, Any]:
     if seen["answering"]:
         outcome["target"] = session.identity.get("stub")
     elif seen["gone"] is None:
-        outcome["seen"] = ("ps2mcp as it was before the game still answers: the game hasn't restarted the IOP, "
-                           "so it may not have started")
+        outcome["seen"] = (
+            "ps2mcp as it was before the game still answers: the game hasn't restarted the IOP, "
+            "so it may not have started"
+        )
     else:
-        outcome["seen"] = (f"ps2mcp as it was stopped answering {seen['gone']:.0f} s after the asking, as it does when "
-                           "a game restarts the IOP, and nothing has answered since. The game may still be starting; "
-                           "or its IOP may not have taken ps2mcp's modules: too little memory free there, "
-                           "or drivers of the game's own that ps2mcp's can't load beside. Nothing can be heard from a "
-                           "game ps2mcp isn't beside, and the console then needs its reset button")
+        outcome["seen"] = (
+            f"ps2mcp as it was stopped answering {seen['gone']:.0f} s after the asking, as it does when "
+            "a game restarts the IOP, and nothing has answered since. The game may still be starting; "
+            "or its IOP may not have taken ps2mcp's modules: too little memory free there, "
+            "or drivers of the game's own that ps2mcp's can't load beside. Nothing can be heard from a "
+            "game ps2mcp isn't beside, and the console then needs its reset button"
+        )
     session.record("start_game", {"path": path}, outcome)
     return outcome
 

@@ -23,6 +23,7 @@ Each game runs in a network of its own that nothing else is in (a user namespace
 root), with the emulator's tap device as its one card. Nothing of a disc or the BIOS is
 kept. Never run on a console.
 """
+
 import argparse
 import asyncio
 import concurrent.futures
@@ -59,8 +60,10 @@ async def ask(emulator, image, launch, reboot=0):
     else:
         return ["the host: nothing answered before the run ended"]
     if launch:
-        said.append(f"the host: ps2mcp under its loader answered {time.monotonic() - started:.0f} s in, "
-                    f"{'with' if session.supports(p.Cap.GAME) else 'WITHOUT'} the ability to start a game")
+        said.append(
+            f"the host: ps2mcp under its loader answered {time.monotonic() - started:.0f} s in, "
+            f"{'with' if session.supports(p.Cap.GAME) else 'WITHOUT'} the ability to start a game"
+        )
         asked = time.monotonic()
         try:
             starting = asyncio.create_task(session.start_game(wait=3600))
@@ -74,17 +77,25 @@ async def ask(emulator, image, launch, reboot=0):
             return said + [f"the host: asking for the game FAILED: {error}"]
         gone = "never" if seen["gone"] is None else f"{seen['gone']:.0f} s after"
         if not seen["answering"]:
-            return said + [f"the host: asked for the game; ps2mcp as it was went quiet {gone}, and nothing answered from beside it"]
-        said.append(f"the host: asked for the game; ps2mcp as it was went quiet {gone}, and it answered from beside the game "
-                    f"{time.monotonic() - asked:.0f} s after")
-    said.append(f"the host: connected {time.monotonic() - started:.0f} s of this PC's time in: {session.identity.get('stub')}, "
-                f"{session.identity.get('model')}, the most in a message {session.max_payload}")
+            return said + [
+                f"the host: asked for the game; ps2mcp as it was went quiet {gone}, and nothing answered from beside it"
+            ]
+        said.append(
+            f"the host: asked for the game; ps2mcp as it was went quiet {gone}, and it answered from beside the game "
+            f"{time.monotonic() - asked:.0f} s after"
+        )
+    said.append(
+        f"the host: connected {time.monotonic() - started:.0f} s of this PC's time in: {session.identity.get('stub')}, "
+        f"{session.identity.get('model')}, the most in a message {session.max_payload}"
+    )
     bios = image.read_bytes()[:0x40000]
     try:
         began = time.monotonic()
         got = await session.read(p.Space.IOP, 0x1FC00000, 0, len(bios))
-        said.append(f"the host: 256 KB of the BIOS through the IOP {'the same as the image' if got == bios else 'DIFFERENT'}, "
-                    f"in {time.monotonic() - began:.1f} s")
+        said.append(
+            f"the host: 256 KB of the BIOS through the IOP {'the same as the image' if got == bios else 'DIFFERENT'}, "
+            f"in {time.monotonic() - began:.1f} s"
+        )
     except (TimeoutError, ConnectionError) as error:
         said.append(f"the host: the 256 KB read FAILED: {error}")
     said.append("the host: the EE's memory is " + ("offered" if session.supports(p.Cap.MEMORY_EE) else "NOT offered"))
@@ -98,23 +109,31 @@ async def ask(emulator, image, launch, reboot=0):
         # The eight words from its eighth byte are the game's start and what the starter
         # found of the kernel's two calls, written there as the game starts
         same = got[:8] == part[:8] and got[40:] == part[40:]
-        said.append(f"the host: the part that stays, the {len(part):,} bytes of it that don't change, through the EE, "
-                    f"{'the same as its file' if same else 'DIFFERENT'}, in {time.monotonic() - began:.1f} s")
+        said.append(
+            f"the host: the part that stays, the {len(part):,} bytes of it that don't change, through the EE, "
+            f"{'the same as its file' if same else 'DIFFERENT'}, in {time.monotonic() - began:.1f} s"
+        )
         began = time.monotonic()
         got = await session.read(p.Space.EE, 0x00100000, 0, 0x40000)
-        said.append(f"the host: {len(got):,} bytes of the game's memory through the EE in {time.monotonic() - began:.1f} s")
+        said.append(
+            f"the host: {len(got):,} bytes of the game's memory through the EE in {time.monotonic() - began:.1f} s"
+        )
         began = time.monotonic()
         got = await session.read(p.Space.EE, 0xBFC00000, 0, len(bios))
-        said.append(f"the host: 256 KB of the BIOS through the EE {'the same as the image' if got == bios else 'DIFFERENT'}, "
-                    f"in {time.monotonic() - began:.1f} s")
+        said.append(
+            f"the host: 256 KB of the BIOS through the EE {'the same as the image' if got == bios else 'DIFFERENT'}, "
+            f"in {time.monotonic() - began:.1f} s"
+        )
         kernel = await session.read(p.Space.EE, 0x80000000, 4, 0x8000)
         first = struct.unpack("<I", (await session.read(p.Space.EE, 0x10000000, 4, 1)))[0]
         second = struct.unpack("<I", (await session.read(p.Space.EE, 0x10000000, 4, 1)))[0]
         mask = struct.unpack("<I", (await session.read(p.Space.EE, 0x1000F010, 4, 1)))[0]
         pad = await session.read(p.Space.EE, 0x70000000, 16, 0x400)
-        said.append(f"the host: through the EE, the kernel's first 128 KB read ({sum(1 for b in kernel if b):,} bytes of it not "
-                    f"zero), the scratchpad's 16 KB read ({len(pad):,}), the first timer's count at two vertical blanks {first:#x} and {second:#x}, "
-                    f"and the interrupts let through {mask:#x}")
+        said.append(
+            f"the host: through the EE, the kernel's first 128 KB read ({sum(1 for b in kernel if b):,} bytes of it not "
+            f"zero), the scratchpad's 16 KB read ({len(pad):,}), the first timer's count at two vertical blanks {first:#x} and {second:#x}, "
+            f"and the interrupts let through {mask:#x}"
+        )
         try:
             await session.read(p.Space.EE, 0x40000000, 4, 1)
             said.append("the host: a read of nowhere WASN'T refused")
@@ -130,13 +149,13 @@ async def ask(emulator, image, launch, reboot=0):
     right = wrong = ee_right = ee_wrong = 0
     failure = None
     holds = []  # What each hold of the game came to
-    more = []   # And what the rest of the debugger came to, tried at the second
+    more = []  # And what the rest of the debugger came to, tried at the second
     connected = time.monotonic()
     free = []  # The IOP's free memory at each asking, in all and in its largest piece
     while emulator.poll() is None:
         try:
             got = await session.read(p.Space.IOP, 0x1FC00000 + 64 * (right % 1000), 0, 64)
-            if got == bios[64 * (right % 1000):][:64]:
+            if got == bios[64 * (right % 1000) :][:64]:
                 right += 1
             else:
                 wrong += 1
@@ -162,19 +181,27 @@ async def ask(emulator, image, launch, reboot=0):
                         more.extend(await debugger(session, first))
                     outcome = await session.resume(timeout=0.2)
                     still = (await session.debug(p.Debug.STATE))[0]
-                    holds.append("right" if first == second == third and len(word) == 4 and not still
-                                 and 0x80000 <= first["pc"] < 0x2000000 and first["sp"] & 0xFFFFFFFF >= 0x100000 else
-                                 f"WRONG: pc {first['pc']:08x} then {second['pc']:08x}, sp {first['sp'] & 0xFFFFFFFF:08x}, "
-                                 f"{'still held after' if still else 'sent on'}")
+                    holds.append(
+                        "right"
+                        if first == second == third
+                        and len(word) == 4
+                        and not still
+                        and 0x80000 <= first["pc"] < 0x2000000
+                        and first["sp"] & 0xFFFFFFFF >= 0x100000
+                        else f"WRONG: pc {first['pc']:08x} then {second['pc']:08x}, sp {first['sp'] & 0xFFFFFFFF:08x}, "
+                        f"{'still held after' if still else 'sent on'}"
+                    )
                     holds[-1] += f" at {first['pc']:08x}"
             if reboot and time.monotonic() - connected > reboot:
                 answered = await session.reboot(wait=0)
-                said.append(f"the host: asked for the console to be started again {time.monotonic() - connected:.0f} s after "
-                            f"connecting: {'it answered again' if answered else 'nothing answers after, as with no ps2mcp for it to start'}")
+                said.append(
+                    f"the host: asked for the console to be started again {time.monotonic() - connected:.0f} s after "
+                    f"connecting: {'it answered again' if answered else 'nothing answers after, as with no ps2mcp for it to start'}"
+                )
                 break
             if right % 5 == 1:
                 hello = await session.request(p.Type.HELLO, struct.pack("<HH", *p.VERSION))
-                identity = p.parse_identity(hello[p.HELLO_REPLY.size:])
+                identity = p.parse_identity(hello[p.HELLO_REPLY.size :])
                 if "iop_free" in identity:
                     free.append((int(identity["iop_free"]), int(identity["iop_free_piece"])))
         except (TimeoutError, ConnectionError, RuntimeError) as error:
@@ -182,50 +209,74 @@ async def ask(emulator, image, launch, reboot=0):
                 failure = str(error)
             break
         await asyncio.sleep(1)
-    said.append(f"the host: a second apart, {right} small reads through the IOP right and {wrong} wrong, "
-                f"{ee_right} writes to the EE read back right and {ee_wrong} wrong"
-                + (f", until one FAILED: {failure}" if failure else ", to the run's end"))
+    said.append(
+        f"the host: a second apart, {right} small reads through the IOP right and {wrong} wrong, "
+        f"{ee_right} writes to the EE read back right and {ee_wrong} wrong"
+        + (f", until one FAILED: {failure}" if failure else ", to the run's end")
+    )
     if holds:
         places = sorted({hold.split(" at ")[1] for hold in holds if " at " in hold})
-        said.append(f"the host: the game held {len(holds)} times: {sum(h.startswith('right') for h in holds)} right"
-                    + "".join(f"; {h}" for h in holds if not h.startswith("right"))
-                    + f"; at {len(places)} different places" + (f", {places[0]} the lowest and {places[-1]} the highest" if places else ""))
+        said.append(
+            f"the host: the game held {len(holds)} times: {sum(h.startswith('right') for h in holds)} right"
+            + "".join(f"; {h}" for h in holds if not h.startswith("right"))
+            + f"; at {len(places)} different places"
+            + (f", {places[0]} the lowest and {places[-1]} the highest" if places else "")
+        )
         said.extend("the host: " + line for line in more)
     elif not session.supports(p.Cap.DEBUG):
         said.append("the host: holding the game ISN'T offered")
     printed = [line for line in session.output.splitlines() if line.strip()]
     own = [line for line in printed if line.startswith("ps2mcp")]
-    said.append(f"the host: {len(printed)} lines printed on the console came to the host, {len(own)} of them ps2mcp's own"
-                + (f"; the first of the rest {next(l for l in printed if l not in own)[:50]!r}" if len(printed) > len(own) else ""))
+    said.append(
+        f"the host: {len(printed)} lines printed on the console came to the host, {len(own)} of them ps2mcp's own"
+        + (
+            f"; the first of the rest {next(l for l in printed if l not in own)[:50]!r}"
+            if len(printed) > len(own)
+            else ""
+        )
+    )
     if free:
-        said.append(f"the host: the IOP's free memory, asked {len(free)} times: first {free[0][0]:,} in all and {free[0][1]:,} in "
-                    f"its largest piece, last {free[-1][0]:,} and {free[-1][1]:,}, least {min(f[0] for f in free):,} and "
-                    f"{min(f[1] for f in free):,}")
+        said.append(
+            f"the host: the IOP's free memory, asked {len(free)} times: first {free[0][0]:,} in all and {free[0][1]:,} in "
+            f"its largest piece, last {free[-1][0]:,} and {free[-1][1]:,}, least {min(f[0] for f in free):,} and "
+            f"{min(f[1] for f in free):,}"
+        )
     return said
 
 
 async def debugger(session, first):
     """With the game held: steps, the other registers, a breakpoint, a watch and a crash. What each came to."""
     from ps2mcp import protocol as p
+
     said = []
     pc = first["pc"]
     try:
         stepped = await session.step(3)
         after = await session.frame()
-        said.append(f"three steps: {stepped.get('steps_done')} done, from {pc:08x} to {after['pc']:08x}, "
-                    f"{'held by ' + stepped['held']['why'] if stepped['state'] == 'held' else 'NOT held after'}")
+        said.append(
+            f"three steps: {stepped.get('steps_done')} done, from {pc:08x} to {after['pc']:08x}, "
+            f"{'held by ' + stepped['held']['why'] if stepped['state'] == 'held' else 'NOT held after'}"
+        )
         extra, cop0 = await session.extra()
         await session.set_register("f1", extra["f1"])
         again, _ = await session.extra()
         vu0, _ = await session.vu0()
-        said.append(f"the other registers: {'the same at two readings' if extra == again else 'DIFFERENT at two readings'}, fcr31 "
-                    f"{extra['fcr31']:08x}, COP0's status {cop0['status']:08x} and PRId {cop0['prid']:08x}, VU0's vf0 "
-                    f"{vu0['vf0']:032x}")
+        said.append(
+            f"the other registers: {'the same at two readings' if extra == again else 'DIFFERENT at two readings'}, fcr31 "
+            f"{extra['fcr31']:08x}, COP0's status {cop0['status']:08x} and PRId {cop0['prid']:08x}, VU0's vf0 "
+            f"{vu0['vf0']:032x}"
+        )
         # A breakpoint where the game was first held, which it's taken to come by again
         await session.set_breakpoint(pc)
         outcome = await session.resume(timeout=5)
-        said.append(f"a breakpoint at {pc:08x}: " + (f"held by {outcome['held']['why']} at {outcome['held']['pc']}"
-                    if outcome["state"] == "held" else "NOT come to in 5 s"))
+        said.append(
+            f"a breakpoint at {pc:08x}: "
+            + (
+                f"held by {outcome['held']['why']} at {outcome['held']['pc']}"
+                if outcome["state"] == "held"
+                else "NOT come to in 5 s"
+            )
+        )
         await session.set_breakpoint(pc, remove=True)
         if outcome["state"] != "held":
             await session.halt(timeout=3)
@@ -234,8 +285,14 @@ async def debugger(session, first):
         sp = frame["sp"] & 0xFFFFFFC0
         await session.set_watch(sp - 64, 64, 2)
         outcome = await session.resume(timeout=5)
-        said.append(f"a watch on stores to {sp - 64:08x}: " + (f"held by {outcome['held']['why']} at {outcome['held']['pc']}"
-                    if outcome["state"] == "held" else "NOT come to in 5 s"))
+        said.append(
+            f"a watch on stores to {sp - 64:08x}: "
+            + (
+                f"held by {outcome['held']['why']} at {outcome['held']['pc']}"
+                if outcome["state"] == "held"
+                else "NOT come to in 5 s"
+            )
+        )
         await session.set_watch()
         if outcome["state"] != "held":
             await session.halt(timeout=3)
@@ -243,8 +300,15 @@ async def debugger(session, first):
         frame = await session.frame()
         await session.set_register("pc", 0x00100001)
         outcome = await session.resume(timeout=5)
-        said.append("a crash: " + (f"held by {outcome['held']['why']} at {outcome['held']['pc']}, address "
-                    f"{outcome['held'].get('bad_address')}" if outcome["state"] == "held" else "NOT held in 5 s"))
+        said.append(
+            "a crash: "
+            + (
+                f"held by {outcome['held']['why']} at {outcome['held']['pc']}, address "
+                f"{outcome['held'].get('bad_address')}"
+                if outcome["state"] == "held"
+                else "NOT held in 5 s"
+            )
+        )
         await session.set_register("pc", frame["pc"])
     except (p.TargetError, KeyError, ValueError) as error:
         said.append(f"the debugger FAILED after {len(said)} of five: {type(error).__name__} {error}")
@@ -259,10 +323,25 @@ def inside(name, seconds, image, launch, reboot=0):
     log = ROOT / f"build/gamestay/net-{name}.log"
     with open(log, "w") as out:
         emulator = subprocess.Popen(
-            [EMOTION / "build/release/src/ps2emu", "--bios", image, "--software-gs", "--iop-console-port",
-             "--network", "tap0", "--disc", EMOTION / "roms/discs" / game["disc"],
-             "--elf", ROOT / ("build/console/ps2mcp.elf" if launch else "build/gamestay/starterHOST.elf"), *steps, str(seconds * SECOND)],
-            stdout=out, stderr=subprocess.STDOUT, cwd=EMOTION)
+            [
+                EMOTION / "build/release/src/ps2emu",
+                "--bios",
+                image,
+                "--software-gs",
+                "--iop-console-port",
+                "--network",
+                "tap0",
+                "--disc",
+                EMOTION / "roms/discs" / game["disc"],
+                "--elf",
+                ROOT / ("build/console/ps2mcp.elf" if launch else "build/gamestay/starterHOST.elf"),
+                *steps,
+                str(seconds * SECOND),
+            ],
+            stdout=out,
+            stderr=subprocess.STDOUT,
+            cwd=EMOTION,
+        )
     time.sleep(1)
     for command in (["ip", "addr", "replace", OURS + "/24", "dev", "tap0"], ["ip", "link", "set", "tap0", "up"]):
         subprocess.run(command, check=True)
@@ -287,7 +366,9 @@ def inside(name, seconds, image, launch, reboot=0):
             print("  the start: " + line.split("game: ")[1].strip())
     if any("the part's handler does from now" in line for line in lines):
         print("  the part's handler on the IOP's loading service answers a load from memory itself")
-    refused = [line.split(", refused ")[1].split()[0] for line in lines if "stay: field " in line and ", refused " in line]
+    refused = [
+        line.split(", refused ")[1].split()[0] for line in lines if "stay: field " in line and ", refused " in line
+    ]
     if refused and int(refused[-1], 16):
         print(f"  files of the game's answered as modules that left: {int(refused[-1], 16)}")
     for line in lines:
@@ -300,14 +381,18 @@ def inside(name, seconds, image, launch, reboot=0):
         print("  " + line)
     if any("stay: the console is started again" in line for line in lines):
         at = next(i for i, line in enumerate(lines) if "stay: the console is started again" in line)
-        after = [line for line in lines[at + 1:] if "stay: " in line]
-        print(f"  the part started the console again from its ROM; the part said {len(after)} things after, and the emulator "
-              f"{len(lines) - at - 1} lines")
+        after = [line for line in lines[at + 1 :] if "stay: " in line]
+        print(
+            f"  the part started the console again from its ROM; the part said {len(after)} things after, and the emulator "
+            f"{len(lines) - at - 1} lines"
+        )
     for line in lines:
         if "no game started: " in line:
             print("  the loader: " + line.split("ps2mcp: ")[-1].strip())
-    print(f"  the part was called for {last:.0f} s of {seconds}; steps come: "
-          f"{sum(line.startswith('step ') for line in lines)} of {len(game.get('steps', []))}")
+    print(
+        f"  the part was called for {last:.0f} s of {seconds}; steps come: "
+        f"{sum(line.startswith('step ') for line in lines)} of {len(game.get('steps', []))}"
+    )
 
 
 def main():
@@ -317,7 +402,9 @@ def main():
     parser.add_argument("--settle", type=int, default=20)
     parser.add_argument("--bios", type=pathlib.Path, default=EMOTION / "bios/ps2-0110a-20000727.bin")
     parser.add_argument("--launch", action="store_true")
-    parser.add_argument("--reboot", type=int, default=0, help="seconds after the host connects to start the console again")
+    parser.add_argument(
+        "--reboot", type=int, default=0, help="seconds after the host connects to start the console again"
+    )
     parser.add_argument("--inside", action="store_true", help=argparse.SUPPRESS)
     options = parser.parse_args()
     image = options.bios.resolve()
@@ -327,15 +414,43 @@ def main():
     names = options.games or list(tomllib.loads((EMOTION / "scripts/games.toml").read_text()))
     if not (ROOT / "build/console/mcpnet_irx.c").exists():
         parser.error("build/console hasn't ps2mcp's modules: run scripts/build-console first")
-    subprocess.run([ROOT / "scripts/ps2dev", "sh", "-c", f"settle={options.settle * 60}\nmeasure=\n"
-                    + (ROOT / "console/tests/games/stay/build.sh").read_text()], cwd=ROOT, check=True)
+    subprocess.run(
+        [
+            ROOT / "scripts/ps2dev",
+            "sh",
+            "-c",
+            f"settle={options.settle * 60}\nmeasure=\n" + (ROOT / "console/tests/games/stay/build.sh").read_text(),
+        ],
+        cwd=ROOT,
+        check=True,
+    )
+
     def one(name):
         ran = subprocess.run(
-            ["unshare", "-Urn", sys.executable, __file__, "--inside", name, "--seconds", str(options.seconds), "--bios", image,
-             "--reboot", str(options.reboot), *(["--launch"] if options.launch else [])],
-            capture_output=True, text=True)
+            [
+                "unshare",
+                "-Urn",
+                sys.executable,
+                __file__,
+                "--inside",
+                name,
+                "--seconds",
+                str(options.seconds),
+                "--bios",
+                image,
+                "--reboot",
+                str(options.reboot),
+                *(["--launch"] if options.launch else []),
+            ],
+            capture_output=True,
+            text=True,
+        )
         # A run that stopped before it said anything says why
-        return ran.stdout or f"{name}:\n  the run FAILED: {' | '.join(l.strip() for l in ran.stderr.strip().splitlines()[-9:]) if ran.stderr.strip() else 'nothing said'}\n"
+        return (
+            ran.stdout
+            or f"{name}:\n  the run FAILED: {' | '.join(l.strip() for l in ran.stderr.strip().splitlines()[-9:]) if ran.stderr.strip() else 'nothing said'}\n"
+        )
+
     with concurrent.futures.ThreadPoolExecutor(5) as pool:
         for output in pool.map(one, names):
             print(output, end="")

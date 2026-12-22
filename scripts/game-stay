@@ -41,6 +41,7 @@ start aren't the recipes' own and a game may not get as far as its recipe does: 
 comparison is between the two runs. Nothing of a disc or the BIOS is kept. Never run on a
 console.
 """
+
 import argparse
 import concurrent.futures
 import pathlib
@@ -55,9 +56,24 @@ SECOND = 294_912_000
 def run(image, game, starter, seconds):
     steps = [part for step in game.get("steps", []) for part in ("--step", step)]
     done = subprocess.run(
-        [EMOTION / "build/release/src/ps2emu", "--bios", image, "--software-gs", "--iop-console-port",
-         "--disc", EMOTION / "roms/discs" / game["disc"], "--elf", ROOT / f"build/gamestay/{starter}.elf", *steps,
-         str(seconds * SECOND)], capture_output=True, text=True, errors="replace", cwd=EMOTION)
+        [
+            EMOTION / "build/release/src/ps2emu",
+            "--bios",
+            image,
+            "--software-gs",
+            "--iop-console-port",
+            "--disc",
+            EMOTION / "roms/discs" / game["disc"],
+            "--elf",
+            ROOT / f"build/gamestay/{starter}.elf",
+            *steps,
+            str(seconds * SECOND),
+        ],
+        capture_output=True,
+        text=True,
+        errors="replace",
+        cwd=EMOTION,
+    )
     return (done.stdout + done.stderr).splitlines()
 
 
@@ -73,12 +89,26 @@ def main():
     names = options.games or list(games)
     if not (ROOT / "build/console/ps2mcp_irx.c").exists():
         parser.error("build/console hasn't ps2mcp's modules: run scripts/build-console first")
-    subprocess.run([ROOT / "scripts/ps2dev", "sh", "-c", f"settle={options.settle * 60}\nmeasure={'1' if options.measure else ''}\n" + (ROOT / "console/tests/games/stay/build.sh").read_text()],
-                   cwd=ROOT, check=True)
+    subprocess.run(
+        [
+            ROOT / "scripts/ps2dev",
+            "sh",
+            "-c",
+            f"settle={options.settle * 60}\nmeasure={'1' if options.measure else ''}\n"
+            + (ROOT / "console/tests/games/stay/build.sh").read_text(),
+        ],
+        cwd=ROOT,
+        check=True,
+    )
     image = options.bios.resolve()
     with concurrent.futures.ThreadPoolExecutor(8) as pool:
-        runs = {name: [pool.submit(run, image, games[name], starter, options.seconds)
-                       for starter in ("starter", "starterPLAIN")] for name in names}
+        runs = {
+            name: [
+                pool.submit(run, image, games[name], starter, options.seconds)
+                for starter in ("starter", "starterPLAIN")
+            ]
+            for name in names
+        }
     stayed_through = answering = 0
     for name in names:
         with_part, without = (each.result() for each in runs[name])
@@ -106,28 +136,53 @@ def main():
                 number = int(number, 16) - (1 << 32 if number[0] in "89abcdef" else 0)
                 modules[module] = f"{number}" + (" (left)" if number >= 0 and int(left, 16) & 3 == 1 else "")
         gave_up = [line.split("stay: gave up, ")[1] for line in with_part if "stay: gave up, " in line]
-        print("  modules, " + (f"loaded {field('loads')} times: " if modules else "none loaded")
-              + ", ".join(f"{module} {answer}" for module, answer in modules.items())
-              + (f"; it gave up: {gave_up[-1]}" if gave_up else "")
-              + ("; the modules' bytes were WRITTEN OVER" if any("modules are WRITTEN OVER" in line for line in with_part) else ""))
+        print(
+            "  modules, "
+            + (f"loaded {field('loads')} times: " if modules else "none loaded")
+            + ", ".join(f"{module} {answer}" for module, answer in modules.items())
+            + (f"; it gave up: {gave_up[-1]}" if gave_up else "")
+            + (
+                "; the modules' bytes were WRITTEN OVER"
+                if any("modules are WRITTEN OVER" in line for line in with_part)
+                else ""
+            )
+        )
         if said and ", least piece " in said[-1]:
-            free = [[int(line.split(name)[1].split()[0].rstrip(","), 16) for name in (", free ", ", piece ")]
-                    for line in said if ", least piece " in line]
-            print(f"  the IOP's free memory over {len(free)} s: first {free[0][0]:,} in all and {free[0][1]:,} in its largest piece, "
-                  f"last {free[-1][0]:,} and {free[-1][1]:,}, least {field(', least'):,} and {field(', least piece'):,}")
-        print(f"  it answered {field('answered')} requests, and the asker had {field('the IOP got')} rounds of three right")
-        print(f"  the part was called for {last:.0f} s" + (", to the run's end" if at_end else ", and then no more")
-              + (", and was WRITTEN OVER" if over else ", and stayed whole"))
-        print(f"  programs the game started itself: {cleared(with_part)} with memory cleared and {kept(with_part)} without, "
-              f"with the part; {cleared(without)} and {kept(without)} without it")
-        print(f"  the IOP's restarts: {count(with_part, 'Update rebooting')} with the part, "
-              f"{count(without, 'Update rebooting')} without")
-        print(f"  steps come: {sum(line.startswith('step ') for line in with_part)} with the part, "
-              f"{sum(line.startswith('step ') for line in without)} without, of {len(games[name].get('steps', []))}")
+            free = [
+                [int(line.split(name)[1].split()[0].rstrip(","), 16) for name in (", free ", ", piece ")]
+                for line in said
+                if ", least piece " in line
+            ]
+            print(
+                f"  the IOP's free memory over {len(free)} s: first {free[0][0]:,} in all and {free[0][1]:,} in its largest piece, "
+                f"last {free[-1][0]:,} and {free[-1][1]:,}, least {field(', least'):,} and {field(', least piece'):,}"
+            )
+        print(
+            f"  it answered {field('answered')} requests, and the asker had {field('the IOP got')} rounds of three right"
+        )
+        print(
+            f"  the part was called for {last:.0f} s"
+            + (", to the run's end" if at_end else ", and then no more")
+            + (", and was WRITTEN OVER" if over else ", and stayed whole")
+        )
+        print(
+            f"  programs the game started itself: {cleared(with_part)} with memory cleared and {kept(with_part)} without, "
+            f"with the part; {cleared(without)} and {kept(without)} without it"
+        )
+        print(
+            f"  the IOP's restarts: {count(with_part, 'Update rebooting')} with the part, "
+            f"{count(without, 'Update rebooting')} without"
+        )
+        print(
+            f"  steps come: {sum(line.startswith('step ') for line in with_part)} with the part, "
+            f"{sum(line.startswith('step ') for line in without)} without, of {len(games[name].get('steps', []))}"
+        )
         stayed_through += at_end and not over
         answering += at_end and field("the IOP got") > 0
-    print(f"game-stay: the part was called to the end of {stayed_through} of {len(names)} games' runs of {options.seconds} s, "
-          f"and was answering in {answering}")
+    print(
+        f"game-stay: the part was called to the end of {stayed_through} of {len(names)} games' runs of {options.seconds} s, "
+        f"and was answering in {answering}"
+    )
 
 
 if __name__ == "__main__":

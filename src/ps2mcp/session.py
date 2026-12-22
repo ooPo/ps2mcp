@@ -73,13 +73,13 @@ class Session:
         # refusal is tried again, where no answer at all isn't.
         for wait in (1, 2, 3, None):
             try:
-                self.reader, self.writer = await asyncio.wait_for(
-                    asyncio.open_connection(host, port), 5
-                )
+                self.reader, self.writer = await asyncio.wait_for(asyncio.open_connection(host, port), 5)
                 break
             except ConnectionRefusedError as error:
                 if wait is None:
-                    raise ConnectionError(f"no target answers at {host}:{port}: the connection was refused four times in six seconds ({error})") from None
+                    raise ConnectionError(
+                        f"no target answers at {host}:{port}: the connection was refused four times in six seconds ({error})"
+                    ) from None
                 await asyncio.sleep(wait)
             except (TimeoutError, OSError) as error:
                 raise ConnectionError(f"no target answers at {host}:{port} ({error})") from None
@@ -168,9 +168,11 @@ class Session:
             # The target has a host already, and closes this link.
             for future in self.pending.values():
                 if not future.done():
-                    future.set_exception(ConnectionError(
-                        "the target is serving another connection, and takes one at a time: "
-                        "close that one first"))
+                    future.set_exception(
+                        ConnectionError(
+                            "the target is serving another connection, and takes one at a time: close that one first"
+                        )
+                    )
         elif frame.type == p.Type.TTY:
             self.output += frame.payload[4:].decode("utf-8", "replace")
             if len(self.output) > OUTPUT_KEPT:
@@ -426,7 +428,9 @@ class Session:
             instruction = None
         entry, self.at_entry = self.at_entry, False
         if code == 23:
-            caught = {1: "a load from", 2: "a store to", 3: "a load from and a store to"}.get(self.watch_hit, "an access to")
+            caught = {1: "a load from", 2: "a store to", 3: "a load from and a store to"}.get(
+                self.watch_hit, "an access to"
+            )
             why = f"the watch: {caught} {sequence.hexadecimal(frame['bad_address'], 4)}"
             if self.watch and self.watch[1] > 1:
                 why += f" or the {self.watch[1] - 1} bytes after"

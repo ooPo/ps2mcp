@@ -13,6 +13,7 @@ takes, its size and what it asks for as it starts, can be read off.
 The modules are taken as the loader takes them: PS2SDK's from the toolchain's image, ps2mcp's
 own from build/console (scripts/build-console). Nothing of the disc is kept. Never run on a console.
 """
+
 import pathlib
 import subprocess
 import sys
@@ -20,7 +21,7 @@ import tomllib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 EMOTION = ROOT.parent / "project-emotion"
-BUILD = r'''
+BUILD = r"""
 set -e
 out=build/gameiop
 mkdir -p $out/host
@@ -34,7 +35,7 @@ mipsel-none-elf-gcc -T$PS2SDK/iop/startup/linkfile -Os -o $out/free.elf $out/fre
 mipsel-none-elf-strip --strip-unneeded --remove-section=.pdr --remove-section=.comment -o $out/free.stripped.elf $out/free.elf
 iopfixup -o $out/host/free.irx $out/free.stripped.elf
 mips64r5900el-ps2-elf-gcc -O2 -G0 -Wall -D_EE -I$PS2SDK/ee/include -I$PS2SDK/common/include -T$PS2SDK/ee/startup/linkfile -L$PS2SDK/ee/lib -Wl,-zmax-page-size=128 console/tests/games/after.c -o $out/after.elf -lpatches -lkernel
-'''
+"""
 
 
 def main():
@@ -47,17 +48,34 @@ def main():
     (host / "ps2mcp.irx").write_bytes((ROOT / "build/console/ps2mcp.irx").read_bytes())
     (host / "image.txt").write_text(text + "\n")
     run = subprocess.run(
-        [EMOTION / "build/release/src/ps2emu", "--bios", EMOTION / "bios/SCPH-30001_BIOS_USA_110.BIN",
-         "--software-gs", "--iop-console-port", "--host", host, "--disc", EMOTION / "roms/discs" / game["disc"],
-         "--stop-on", "after: all finished", "--elf", ROOT / "build/gameiop/after.elf", "9000000000"],
-        capture_output=True, text=True, errors="replace", cwd=EMOTION)
+        [
+            EMOTION / "build/release/src/ps2emu",
+            "--bios",
+            EMOTION / "bios/SCPH-30001_BIOS_USA_110.BIN",
+            "--software-gs",
+            "--iop-console-port",
+            "--host",
+            host,
+            "--disc",
+            EMOTION / "roms/discs" / game["disc"],
+            "--stop-on",
+            "after: all finished",
+            "--elf",
+            ROOT / "build/gameiop/after.elf",
+            "9000000000",
+        ],
+        capture_output=True,
+        text=True,
+        errors="replace",
+        cwd=EMOTION,
+    )
     lines = [line.split("console: ", 1)[1] for line in (run.stdout + run.stderr).splitlines() if "console: " in line]
     print(f"{name}:")
     if "--show" in sys.argv:
         print("\n".join(lines))
     for line in lines:
         if "after: " in line or "listening" in line:
-            print("  " + line[line.index("after: "):] if "after: " in line else "  " + line)
+            print("  " + line[line.index("after: ") :] if "after: " in line else "  " + line)
 
 
 main()

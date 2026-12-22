@@ -16,6 +16,7 @@ For each game (Project Emotion's scripts/games.toml, run by its steps), from the
 
 Nothing of the disc or the BIOS is kept: names and sizes only. Never run on a console.
 """
+
 import argparse
 import pathlib
 import re
@@ -29,8 +30,9 @@ import tomllib
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SECOND = 294_912_000
 RESTART = 0x80000003
-THEIRS = re.compile(r"dev9|smap|ps2ip|inet|netcnf|netman|eth|atad|hdd|pfs|usbd|msif|libnet|dns|ppp|modem",
-                    re.IGNORECASE)
+THEIRS = re.compile(
+    r"dev9|smap|ps2ip|inet|netcnf|netman|eth|atad|hdd|pfs|usbd|msif|libnet|dns|ppp|modem", re.IGNORECASE
+)
 FILE = re.compile(rb"(?:cdrom0?|rom0?|host0?|mc[01]|hdd0|pfs\d?):[\x21-\x7e]{2,80}")
 
 
@@ -55,10 +57,15 @@ def modules(memory):
     found = []
     for at in range(0, len(memory) - 0x30, 0x100):
         _, name, _, _, _, _, text, text_size, data_size, bss_size = struct.unpack_from("<10I", memory, at)
-        if text & 0x1FFFFF != at + 0x30 or not 0 < text_size < 0x100000 or data_size > 0x100000 \
-                or bss_size > 0x180000 or not 0 < name & 0x1FFFFF < len(memory) - 32:
+        if (
+            text & 0x1FFFFF != at + 0x30
+            or not 0 < text_size < 0x100000
+            or data_size > 0x100000
+            or bss_size > 0x180000
+            or not 0 < name & 0x1FFFFF < len(memory) - 32
+        ):
             continue
-        text_of = memory[name & 0x1FFFFF:].split(b"\0", 1)[0][:32]
+        text_of = memory[name & 0x1FFFFF :].split(b"\0", 1)[0][:32]
         if 2 <= len(text_of) and all(32 < c < 127 for c in text_of):
             found.append((at, text_of.decode(), 0x30 + text_size + data_size + bss_size))
     return found
@@ -73,12 +80,28 @@ def look(game, name, emotion, seconds):
         scratch = pathlib.Path(scratch)
         shutil.copy(emotion / "build/bench/formatted.ps2", scratch / "card.ps2")
         with open(scratch / "log", "w") as log:
-            subprocess.run([emotion / "build/release/src/ps2emu", "--bios",
-                            emotion / "bios/SCPH-39001_BIOS_V7_USA_160.BIN", "--config",
-                            emotion / "build/checks/console.cfg", "--memcard", scratch / "card.ps2",
-                            "--disc", disc, "--software-gs", "--watch-sif", "--dump-ram", scratch / "ram",
-                            *steps, str(int(seconds * SECOND))], stdout=log, stderr=subprocess.STDOUT,
-                           cwd=emotion)
+            subprocess.run(
+                [
+                    emotion / "build/release/src/ps2emu",
+                    "--bios",
+                    emotion / "bios/SCPH-39001_BIOS_V7_USA_160.BIN",
+                    "--config",
+                    emotion / "build/checks/console.cfg",
+                    "--memcard",
+                    scratch / "card.ps2",
+                    "--disc",
+                    disc,
+                    "--software-gs",
+                    "--watch-sif",
+                    "--dump-ram",
+                    scratch / "ram",
+                    *steps,
+                    str(int(seconds * SECOND)),
+                ],
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                cwd=emotion,
+            )
         with open(scratch / "log", errors="replace") as log:
             lines = sum(1 for _ in log)
             log.seek(0)
@@ -98,15 +121,21 @@ def look(game, name, emotion, seconds):
         print(f"  restart at {100 * started // lines:3d}% of the run, after step {step}: {text!r}")
     after = [file for file, (_, count) in files.items() if count == len(restarts)]
     theirs = sorted(f"{file} (after restart {files[file][1]})" for file in files if THEIRS.search(file))
-    print(f"  files named to the IOP: {len(files)}, of them {len(after)} since the last restart; "
-          f"the adapter's or a disk's: {', '.join(theirs) or 'none'}")
+    print(
+        f"  files named to the IOP: {len(files)}, of them {len(after)} since the last restart; "
+        f"the adapter's or a disk's: {', '.join(theirs) or 'none'}"
+    )
     found = modules(memory)
     taken = sum((size + 255) // 256 * 256 for _, _, size in found)
     top = max((at + size for at, _, size in found), default=0)
-    print(f"  modules at the end: {len(found)}, taking {taken // 1024} KB; the last ends at "
-          f"{top // 1024} KB of 2048; at most {(len(memory) - taken) // 1024} KB is free")
-    print("  largest: " + ", ".join(f"{name} {size // 1024} KB"
-                                    for _, name, size in sorted(found, key=lambda m: -m[2])[:6]))
+    print(
+        f"  modules at the end: {len(found)}, taking {taken // 1024} KB; the last ends at "
+        f"{top // 1024} KB of 2048; at most {(len(memory) - taken) // 1024} KB is free"
+    )
+    print(
+        "  largest: "
+        + ", ".join(f"{name} {size // 1024} KB" for _, name, size in sorted(found, key=lambda m: -m[2])[:6])
+    )
 
 
 def main():

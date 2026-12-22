@@ -78,8 +78,12 @@ def card_icon():
     low, top = 96, 4000  # the picture's texels, kept off the texture's edges
     plain = [(tile, tile)] * 4
     vertices = (
-        face((0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, -4096), [(low, low), (top, low), (top, top), (low, top)])
-        + face((1, 0, 1), (0, 0, 1), (0, 1, 1), (1, 1, 1), (0, 0, 4096), [(low, low), (top, low), (top, top), (low, top)])
+        face(
+            (0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, -4096), [(low, low), (top, low), (top, top), (low, top)]
+        )
+        + face(
+            (1, 0, 1), (0, 0, 1), (0, 1, 1), (1, 1, 1), (0, 0, 4096), [(low, low), (top, low), (top, top), (low, top)]
+        )
         + face((0, 0, 0), (0, 0, 1), (1, 0, 1), (1, 0, 0), (0, -4096, 0), plain)
         + face((0, 1, 0), (1, 1, 0), (1, 1, 1), (0, 1, 1), (0, 4096, 0), plain)
         + face((0, 0, 0), (0, 1, 0), (0, 1, 1), (0, 0, 1), (-4096, 0, 0), plain)
@@ -107,8 +111,10 @@ def card_icon():
         if length > 1:
             runs_of += struct.pack("<HH", length, pixels[at])
         else:  # pixels that aren't a run, as they are
-            while at + length < len(pixels) and length < 255 and (
-                at + length + 1 >= len(pixels) or pixels[at + length] != pixels[at + length + 1]
+            while (
+                at + length < len(pixels)
+                and length < 255
+                and (at + length + 1 >= len(pixels) or pixels[at + length] != pixels[at + length + 1])
             ):
                 length += 1
             runs_of += struct.pack("<H", 0x10000 - length) + struct.pack("<%dH" % length, *pixels[at : at + length])
@@ -119,8 +125,10 @@ def card_icon():
 def card_title(title, icon):
     """icon.sys: 964 bytes."""
     wide = b"".join(
-        bytes((0x82, 0x4F + ord(c) - ord("0"))) if c.isdigit()
-        else bytes((0x82, 0x60 + ord(c) - ord("A"))) if c.isupper()
+        bytes((0x82, 0x4F + ord(c) - ord("0")))
+        if c.isdigit()
+        else bytes((0x82, 0x60 + ord(c) - ord("A")))
+        if c.isupper()
         else bytes((0x82, 0x81 + ord(c) - ord("a")))
         for c in title
     )  # the title in the double-width letters of Shift JIS

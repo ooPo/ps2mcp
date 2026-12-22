@@ -89,8 +89,9 @@ def main():
         sys.exit(f"start-from-ps2link: ps2link doesn't answer at {options.address} ({error})")
     arguments = ["host:ps2mcp.elf", options.address, options.netmask, gateway]
     packed = b"".join(a.encode() + b"\0" for a in arguments)
-    commands.sendto(struct.pack(">IHi", EXECEE, 266, len(arguments)) + packed.ljust(256, b"\0"),
-                    (options.address, COMMANDS))
+    commands.sendto(
+        struct.pack(">IHi", EXECEE, 266, len(arguments)) + packed.ljust(256, b"\0"), (options.address, COMMANDS)
+    )
     if not serve(connection, image):
         sys.exit("start-from-ps2link: ps2link stopped asking for the program part way")
     print(f"start-from-ps2link: ps2mcp.elf sent; it should be listening at {options.address} shortly")
