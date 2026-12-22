@@ -53,9 +53,12 @@ int _start(int argc, char *argv[]) {
     (void)argc;
     (void)argv;
 #if defined(OFF)
-    const unsigned int revision = ADAPTER(0x02) & 0xff;
+    // The adapter is read only if the bay says it is on: the driver never reads one that is off
+    unsigned int revision = 0x11;
     says = 0;
-    if ((BAY(0x0e) & 0xf0) == 0x30 && (BAY(0x0c) & 4) && (revision == 0xff || revision == 0)) {
+    if ((BAY(0x0e) & 0xf0) == 0x30 && (BAY(0x0c) & 4))
+        revision = ADAPTER(0x02) & 0xff;
+    if (revision == 0xff || revision == 0) {
         BAY(0x06) = 1;
         BAY(0x04) = 0;
         BAY(0x00) = BAY(0x04);
