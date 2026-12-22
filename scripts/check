@@ -1,0 +1,186 @@
+#!/usr/bin/env python3
+"""Runs the checks a change should pass before it's committed, and says which failed.
+
+usage: check [--quick] [<stage> ...]
+
+With no arguments it runs every stage, one after another:
+
+  lint      ruff's rules over the package, the tests and the scripts that are Python
+  format    the Python is as `ruff format` leaves it, and the C as clang-format does
+  versions  pyproject.toml, console/protocol.h, the changelog's newest release and the
+            README's line for installing all name one version
+  tests     pytest: the server and its tools against the mock console
+  net       scripts/net-test: the network piece for a game's IOP, built for this computer
+            with the sanitizers, against Linux's own TCP
+  build     scripts/build-console: everything for the console, where a warning is an error
+            and the part that stays beside a game must fit its place; then the sizes of
+            what was built
+
+--quick runs the first four, which take seconds. Naming stages runs just those.
+
+Nothing here needs a console, an emulator, a BIOS or a disc. A stage is skipped, and said to
+be, when what it needs isn't on this computer: ruff or pytest (`pip install -e .[dev]`),
+clang-format, gcc and unshare for `net`, docker for `build`. A skipped stage isn't a passed
+one, and isn't a failed one either. Each stage's output goes to build/check/<stage>.log, and
+the end of it is printed if the stage fails. It exits with an error if any stage failed.
+
+To put a file right: `ruff check --fix`, `ruff format`, and `clang-format -i` on the C.
+"""
+
+import argparse
+import importlib.util
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+LOGS = ROOT / "build/check"
+# The project's own Python if it has one, since that is where ruff and pytest were installed.
+PYTHON = next((str(p) for p in [ROOT / ".venv/bin/python"] if p.exists()), sys.executable)
+QUICK = ["lint", "format", "versions", "tests"]
+
+
+class Skip(Exception):
+    """A stage can't run here, and why."""
+
+
+def has_module(name):
+    if PYTHON == sys.executable:
+        return importlib.util.find_spec(name) is not None
+    return subprocess.run([PYTHON, "-c", f"import {name}"], capture_output=True).returncode == 0
+
+
+def need_module(name):
+    if not has_module(name):
+        raise Skip(f"{name} isn't installed: pip install -e .[dev]")
+
+
+def need_program(name):
+    if not shutil.which(name):
+        raise Skip(f"{name} isn't installed")
+
+
+def run(log, *command):
+    """Runs a command with its output in the stage's log; whether it ended well."""
+    log.write(f"$ {' '.join(str(part) for part in command)}\n")
+    log.flush()
+    return subprocess.run(command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT).returncode == 0
+
+
+def c_sources():
+    listed = subprocess.run(
+        ["git", "ls-files", "console/*.c", "console/*.h", "tests/*.c"], cwd=ROOT, capture_output=True, text=True
+    )
+    return listed.stdout.split()
+
+
+def lint(log):
+    need_module("ruff")
+    return run(log, PYTHON, "-m", "ruff", "check", ".")
+
+
+def formatted(log):
+    need_module("ruff")
+    passed = run(log, PYTHON, "-m", "ruff", "format", "--check", ".")
+    if not shutil.which("clang-format"):
+        log.write("clang-format isn't installed: the C wasn't looked at\n")
+        return passed and "the Python only: clang-format isn't installed"
+    return run(log, "clang-format", "--dry-run", "--Werror", *c_sources()) and passed
+
+
+def versions(log):
+    def found(path, pattern):
+        match = re.search(pattern, (ROOT / path).read_text(), re.MULTILINE)
+        return match.group(1) if match else None
+
+    named = {
+        "pyproject.toml": found("pyproject.toml", r'^version = "(.*)"'),
+        "console/protocol.h": found("console/protocol.h", r'^#define P2MC_STUB_VERSION "(.*)"'),
+        "CHANGELOG.md's newest release": found("CHANGELOG.md", r"^## (\d\S*)"),
+        "README.md's line for installing": found("README.md", r"ps2mcp@v(\d[\d.]*\d)"),
+    }
+    for where, version in named.items():
+        log.write(f"{where}: {version}\n")
+    return len(set(named.values())) == 1 and None not in named.values()
+
+
+def tests(log):
+    need_module("pytest")
+    return run(log, PYTHON, "-m", "pytest", "-q")
+
+
+def net(log):
+    for program in ("gcc", "unshare", "ping"):
+        need_program(program)
+    # A network of its own needs a user namespace, which some systems don't let a user make.
+    if subprocess.run(["unshare", "-Urn", "true"], capture_output=True).returncode:
+        raise Skip("this computer doesn't let a user make a network of its own (unshare -Urn)")
+    return run(log, PYTHON, ROOT / "scripts/net-test")
+
+
+def build(log):
+    need_program("docker")
+    if subprocess.run(["docker", "info"], capture_output=True).returncode:
+        raise Skip("docker is installed but can't be reached")
+    if not run(log, ROOT / "scripts/build-console"):
+        return False
+    out = ROOT / "build/console"
+    sizes = {
+        "ps2mcp.elf": out / "ps2mcp.elf",
+        "ps2mcp.irx": out / "ps2mcp.irx",
+        "the part beside a game": out / "stay.bin",
+        "ps2mcp-game.irx": out / "ps2mcp-game.irx",
+        "mcpnet.irx": out / "mcpnet.irx",
+    }
+    for name, path in sizes.items():
+        log.write(f"{name}: {path.stat().st_size} bytes\n")
+    return ", ".join(f"{name} {path.stat().st_size:,}" for name, path in sizes.items())
+
+
+STAGES = {"lint": lint, "format": formatted, "versions": versions, "tests": tests, "net": net, "build": build}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--quick", action="store_true", help="only lint, format, versions and tests")
+    parser.add_argument("stages", nargs="*", metavar="stage", help=f"of {', '.join(STAGES)}")
+    options = parser.parse_args()
+    unknown = [name for name in options.stages if name not in STAGES]
+    if unknown:
+        parser.error(f"no stage called {', '.join(unknown)}: there are {', '.join(STAGES)}")
+    chosen = options.stages or (QUICK if options.quick else list(STAGES))
+
+    LOGS.mkdir(parents=True, exist_ok=True)
+    failed, skipped = [], []
+    for name in chosen:
+        print(f"{name:9}", end="", flush=True)
+        started = time.monotonic()
+        with open(LOGS / f"{name}.log", "w") as log:
+            try:
+                outcome = STAGES[name](log)
+            except Skip as why:
+                skipped.append(name)
+                print(f"skipped  {why}")
+                continue
+        took = f"{time.monotonic() - started:.0f}s"
+        if outcome:
+            print(f"passed   {took}{'  ' + outcome if isinstance(outcome, str) else ''}")
+        else:
+            failed.append(name)
+            print(f"FAILED   {took}  build/check/{name}.log ends:")
+            for line in (LOGS / f"{name}.log").read_text().splitlines()[-25:]:
+                print(f"    {line}")
+
+    print()
+    if failed:
+        print(f"failed: {', '.join(failed)}")
+    else:
+        print("nothing failed" + (f"; not run here: {', '.join(skipped)}" if skipped else ""))
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

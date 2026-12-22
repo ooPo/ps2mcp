@@ -6,6 +6,10 @@
   own descriptions can't say. The first is `game`: starting a game, looking, holding it, a
   crash, and getting the console back. The same text is an MCP prompt, and a file anyone
   can read, `src/ps2mcp/guides/game.md`.
+- **`scripts/check`**, for those who change ps2mcp: one command runs ruff over the Python,
+  clang-format over the C, the tests, the network piece's test and the console's build, and
+  says which failed. The Python and the C were put through both formatters first, with
+  every program for the console the same bytes after as before.
 - **`card_copy.elf`**, a test program: lists a memory card's folders and copies a file to
   it, read back and compared. It put 1.3.0 on the card an SCPH-70011 starts ps2mcp from,
   over the link, with the file that was there copied beside it first.

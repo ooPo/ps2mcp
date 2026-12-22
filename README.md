@@ -137,7 +137,11 @@ python3 -m venv .venv
 .venv/bin/pytest
 ```
 
-That's the repository, to build the console's side from and to change. For the server alone,
+That's the repository, to build the console's side from and to change. Before a change is
+committed, `scripts/check` runs what it should pass: ruff's rules and layout for the Python,
+clang-format's for the C, the tests, the network piece against Linux's own TCP, and the
+console's build. `scripts/check --quick` is the part that takes seconds. None of it needs a
+console, and a stage whose tools aren't installed is skipped and said to be. For the server alone,
 `pip install git+https://github.com/ooPo/ps2mcp@v1.3.0` puts `ps2mcp` in whatever
 environment it's run in (Python 3.11 or later).
 
@@ -286,6 +290,7 @@ of them:
 | `console/tests/card_copy.c` | Lists a memory card's folders and copies one file to it, read back and compared: how a new `ps2mcp.elf` is put on the card a console starts it from, over the link |
 | `console/tests/` | Small programs that exit, crash, hang, read a file, write to the display, read the controller, use the FPU and VU0, touch hardware registers, print the registers a program starts with and wait to be debugged, to try the tools with |
 | `scripts/build-console`, `scripts/ps2dev` | Build the console's side in the pinned toolchain image |
+| `scripts/check` | Runs the checks a change should pass: lint, layout, versions that agree, the tests, the network piece and the console's build |
 | `scripts/start-from-ps2link` | Starts ps2mcp on a console running ps2link |
 | `scripts/update-console` | Puts a new build on a console already running ps2mcp |
 | `scripts/game-net`, `scripts/game-stay` | Start games in an emulator with ps2mcp beside them and say what came of each, with a host asking over a network of their own or without one |

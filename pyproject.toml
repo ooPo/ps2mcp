@@ -47,6 +47,7 @@ testpaths = ["tests"]
 line-length = 120
 # The scripts that are Python have no extension, so they are named here.
 extend-include = [
+    "scripts/check",
     "scripts/game-iop",
     "scripts/game-iop-load",
     "scripts/game-keep",
