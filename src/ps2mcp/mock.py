@@ -12,6 +12,16 @@ For the debugger a program is sixteen instructions from its entry, each of which
 nothing but be passed, and a break written over one holds the program there if it's been
 asked to.
 
+It can be beside a game too, as a console can (docs/protocol.md, RUN's game flag). A game
+started takes the mock away for a second, and what comes back says `mode=game` and does what
+a console does there: the IOP's memory, the EE's at the addresses a console knows, four
+kilobytes a request, the controller, the debugger, and a reboot as the way back. The game is
+sixteen instructions gone round for ever from 0x00100000, so a halt, a breakpoint and a
+watch all find it. Three words in the game's path, in any case, change what happens:
+`missing` is a program that isn't there, `never` a game ps2mcp can't stay beside, which
+nothing answers from until the mock is started again, and `crash` a game that dies as it
+starts, and is held where it did.
+
 usage: ps2mcp-mock [--port <port>]
 """
 
@@ -31,8 +41,17 @@ MAX_STEPS = 10_000_000
 CAPABILITIES = (
     p.Cap.MEMORY_EE | p.Cap.MEMORY_IOP | p.Cap.RUN_EE | p.Cap.SEQUENCE | p.Cap.SCREENSHOT
     | p.Cap.LIVE | p.Cap.DETERMINISTIC | p.Cap.HOST_FILES | p.Cap.RESET | p.Cap.DEBUG | p.Cap.PAD
-    | p.Cap.REBOOT
+    | p.Cap.REBOOT | p.Cap.GAME
 )  # fmt: skip
+# Beside a game: what a console's smaller module says there.
+GAME_CAPABILITIES = (
+    p.Cap.MEMORY_EE | p.Cap.MEMORY_IOP | p.Cap.LIVE | p.Cap.DEBUG | p.Cap.PAD | p.Cap.RESET | p.Cap.REBOOT
+)  # fmt: skip
+GAME_MAX_PAYLOAD = 4096
+GAME_AT, GAME_SIZE = 0x00100000, 64  # the game: sixteen instructions, gone round for ever
+GAME_PASS = 0.01  # the seconds between one time round and the next
+# What a console beside a game has nothing to answer with.
+GAME_REFUSES = (p.Type.RUN, p.Type.SEQUENCE, p.Type.SCREENSHOT, p.Type.DISPLAY)
 
 IDENTITY = {
     "stub": f"ps2mcp-mock {__version__}",
@@ -79,6 +98,24 @@ class Memory:
             return None, (space, physical)
         raise Fail(p.Status.BAD_ADDRESS)
 
+    @staticmethod
+    def known_beside_a_game(address, length):
+        """Whether a run of the EE's bytes is one a console beside a game will touch: main
+        memory by any of its names, the scratchpad, and the EE's and the GS's registers.
+        Nothing there catches a bad address, so nothing else is tried."""
+        address &= 0xFFFFFFFF
+        names_it, place = address >> 28, address & 0x1FFFFFFF
+        end = place + length
+        if 0x70000000 <= address and address + length <= 0x70004000:
+            return True
+        if names_it not in (0x0, 0x1, 0x2, 0x3, 0x8, 0x9, 0xA, 0xB):
+            return False
+        if end <= EE_RAM:
+            return True
+        if names_it in (0x2, 0x3):
+            return False
+        return (0x10000000 <= place and end <= 0x10010000) or (0x12000000 <= place and end <= 0x12002000)
+
     def read(self, space, address, length):
         store, at = self.place(space, address, length)
         if store is not None:
@@ -99,10 +136,15 @@ class Memory:
 
 
 class MockTarget:
-    def __init__(self, max_payload=None):
+    def __init__(self, max_payload=None, game_delay=1.0):
         """max_payload, if given, is the most payload the mock takes or sends for memory, as
-        a console's stub has a most."""
+        a console's stub has a most. game_delay is how many seconds nothing answers for
+        after a game is started, before the mock is there beside it."""
         self.max_payload = max_payload
+        self.game_delay = game_delay
+        self.mode = "normal"  # or "away", with a game starting and nothing to answer, or "game"
+        self.connection = None
+        self.game_task = None
         self.memory = Memory()
         self.cycles = 0
         self.running = False
@@ -124,6 +166,8 @@ class MockTarget:
         return self.server.sockets[0].getsockname()[1]
 
     async def close(self):
+        if self.game_task:
+            self.game_task.cancel()
         if self.server:
             self.server.close()
             await self.server.wait_closed()
@@ -133,11 +177,84 @@ class MockTarget:
             writer.write(p.Frame(p.Type.HELLO, p.FLAG_EVENT, 0, p.STATUS.pack(p.Status.BUSY)).pack())
             writer.close()
             return
+        if self.mode == "away":  # a game is starting, or has the console to itself
+            writer.close()
+            return
         self.serving = True
+        self.connection = Connection(self, reader, writer)
         try:
-            await Connection(self, reader, writer).serve()
+            await self.connection.serve()
         finally:
             self.serving = False
+            self.connection = None
+
+    def event(self, type_, payload):
+        """An event for the host, if one is there to be told."""
+        if self.connection:
+            self.connection.event(type_, payload)
+
+    def hold(self, cause):
+        self.cause, self.held = cause, True
+        self.event(p.Type.HELD, b"")
+
+    def go_on(self, steps, hold_after=True):
+        """The program's instructions passed, one after another, until one is a break, the
+        steps asked for are done, or the program is over. A game is never over: it goes
+        round, and with hold_after off it's left running when the steps are done."""
+        game = self.mode == "game"
+        self.held = False
+        while self.pc < self.end:
+            word = int.from_bytes(self.memory.read(p.Space.EE, self.pc, 4), "little")
+            if self.watch and self.pc in self.accesses:
+                return self.hold(23 << 2)
+            # A game's exceptions always hold it: there's nothing to end it into.
+            if word == p.BREAK and (game or self.debug_flags & p.DEBUG_HOLD):
+                return self.hold(9 << 2)
+            if not steps:
+                return self.hold(9 << 2) if hold_after else None
+            self.pc += 4
+            steps -= 1
+            if game and self.pc >= self.end:
+                self.pc = GAME_AT
+        self.running = False
+        self.event(p.Type.EXIT, struct.pack("<i", 0))
+
+    def start_game(self, path):
+        """A game is started: the mock goes, and is beside the game after a while, or never."""
+        self.mode = "away"
+        self.game_task = asyncio.create_task(self.game(path.lower()))
+
+    async def game(self, path):
+        await asyncio.sleep(self.game_delay)
+        if "never" in path:
+            return
+        self.memory = Memory()
+        self.running, self.held, self.debug_flags, self.watch = True, False, 0, None
+        self.pc, self.end = GAME_AT, GAME_AT + GAME_SIZE
+        self.registers = {n: n for n in range(32)}
+        self.accesses = [GAME_AT + 16, GAME_AT + 32]
+        self.mode = "game"
+        if "crash" in path:
+            self.crash_game()
+        while True:
+            await asyncio.sleep(GAME_PASS)
+            if not self.held:
+                self.go_on(GAME_SIZE // 4, hold_after=False)
+
+    def crash_game(self):
+        """The game does what it would have died of, and is held there: an address error."""
+        self.hold(4 << 2)
+
+    def leave_game(self):
+        """A reboot: the game is gone, and the mock is as it starts."""
+        if self.game_task:
+            self.game_task.cancel()
+        self.game_task = None
+        self.mode = "normal"
+        self.memory = Memory()
+        self.cycles = 0
+        self.running = self.held = False
+        self.debug_flags, self.watch = 0, None
 
 
 class Connection:
@@ -193,7 +310,7 @@ class Connection:
     async def answer(self, frame):
         try:
             handler = self.HANDLERS.get(frame.type)
-            if handler is None:
+            if handler is None or (self.target.mode == "game" and frame.type in GAME_REFUSES):
                 raise Fail(p.Status.UNSUPPORTED)
             body = await handler(self, frame.payload) or b""
             status = p.Status.OK
@@ -202,8 +319,9 @@ class Connection:
         except (struct.error, IndexError, UnicodeDecodeError):
             status, body = p.Status.BAD_REQUEST, b""
         self.send(frame.type, p.FLAG_REPLY, frame.id, p.STATUS.pack(status) + body)
-        if frame.type == p.Type.RESET and status == p.Status.OK:
-            # A console's reset takes the network down with it, so the mock hangs up too.
+        if status == p.Status.OK and (frame.type == p.Type.RESET or self.target.mode == "away"):
+            # A console's reset takes the network down with it, so the mock hangs up too. A
+            # game that's started does the same.
             await self.writer.drain()
             self.writer.close()
 
@@ -212,32 +330,56 @@ class Connection:
         identity = dict(IDENTITY)
         if self.target.max_payload:
             identity["max_payload"] = self.target.max_payload
+        capabilities = CAPABILITIES
+        if self.target.mode == "game":
+            capabilities = GAME_CAPABILITIES
+            identity |= {"max_payload": GAME_MAX_PAYLOAD, "mode": "game"}
         if self.target.running:
             identity["program"] = "running"
-        return p.HELLO_REPLY.pack(*p.VERSION, p.Kind.MOCK, CAPABILITIES) + p.identity_text(identity)
+        return p.HELLO_REPLY.pack(*p.VERSION, p.Kind.MOCK, capabilities) + p.identity_text(identity)
 
     async def ping(self, payload):
         return payload
 
     async def reset(self, payload):
+        (mode,) = struct.unpack_from("<I", payload) if len(payload) >= 4 else (0,)
+        if self.target.mode == "game":
+            # Beside a game there's no loader to start again: a reboot is the way back.
+            if mode != p.RESET_REBOOT:
+                raise Fail(p.Status.UNSUPPORTED)
+            return self.target.leave_game()
         self.target.memory = Memory()
         self.target.cycles = 0
         self.target.running = False
 
+    def most(self):
+        """The most payload a frame carries, either way."""
+        if self.target.mode == "game":
+            return GAME_MAX_PAYLOAD
+        return self.target.max_payload or p.MAX_PAYLOAD
+
+    def reached(self, space, address, length):
+        """Refuses what a console beside a game wouldn't touch."""
+        beside_a_game = self.target.mode == "game" and space == p.Space.EE
+        if beside_a_game and not Memory.known_beside_a_game(address, length):
+            raise Fail(p.Status.BAD_ADDRESS)
+
     async def read(self, payload):
         space, width, _, address, count = p.MEMORY_HEADER.unpack_from(payload)
         length = self.checked(width, address, count)
-        if p.STATUS.size + length > (self.target.max_payload or p.MAX_PAYLOAD):
+        if p.STATUS.size + length > self.most():
             raise Fail(p.Status.BAD_REQUEST)
+        self.reached(space, address, length)
         return self.target.memory.read(space, address, length)
 
     async def write(self, payload):
         space, width, _, address, count = p.MEMORY_HEADER.unpack_from(payload)
         data = payload[p.MEMORY_HEADER.size :]
-        if len(payload) > (self.target.max_payload or p.MAX_PAYLOAD):
+        if len(payload) > self.most():
             raise Fail(p.Status.BAD_REQUEST)
         if self.checked(width, address, count) != len(data):
             raise Fail(p.Status.BAD_REQUEST)
+        self.reached(space, address, len(data))
         self.target.memory.write(space, address, data)
 
     @staticmethod
@@ -254,7 +396,7 @@ class Connection:
         return length
 
     async def run(self, payload):
-        cpu, _, argc = struct.unpack_from("<BBH", payload)
+        cpu, flags, argc = struct.unpack_from("<BBH", payload)
         arguments = [a.decode() for a in payload[4:].split(b"\0")[:argc]]
         if cpu != p.Space.EE:
             raise Fail(p.Status.UNSUPPORTED)
@@ -262,6 +404,11 @@ class Connection:
             raise Fail(p.Status.BAD_REQUEST)
         if self.target.running:
             raise Fail(p.Status.BUSY)
+        if flags & p.RUN_GAME:
+            # A game's program is on a device of the target's own, not among the host's files.
+            if "missing" in arguments[0].lower():
+                raise Fail(p.Status.NOT_FOUND)
+            return self.target.start_game(arguments[0])
         fd = struct.unpack("<i", await self.ask_host(
             p.Type.FILE_OPEN, struct.pack("<I", p.FILE_READ) + arguments[0].encode() + b"\0"))[0]  # fmt: skip
         image = bytearray()
@@ -305,22 +452,7 @@ class Connection:
         self.go_on(1 << 30)
 
     def go_on(self, steps):
-        """The program's instructions passed, one after another, until one is a break, the
-        steps asked for are done, or the program is over."""
-        target = self.target
-        target.held = False
-        while target.pc < target.end:
-            word = int.from_bytes(target.memory.read(p.Space.EE, target.pc, 4), "little")
-            if target.watch and target.pc in target.accesses:
-                target.cause, target.held = 23 << 2, True
-                return self.event(p.Type.HELD, b"")
-            if word == p.BREAK and target.debug_flags & p.DEBUG_HOLD or not steps:
-                target.cause, target.held = 9 << 2, True
-                return self.event(p.Type.HELD, b"")
-            target.pc += 4
-            steps -= 1
-        target.running = False
-        self.event(p.Type.EXIT, struct.pack("<i", 0))
+        self.target.go_on(steps)
 
     async def debug(self, payload):
         target = self.target
@@ -355,7 +487,10 @@ class Connection:
             target.registers = {n: int.from_bytes(registers[n * 16 : n * 16 + 16], "little") for n in range(32)}
         elif what in (p.Debug.CONTINUE, p.Debug.STEP):
             target.held = False
-            asyncio.get_running_loop().call_soon(self.go_on, 1 if what == p.Debug.STEP else 1 << 30)
+            if what == p.Debug.STEP:
+                asyncio.get_running_loop().call_soon(target.go_on, 1)
+            elif target.mode != "game":  # a game goes on by itself once it isn't held
+                asyncio.get_running_loop().call_soon(target.go_on, 1 << 30)
         elif what != p.Debug.STATE:
             raise Fail(p.Status.BAD_REQUEST)
         registers = b"".join(target.registers.get(n, 0).to_bytes(16, "little") for n in range(32))
@@ -366,6 +501,9 @@ class Connection:
         return p.DEBUG_REPLY.pack(target.held, 0, target.debug_flags, running) + frame
 
     async def stop(self, payload):
+        if self.target.mode == "game":
+            # A console asks the loader to come back, and beside a game there's none to answer.
+            raise Fail(p.Status.TIMEOUT)
         self.target.running = self.target.held = False
 
     async def pad(self, payload):

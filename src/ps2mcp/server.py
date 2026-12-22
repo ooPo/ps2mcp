@@ -89,6 +89,11 @@ def explained(what):
                 "bring it back (a program that took the kernel's exception vectors, or keeps "
                 "interrupts off) the console's own reset button is needed"
             )
+        if error.status == p.Status.NOT_FOUND and what == "start_game":
+            reasons[error.status] = (
+                "the target found no such program: a game's is on a device of the target's own, "
+                'such as "cdrom0:\\SLUS_123.45;1", or left empty for the one the disc names'
+            )
         if error.status == p.Status.BAD_REQUEST and what in ("resume", "step", "registers", "set_register", "halt"):
             reasons[error.status] = (
                 "no program is held (or, for `halt`, running): `run` one with a breakpoint set, or with `hold`"

@@ -1,5 +1,6 @@
 """The host's side held to the mock target, over a real socket."""
 
+import asyncio
 import json
 import struct
 
@@ -252,8 +253,6 @@ async def test_what_cannot_be_run(session, tmp_path):
     # And the mock can't be left for another program.
     (tmp_path / "demo.elf").write_bytes(elf())
     assert "this target can't do that" in await refused("hand_over", path="demo.elf")
-    # Nor start a game and stay beside it.
-    assert "this target can't do that" in await refused("start_game")
     assert "no file missing.elf" in await refused("hand_over", path="missing.elf")
     assert "no file missing.elf" in await refused("run", path="missing.elf")
     assert "BAD_REQUEST" in await refused("run", path="notes.txt")
@@ -417,6 +416,116 @@ async def test_reboot(session):
     outcome = await structured("reboot", wait=5)
     assert outcome["state"] == "rebooted" and outcome["back"] and "ps2mcp-mock" in outcome["stub"]
     assert (await structured("read_memory", address="0x00100000"))["values"] == ["0x00000000"]
+
+
+@pytest.fixture
+async def quick(tmp_path):
+    """A mock of its own that's beside a game a fifth of a second after it's asked, and a
+    session that looks for it ten times a second."""
+    mock = MockTarget(game_delay=0.2)
+    port = await mock.start()
+    session = server.configure(f"127.0.0.1:{port}", tmp_path)
+    session.game_poll = 0.1
+    yield mock
+    await session.close()
+    await mock.close()
+
+
+async def test_a_game_is_stayed_beside(session, tmp_path):
+    # The server's own mock, at the pace a server keeps: it has to outlast the link's going.
+    await call("write_memory", address="0x00100000", values=[1])
+    assert "game" in (await structured("status"))["capabilities"]
+    outcome = await structured("start_game")
+    assert outcome == {"state": "beside the game", "target": (await structured("status"))["identity"]["stub"]}
+    status = await structured("status")
+    assert status["identity"]["mode"] == "game" and status["program"] == {"state": "running"}
+    assert status["capabilities"] == ["memory_ee", "memory_iop", "live", "debug", "reset", "pad", "reboot"]
+    # The game's memory, not what was there before it, and no more than a console would touch.
+    assert (await structured("read_memory", address="0x00100000"))["values"] == ["0x00000000"]
+    await call("write_memory", address="0x20200000", values=[0x1234])
+    assert (await structured("read_memory", address="0x00200000"))["values"] == ["0x00001234"]
+    await call("read_memory", address="0x70000000")
+    await call("read_memory", address="0x10003000")
+    await call("read_memory", address="0x12001000", width=8)
+    assert "nothing answers at that address" in await refused("read_memory", address="0x14000000")
+    assert "nothing answers at that address" in await refused("read_memory", address="0x30003000")
+    await call("write_memory", address="0x1f801000", values=[7], space="iop")
+    # Four kilobytes a request, so more comes in pieces.
+    await call("write_memory", address="0x00300000", values=list(range(3000)))
+    await call("dump_memory", address="0x00300000", length=12000, save_to="game.bin")
+    assert (tmp_path / "game.bin").read_bytes() == b"".join(struct.pack("<I", n) for n in range(3000))
+    # What there's nothing beside a game to do.
+    (tmp_path / "demo.elf").write_bytes(elf())
+    for name, arguments in (("run", {"path": "demo.elf"}), ("screenshot", {}), ("reset", {}),
+                            ("measure", {"steps": [{"op": "time"}]}), ("start_game", {})):  # fmt: skip
+        assert "this target can't do that" in await refused(name, **arguments), name
+    assert (await structured("controller", buttons=["cross"]))["plugged"]
+    # And the way back.
+    outcome = await structured("reboot", wait=5)
+    assert outcome["back"]
+    status = await structured("status")
+    assert "mode" not in status["identity"] and "game" in status["capabilities"]
+    assert status["program"] == {"state": "idle"}
+    assert (await structured("run", path="demo.elf"))["state"] == "exited"
+
+
+async def test_a_game_is_held_and_sent_on(quick):
+    assert (await structured("start_game"))["state"] == "beside the game"
+    assert "no program is held" in await refused("registers")
+    outcome = await structured("halt")
+    assert outcome["state"] == "held" and outcome["held"]["why"] == "a halt"
+    at = int(outcome["held"]["pc"], 16)
+    assert 0x00100000 <= at < 0x00100040
+    assert (await structured("registers"))["sp"] == "0x000000000000001d"
+    await call("set_register", register="v0", value="0x55")
+    assert (await structured("registers"))["v0"].endswith("55")
+    stepped = (await structured("step"))["held"]
+    assert stepped["why"] == "a step" and int(stepped["pc"], 16) == 0x00100000 + (at - 0x00100000 + 4) % 64
+    # A breakpoint is met however long the game has been going round.
+    await call("breakpoint", address="0x00100030")
+    outcome = await structured("resume", timeout=5)
+    assert outcome["state"] == "held" and outcome["held"] | {"ra": 0, "sp": 0} == {
+        "why": "a breakpoint", "pc": "0x00100030", "instruction": "0x00000000", "ra": 0, "sp": 0}  # fmt: skip
+    outcome = await structured("resume", timeout=5)  # and again, the next time round
+    assert outcome["held"]["why"] == "a breakpoint" and outcome["held"]["pc"] == "0x00100030"
+    await call("breakpoint", address="0x00100030", remove=True)
+    await call("watchpoint", address="0x00200004")
+    outcome = await structured("resume", timeout=5)
+    assert outcome["held"]["why"].startswith("the watch: a store to 0x00200004")
+    assert (await structured("watchpoint", remove=True))["watch"] is None
+    # Sent on with nothing to stop it, a game is still running when the wait is over.
+    assert (await structured("resume", timeout=0.3))["state"] == "running"
+    assert (await structured("status"))["program"]["state"] == "running"
+    assert (await structured("halt"))["state"] == "held"
+    assert (await structured("reboot", wait=5))["back"]
+
+
+async def test_a_game_that_crashes_is_held(quick):
+    # While a host is there to be told: `status` says where and why without being asked twice.
+    await call("start_game")
+    quick.crash_game()
+    await asyncio.sleep(0.05)  # the word of it is on its way
+    held = (await structured("status"))["program"]
+    assert held["state"] == "held" and held["held"]["why"] == "address error on a load"
+    assert held["held"]["bad_address"] == "0xdeadbeef"
+    assert (await structured("registers"))["ra"].endswith("1f")
+    await call("reboot", wait=5)
+    # And before any host is: the one that comes finds it held.
+    assert (await structured("start_game", path="cdrom0:\\CRASH.ELF;1"))["state"] == "beside the game"
+    held = (await structured("status"))["program"]
+    assert held["state"] == "held" and held["held"]["why"] == "address error on a load"
+    assert held["held"]["pc"] == "0x00100000"
+    await call("reboot", wait=5)
+    assert (await structured("status"))["program"] == {"state": "idle"}
+
+
+async def test_a_game_that_cannot_be_stayed_beside(quick):
+    assert "found no such program" in await refused("start_game", path="cdrom0:\\MISSING.ELF;1")
+    assert "game" in (await structured("status"))["capabilities"]  # and the mock is still there
+    outcome = await structured("start_game", path="cdrom0:\\NEVER.ELF;1", wait=1)
+    assert outcome["state"] == "started, not answering"
+    assert "stopped answering" in outcome["seen"] and "reset button" in outcome["seen"]
+    assert "closed the link" in await refused("status")
 
 
 async def test_screenshot(session):

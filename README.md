@@ -145,7 +145,11 @@ console, and a stage whose tools aren't installed is skipped and said to be. For
 `pip install git+https://github.com/ooPo/ps2mcp@v1.3.0` puts `ps2mcp` in whatever
 environment it's run in (Python 3.11 or later).
 
-The mock target answers the protocol with no console behind it. To give it to an MCP client,
+The mock target answers the protocol with no console behind it. It can be beside a game
+too: `start_game` takes it away for a second and brings back what a console is there, with
+less it can do, a game that goes round to halt and set breakpoints in, and `reboot` as the
+way back. A path with `crash` in it is a game that dies as it starts and is held, one with
+`never` a game nothing comes back from, and one with `missing` a program that isn't there. To give it to an MCP client,
 have the client start `.venv/bin/ps2mcp --target mock`. For Claude Code:
 
 ```sh

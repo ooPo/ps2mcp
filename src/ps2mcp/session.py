@@ -47,6 +47,7 @@ class Session:
         self.watch_pc = None  # where the program is held by the watch, its access not yet made
         self.at_entry = False  # or the one asked for at the program's first instruction
         self.watch = None  # (address, length, what's caught, a value or None, its mask), if a watch is set
+        self.game_poll = 2.0  # the seconds between one try and the next at a target that's starting a game
 
     @property
     def connected(self):
@@ -107,13 +108,17 @@ class Session:
             except (p.TargetError, TimeoutError):
                 pass
 
-    async def close(self):
+    async def hang_up(self):
+        """Drops the link, with the target left as it is."""
         if self.writer:
             self.writer.close()
         if self.task:
             self.task.cancel()
         self.reader = self.writer = self.task = None
         self.files.close_all()
+
+    async def close(self):
+        await self.hang_up()
         if self.mock:
             await self.mock.close()
             self.mock = None
@@ -607,7 +612,7 @@ class Session:
             raise p.TargetError(p.Status.UNSUPPORTED)
         payload = struct.pack("<BBH", p.Space.EE, p.RUN_GAME, 1) + path.encode() + b"\0"
         await self.request(p.Type.RUN, payload, timeout=60)
-        await self.close()
+        await self.hang_up()
         self.program = {"state": "idle"}
         self.breakpoints = {}
         self.watch = None
@@ -615,7 +620,7 @@ class Session:
         asked = clock()
         seen = {"answering": False, "before_last": None, "gone": None}
         while clock() < asked + wait:
-            await asyncio.sleep(2)
+            await asyncio.sleep(self.game_poll)
             try:
                 await self.ensure()
             except (ConnectionError, TimeoutError):
@@ -627,7 +632,7 @@ class Session:
                 break
             # What answered is what was there before, until the game restarts the IOP
             seen["before_last"] = clock() - asked
-            await self.close()
+            await self.hang_up()
         return seen
 
     async def screenshot(self, rectangle=None):

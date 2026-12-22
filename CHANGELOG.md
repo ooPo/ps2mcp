@@ -6,6 +6,14 @@
   own descriptions can't say. The first is `game`: starting a game, looking, holding it, a
   crash, and getting the console back. The same text is an MCP prompt, and a file anyone
   can read, `src/ps2mcp/guides/game.md`.
+- **The mock can be beside a game.** `start_game` works against `--target mock`: the mock
+  goes, and what comes back says `mode=game` and does what a console does there, down to
+  the addresses it will touch and four kilobytes a request. Its game can be halted,
+  stepped, stopped at a breakpoint or a watch, and made to crash and be held. So starting a
+  game, the debugger beside one, `status` saying why a game is held, and the reboot back
+  are all tested now without a console or an emulator.
+- `start_game` with a path the target can't find says so in words about a game's path, not
+  about the host's files.
 - **`scripts/check`**, for those who change ps2mcp: one command runs ruff over the Python,
   clang-format over the C, the tests, the network piece's test and the console's build, and
   says which failed. The Python and the C were put through both formatters first, with
