@@ -196,7 +196,7 @@ async def ask(emulator, image, launch, reboot=0):
     printed = [line for line in session.output.splitlines() if line.strip()]
     own = [line for line in printed if line.startswith("ps2mcp")]
     said.append(f"the host: {len(printed)} lines printed on the console came to the host, {len(own)} of them ps2mcp's own"
-                + (f"; the first of the rest {[l for l in printed if l not in own][0][:50]!r}" if len(printed) > len(own) else ""))
+                + (f"; the first of the rest {next(l for l in printed if l not in own)[:50]!r}" if len(printed) > len(own) else ""))
     if free:
         said.append(f"the host: the IOP's free memory, asked {len(free)} times: first {free[0][0]:,} in all and {free[0][1]:,} in "
                     f"its largest piece, last {free[-1][0]:,} and {free[-1][1]:,}, least {min(f[0] for f in free):,} and "
@@ -217,7 +217,7 @@ async def debugger(session, first):
         extra, cop0 = await session.extra()
         await session.set_register("f1", extra["f1"])
         again, _ = await session.extra()
-        vu0, control = await session.vu0()
+        vu0, _ = await session.vu0()
         said.append(f"the other registers: {'the same at two readings' if extra == again else 'DIFFERENT at two readings'}, fcr31 "
                     f"{extra['fcr31']:08x}, COP0's status {cop0['status']:08x} and PRId {cop0['prid']:08x}, VU0's vf0 "
                     f"{vu0['vf0']:032x}")

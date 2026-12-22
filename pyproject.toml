@@ -29,7 +29,7 @@ Issues = "https://github.com/ooPo/ps2mcp/issues"
 Changelog = "https://github.com/ooPo/ps2mcp/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
-dev = ["pytest", "pytest-asyncio"]
+dev = ["pytest", "pytest-asyncio", "ruff"]
 
 [project.scripts]
 ps2mcp = "ps2mcp.server:main"
@@ -42,3 +42,27 @@ packages = ["src/ps2mcp"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+# The scripts that are Python have no extension, so they are named here.
+extend-include = [
+    "scripts/game-iop",
+    "scripts/game-iop-load",
+    "scripts/game-keep",
+    "scripts/game-net",
+    "scripts/game-stay",
+    "scripts/make-icon",
+    "scripts/net-test",
+    "scripts/start-from-ps2link",
+]
+
+[tool.ruff.lint]
+# UP031: percent formats are kept where they print hexadecimal, as the C beside them does.
+# PLW1510: a script that runs a program reads its return code itself.
+# SIM905: a row of names is easier read as one text split than as a list of thirty-two.
+ignore = ["UP031", "PLW1510", "SIM905"]
+
+[tool.ruff.lint.per-file-ignores]
+# A tool's default is what a client sees in its schema, so a list that is left alone stays a list.
+"src/ps2mcp/server.py" = ["B006"]

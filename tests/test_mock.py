@@ -4,13 +4,11 @@ import json
 import struct
 
 import pytest
-
 from mcp.server.mcpserver.exceptions import ToolError
 
 from ps2mcp import protocol as p
 from ps2mcp import sequence, server
 from ps2mcp.mock import MockTarget
-from ps2mcp.session import Session
 
 
 def elf(entry=0x00100000):

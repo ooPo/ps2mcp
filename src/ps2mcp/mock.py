@@ -18,6 +18,7 @@ usage: ps2mcp-mock [--port <port>]
 import argparse
 import asyncio
 import struct
+import typing
 
 from . import __version__
 from . import protocol as p
@@ -385,7 +386,7 @@ class Connection:
         return struct.pack("<HHI", width, height, 0) + row * height
 
     async def sequence(self, payload):
-        cpu, flags, _, limit = p.SEQUENCE_HEADER.unpack_from(payload)
+        cpu, _, _, limit = p.SEQUENCE_HEADER.unpack_from(payload)
         if cpu != p.Space.EE:
             raise Fail(p.Status.UNSUPPORTED)
         steps = self.parse(payload[p.SEQUENCE_HEADER.size :])
@@ -475,7 +476,7 @@ class Connection:
             raise Fail(p.Status.BAD_REQUEST)
         return steps
 
-    HANDLERS = {
+    HANDLERS: typing.ClassVar[dict] = {
         p.Type.HELLO: hello,
         p.Type.PING: ping,
         p.Type.RESET: reset,

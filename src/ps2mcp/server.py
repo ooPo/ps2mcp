@@ -728,7 +728,8 @@ async def registers(wide: bool = False, group: str = "general") -> dict[str, Any
 
 
 @tool
-async def set_register(register: str, value: int | float | str) -> str:
+# The value is int and float both, so a client's schema keeps an integer exact.
+async def set_register(register: str, value: int | float | str) -> str:  # noqa: PYI041
     """Gives a register of a held program a value: a general register by its name (v0, a0,
     sp, ra...), pc, hi, lo or status; f0 to f31 or acc of the FPU, fcr31; hi1, lo1 or sa.
     Setting pc is how a program is sent on from somewhere else, past a break instruction of

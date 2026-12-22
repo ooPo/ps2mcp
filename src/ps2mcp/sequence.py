@@ -27,7 +27,8 @@ MAX_RESULTS = 1 << 20
 def number(value):
     """A number as a client may write it: an int, or text such as "0x10003000"."""
     if isinstance(value, bool):
-        raise ValueError(f"not a number: {value!r}")
+        # A ValueError as every other bad step gives, for those that catch one.
+        raise ValueError(f"not a number: {value!r}")  # noqa: TRY004
     if isinstance(value, int):
         return value
     return int(str(value).replace("_", ""), 0)

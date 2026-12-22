@@ -81,7 +81,7 @@ class Session:
                 if wait is None:
                     raise ConnectionError(f"no target answers at {host}:{port}: the connection was refused four times in six seconds ({error})") from None
                 await asyncio.sleep(wait)
-            except (OSError, asyncio.TimeoutError) as error:
+            except (TimeoutError, OSError) as error:
                 raise ConnectionError(f"no target answers at {host}:{port} ({error})") from None
         self.task = asyncio.create_task(self.receive(self.reader, self.writer))
         reply = await self.request(p.Type.HELLO, struct.pack("<HH", *p.VERSION), connect=False)
@@ -129,7 +129,7 @@ class Session:
         self.writer.write(p.Frame(type_, 0, id_, payload).pack())
         try:
             reply = await asyncio.wait_for(future, timeout)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             raise TimeoutError(f"no reply to {p.Type(type_).name} in {timeout:g} s") from None
         finally:
             self.pending.pop(id_, None)
@@ -554,7 +554,7 @@ class Session:
         if self.task:
             try:
                 await asyncio.wait_for(asyncio.shield(self.task), 5)
-            except (asyncio.TimeoutError, asyncio.CancelledError):
+            except (TimeoutError, asyncio.CancelledError):
                 pass
         if self.writer:
             self.writer.close()
@@ -578,7 +578,7 @@ class Session:
         if self.task:
             try:
                 await asyncio.wait_for(asyncio.shield(self.task), 5)
-            except (asyncio.TimeoutError, asyncio.CancelledError):
+            except (TimeoutError, asyncio.CancelledError):
                 pass
         if self.writer:
             self.writer.close()
@@ -661,7 +661,7 @@ class Session:
         if self.journal is None:
             return
         entry = {
-            "time": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+            "time": datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds"),
             "target": {"kind": self.kind, "address": self.target, **self.identity},
             "kind": kind,
             "request": request,

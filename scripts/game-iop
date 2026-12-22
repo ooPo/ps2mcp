@@ -30,13 +30,13 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SECOND = 294_912_000
 RESTART = 0x80000003
 THEIRS = re.compile(r"dev9|smap|ps2ip|inet|netcnf|netman|eth|atad|hdd|pfs|usbd|msif|libnet|dns|ppp|modem",
-                    re.I)
+                    re.IGNORECASE)
 FILE = re.compile(rb"(?:cdrom0?|rom0?|host0?|mc[01]|hdd0|pfs\d?):[\x21-\x7e]{2,80}")
 
 
 def packets(log):
     """Each transfer to the IOP as (line number, steps come so far, its words)."""
-    words, wanted, started, steps = [], 0, 0, 0
+    words, wanted, started, steps, at = [], 0, 0, 0, 0
     for number, line in enumerate(log):
         if line.startswith("step "):
             steps += 1

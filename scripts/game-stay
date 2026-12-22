@@ -98,7 +98,7 @@ def main():
         # The BIOS and the starter take the run's first seconds, more for some discs
         at_end = last >= options.seconds - 15
         kept = lambda log: sum(line.endswith("console: # Restart Without Memory Clear.") for line in log) - 2
-        field = lambda name: int(said[-1].split(name + " ")[1].split()[0].rstrip(","), 16) if said else 0
+        field = lambda name, said=said: int(said[-1].split(name + " ")[1].split()[0].rstrip(","), 16) if said else 0
         modules = {}
         for line in with_part:
             if "stay: loaded " in line:
