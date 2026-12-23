@@ -2106,6 +2106,14 @@ static void iop_afresh(void) {
     sbv_patch_disable_prefix_check();
 }
 
+// What the IOP's module asks of this side comes as a command, and the library forgets who
+// takes it each time the IOP is started afresh.
+static void commands_taken(void) {
+    // The library has no table for a program's own commands until it's given one.
+    SifSetCmdBuffer(command_handlers, 32);
+    SifAddCmdHandler(SIF_EXEC, on_exec, NULL);
+}
+
 #ifndef SELFTEST
 static int network_column = COLUMN_VALUE; // where the next module's name goes on its row
 
@@ -2220,6 +2228,7 @@ static int load_modules(void) {
                     if (after != 0xffffffff && (after >> 16 & 4) && (revision == 0xff || revision == 0)) {
                         bay_ask(baystop_irx, size_baystop_irx);
                         iop_afresh();
+                        commands_taken(); // or no program is ever run: the module's asking goes unheard
                         screen_row(ROW_NETWORK, "Network", COLOUR_TEXT, "");
                         network_column = COLUMN_VALUE;
                         again = 1;
@@ -2641,9 +2650,7 @@ int main(int argc, char *argv[]) {
     sema.max_count = 1;
     sema.option = 0;
     exec_sema = CreateSema(&sema);
-    // The library has no table for a program's own commands until it's given one.
-    SifSetCmdBuffer(command_handlers, 32);
-    SifAddCmdHandler(SIF_EXEC, on_exec, NULL);
+    commands_taken();
     FlushCache(0); // nothing of exec_buffer is left in the cache to be written over the IOP's
 #ifndef SELFTEST
     SMFLG = FLAG_STOP | FLAG_RESET | FLAG_REQUEST |

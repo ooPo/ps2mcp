@@ -1110,6 +1110,18 @@ what it printed. (Since then `status` says it, as `bay` in the target's identity
 the network beside the game never came up, as in the day's sixth try and unlike its second
 and third; that is its own question, and open.
 
+**The second start lost something, found the same evening.** After that restart the
+console answered a hello and ran nothing: a RUN got no reply, and the next was refused as
+busy. Reproduced in the emulator with the second start forced. The IOP's module asks the
+EE to run a program with a SIF command, and the EE's library forgets who takes its
+commands each time the IOP is started afresh; the loader gave the handler once, before the
+modules, and the second start came after. It's now given again. That the console was in
+that state says the first watchdog restart did begin again, and that beginning again
+brought the network up. With `bay` in the identity, a second watchdog restart said `chip
+32 power 00; dev9 1.0 s; after power 05 rev 13 addr good`: that time the game's own module
+had shut the bay down, the driver powered it on, and nothing was begun again; a program
+ran afterwards.
+
 The card was put back to 1.3.0 by starting 1.3.0 from ps2link, which the owner had started
 by hand. **A build that changes how ps2mcp starts shouldn't go on a card before it has
 started on that console from ps2link or `update-console`**, and a backup on a card wants
