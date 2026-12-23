@@ -1153,6 +1153,23 @@ the reset button.** It's the first restart that didn't come back since the loade
 shutting the bay down before its driver, of forty-odd, and what the screen showed wasn't
 noted. The comparison isn't made.
 
+**Reading and the emulator find nothing in the quiet start.** In Project Emotion, this
+console's disc and BIOS, 1.3.1, no host and nothing sent: all six modules loaded, the
+part was serving from then to the watch's end, and ps2mcp's module shut the bay down when
+asked. Read again, the quiet start touches only what the piece sends and takes in; the
+answer to the part's request to shut the bay down is ps2mcp.irx's own thread, which
+doesn't wait on the network.
+
+**The bay's sign may not mean what it's been taken to.** PS2SDK's bay driver, when its
+test of the Ethernet chip fails, shuts the bay down, waits four and a half seconds and
+tries again, eight times. A start caught in that at the watch's end has no module of
+ps2mcp's yet and a bay that is off most of the time: found off after, and counted here as
+a start that worked. And a bay found on says only that nothing shut it down in the three
+seconds given, whether ps2mcp.irx wasn't loaded or was and didn't answer. So the counts
+above, where they rest on the bay alone, are less than they look. What the part knows at
+the watch's end (which module it was loading, and what each returned) is what's wanted,
+and nothing carries it past the restart yet.
+
 ### A driver for both stacks, kept for if it's wanted
 
 *Decided 2026-12-18: not now.* A game with Sony's network stack could keep its network
