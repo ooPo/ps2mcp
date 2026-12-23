@@ -1106,7 +1106,7 @@ disc's game, ended with ps2mcp answering again 98 s after the game was asked for
 ordinary mode, the build from the card, nobody touching the console. That is the restart
 that failed twice earlier in the day. Whether the loader had to begin again isn't known:
 the row that says so is only on the screen when a module fails, and nobody was reading
-what it printed. In that run the console answered no ping from 7 s until the restart, so
+what it printed. (Since then `status` says it, as `bay` in the target's identity.) In that run the console answered no ping from 7 s until the restart, so
 the network beside the game never came up, as in the day's sixth try and unlike its second
 and third; that is its own question, and open.
 

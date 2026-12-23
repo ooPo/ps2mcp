@@ -22,7 +22,9 @@
 - **An adapter left not answering by a restart is powered on afresh.** A slim started
   again through its ROM can come back with the bay saying it's on and the adapter reading
   as all ones. The loader now has the driver shut such a bay down and starts over once.
-  Not yet tried on a console.
+  `status` says how the bay was found, as `bay` in the identity, with `again` at its end
+  when that happened. On an SCPH-70011 a watchdog's restart has since come back by itself,
+  once.
 - **`reboot` shuts the network adapter down first.** A restart through the ROM leaves the
   adapter running, and on an SCPH-70011 the ps2mcp started next then failed to load its
   network drivers, three times of three, needing the reset button. With the adapter shut

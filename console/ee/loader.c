@@ -2132,13 +2132,14 @@ static unsigned int bay_ask(void *module, unsigned int size) {
     return (unsigned int)result >> 2;
 }
 
+static const char *const bay_address[] = {"good", "EEPROM error", "test failed", "all zeros", "sum wrong"};
+
 // What's shown when a network module didn't load, in the two rows a program's name and
 // note would have, and printed whether or not one failed: the bay as it was found, how
 // long its driver took, the bay and the adapter after, and the module that failed with
 // what it gave. docs/games.md has what to make of them.
 static void bay_show(const char *failed, unsigned int before, unsigned int after, unsigned int tenths, int dev9_id,
                      int dev9_result, int again, int on_screen) {
-    static const char *const address[] = {"good", "EEPROM error", "test failed", "all zeros", "sum wrong"};
     char line[96];
     if (before == 0xffffffff)
         sprintf(line, "not asked");
@@ -2153,7 +2154,7 @@ static void bay_show(const char *failed, unsigned int before, unsigned int after
         sprintf(line, "after: not asked");
     else
         sprintf(line, "after: power %02x rev %02x has %02x addr %s", after >> 16 & 0xff, after & 0xff,
-                after >> 8 & 0xff, (after >> 24 & 7) < 5 ? address[after >> 24 & 7] : "?");
+                after >> 8 & 0xff, (after >> 24 & 7) < 5 ? bay_address[after >> 24 & 7] : "?");
     sprintf(line + strlen(line), "; %s (%d, %d)", failed, load_id, load_result);
     if (on_screen)
         screen_row(ROW_NOTE, "", COLOUR_TEXT, line);
@@ -2161,7 +2162,7 @@ static void bay_show(const char *failed, unsigned int before, unsigned int after
 }
 
 static int load_modules(void) {
-    char arguments[96];
+    char arguments[256];
     int length = 0, failed = 0, i;
 
     for (i = 0; i < 3; i++) {
@@ -2183,21 +2184,38 @@ static int load_modules(void) {
                        {"smap", smap_irx, &size_smap_irx},          {"ps2ip", ps2ip_irx, &size_ps2ip_irx},
                        {"ioptrap", ioptrap_irx, &size_ioptrap_irx}, {"ps2mcp", ps2mcp_irx, &size_ps2mcp_irx}};
         const unsigned int before = bay_ask(baybefore_irx, size_baybefore_irx);
-        unsigned int since = fields, tenths = 0, dev9_failed = 0;
+        unsigned int since = fields, tenths = 0, after = 0xffffffff;
         int again = 0;
         int dev9_id = 0, dev9_result = 0;
         for (i = 0; i < 6; i++) {
             const int last = i == 5;
-            const int this_failed =
+            int this_failed;
+            if (last) {
+                // The module is told how the bay was, to say in what it says of the console:
+                // a start that had to begin again is then known to a host with no screen to read
+                char *bay = arguments + length;
+                if (before == 0xffffffff)
+                    bay += sprintf(bay, "not asked");
+                else
+                    bay += sprintf(bay, "chip %02x power %02x", before & 0xff, before >> 8 & 0xff);
+                bay += sprintf(bay, "; dev9 %u.%u s", tenths / 10, tenths % 10);
+                if (after != 0xffffffff)
+                    bay += sprintf(bay, "; after power %02x rev %02x addr %s", after >> 16 & 0xff, after & 0xff,
+                                   (after >> 24 & 7) < 5 ? bay_address[after >> 24 & 7] : "?");
+                if (again)
+                    bay += sprintf(bay, "; again");
+                length = bay + 1 - arguments;
+            }
+            this_failed =
                 load(modules[i].name, modules[i].module, *modules[i].size, last ? length : 0, last ? arguments : NULL);
             if (i == 0) {
                 tenths = (fields - since) / 6;
-                dev9_id = load_id, dev9_result = load_result, dev9_failed = this_failed;
+                dev9_id = load_id, dev9_result = load_result;
                 // A bay the driver took as running, whose adapter answers with ones or zeros:
                 // the driver shuts it down, and everything is begun again, once, on an IOP
                 // afresh, where the driver finds the bay off and powers it on. bay.c has why.
+                after = this_failed ? 0xffffffff : bay_ask(bayafter_irx, size_bayafter_irx);
                 if (!this_failed && !again) {
-                    const unsigned int after = bay_ask(bayafter_irx, size_bayafter_irx);
                     const unsigned int revision = after & 0xff;
                     if (after != 0xffffffff && (after >> 16 & 4) && (revision == 0xff || revision == 0)) {
                         bay_ask(baystop_irx, size_baystop_irx);
@@ -2212,17 +2230,12 @@ static int load_modules(void) {
                 }
             }
             if (this_failed && !failed) {
-                // The adapter's own registers only once the bay's driver has been at them
-                const int id = load_id, result = load_result;
-                const unsigned int after = dev9_failed ? 0xffffffff : bay_ask(bayafter_irx, size_bayafter_irx);
-                load_id = id, load_result = result;
                 bay_show(modules[i].name, before, after, tenths, dev9_id, dev9_result, again, 1);
             }
             failed |= this_failed;
         }
         if (!failed) // Printed all the same, for whoever reads what the console prints
-            bay_show("all loaded, the last", before, bay_ask(bayafter_irx, size_bayafter_irx), tenths, dev9_id,
-                     dev9_result, again, 0);
+            bay_show("all loaded, the last", before, after, tenths, dev9_id, dev9_result, again, 0);
     }
     return failed;
 }

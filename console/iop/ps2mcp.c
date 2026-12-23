@@ -552,6 +552,9 @@ static int stop_program(void) {
 // BIOS's version is the file rom0:ROMVER.
 static struct p2mc_console console;
 
+// How the loader found the expansion bay as it loaded the network's modules, in its words
+static char bay[96];
+
 static void console_gather(void) {
     static int gathered;
     unsigned char in[16], out[16];
@@ -1267,7 +1270,7 @@ static int answer(int type, int length) {
                             "stub=ps2mcp " VERSION "\niop_prid=0x%08x\niop_ram=%u\nmax_payload=%u\n"
                             "model=%s\nromver=%s\ndrive_controller=%d.%d.%d\n"
                             "ee_prid=0x%08x\nee_fcr0=0x%08x\ngs_revision=0x%02x\ngs_id=0x%02x\n"
-                            "iop_free=%u\niop_free_piece=%u\n%s"
+                            "iop_free=%u\niop_free_piece=%u\n%s%s%s%s"
 #ifdef GAME
                             "mode=game\n" // beside a game, with what the part that stays does of the EE's side
 #endif
@@ -1276,10 +1279,11 @@ static int answer(int type, int length) {
                             console.drive[0], console.drive[1], console.drive[2], ee_says[0], ee_says[1], ee_says[2],
                             ee_says[3], (unsigned int)QueryTotalFreeMemSize(), (unsigned int)QueryMaxFreeMemSize(),
 #ifdef GAME
-                            "program=running\n"); // the game, which a halt holds
+                            "program=running\n", // the game, which a halt holds
 #else
-                            ee_buffer && !ee_idle ? "program=running\n" : "");
+                            ee_buffer && !ee_idle ? "program=running\n" : "",
 #endif
+                            bay[0] ? "bay=" : "", bay, bay[0] ? "\n" : "");
     }
     case P2MC_PING:
         if (length > (int)sizeof(reply.body))
@@ -1602,6 +1606,8 @@ int _start(int argc, char *argv[]) {
     }
     if (argc >= 6)
         ee_memory = (void *)strtoul(argv[5], NULL, 16);
+    if (argc >= 7 && strlen(argv[6]) < sizeof(bay))
+        memcpy(bay, argv[6], strlen(argv[6]) + 1);
 
     // Beside a game neither: a timer taken and set counting is one the game may be using
     // (Tekken 5's IOP answered nothing more once it was), no sequence is offered there to

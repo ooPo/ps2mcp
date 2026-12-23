@@ -93,6 +93,7 @@ revision of the hardware from another, and a line costs it a `sprintf`:
 | `iop_free`, `iop_free_piece` | Bytes of the IOP's memory nothing has, at this HELLO: in all, and in the largest piece. A HELLO may be sent again for them |
 | `program` | `running`, if a program an earlier session left has the EE: the line is there only then |
 | `max_payload` | The most payload the target takes or sends in a frame, if that's less than 16 MiB. The host splits what it reads and writes of memory to fit |
+| `bay` | How the loader found the expansion bay as it loaded the network's modules: `chip 30 power 00; dev9 1.0 s; after power 05 rev 11 addr good`, with `; again` at its end if the adapter didn't answer and the modules were loaded a second time. [games.md](games.md) has how to read it. Absent beside a game |
 | `mode` | `game` from a target that's beside a game it was asked to start, and able to do less. Otherwise absent |
 
 A target may add others, and the host keeps them all.
