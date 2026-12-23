@@ -29,7 +29,7 @@ the hardware does** so that it can be written down.
 
 ## Status
 
-This is version 1.3.0. Everything below but the last has run on a PlayStation 2, a
+This is version 1.3.1. Everything below but the last has run on a PlayStation 2, a
 SCPH-30001 (BIOS 1.10), over its network adapter. A second console, an unmodified
 SCPH-70011 (BIOS 2.00), has started ps2mcp from its memory card, taken a new build, and
 run a game with ps2mcp beside it, which is the last of these and all it has been asked
@@ -72,7 +72,8 @@ to do. Another model, or another BIOS, may yet have something to say.
   game plays: the IOP's memory and the EE's, read and written; the controller; and the
   debugger, with the game held by `halt`, a `breakpoint`, a `watchpoint` or the exception
   it would have died of, its `registers` read and changed, stepped, and sent on. `reboot`
-  starts the console again from there, with nobody at its button. On the SCPH-70011 with
+  starts the console again from there, with nobody at its button, and a watchdog does the
+  same by itself when no host has come to a game in the time given. On the SCPH-70011 with
   one demo disc all of that worked, and in an emulator with ten games under both BIOSes
   ([docs/games.md](docs/games.md) has each, and how it's done).
 
@@ -142,7 +143,7 @@ committed, `scripts/check` runs what it should pass: ruff's rules and layout for
 clang-format's for the C, the tests, the network piece against Linux's own TCP, and the
 console's build. `scripts/check --quick` is the part that takes seconds. None of it needs a
 console, and a stage whose tools aren't installed is skipped and said to be. For the server alone,
-`pip install git+https://github.com/ooPo/ps2mcp@v1.3.0` puts `ps2mcp` in whatever
+`pip install git+https://github.com/ooPo/ps2mcp@v1.3.1` puts `ps2mcp` in whatever
 environment it's run in (Python 3.11 or later).
 
 The mock target answers the protocol with no console behind it. It can be beside a game

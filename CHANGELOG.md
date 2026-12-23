@@ -1,6 +1,11 @@
 # Changelog
 
-## Not released yet
+## 1.3.1
+
+The console is got back from a game, and from a game ps2mcp couldn't stay beside, with
+nobody at its button: tried on an SCPH-70011 that starts ps2mcp from its memory card, where
+1.3.0's `reboot` needed the reset button after. And a guide to working with a game. The
+console's side must be this version for the restarts; the protocol is still version 1.0.
 
 - **`guide`**, a new tool: how a piece of work is done from start to end, as the tools'
   own descriptions can't say. The first is `game`: starting a game, looking, holding it, a
@@ -13,8 +18,9 @@
   button: `start_game` returns "restarted without the game". The first hello ends the
   watch for good, so a game being looked at or played is never started over. `watchdog`
   false turns it off. Seen both ways in an emulator and on an SCPH-70011, with a host
-  that left and one that came. On the console the watch's own restart hasn't been seen to bring
-  ps2mcp back yet ([docs/games.md](docs/games.md)).
+  that left and one that came ([docs/games.md](docs/games.md)). It needs this version on
+  the console: an older one starts the game as before, with no watch, and `start_game`
+  says so.
 - **A network module that won't load says why.** When ps2mcp starts and shows "A module
   didn't load", two more rows now say how the expansion bay was found, how long its driver
   took, what the adapter says after, and which module failed with what it returned. The
@@ -35,8 +41,7 @@
   down by its driver's own call first, the card's ps2mcp answered again 13 s after a
   `reboot`. It wasn't the whole cure: a restart nothing had shut the adapter down for failed
   as before, which the entry above is for, and which needs this build to be the one the
-  console starts by itself. It needs this build on the console: an older one starts the
-  game as before, with no watch, and `start_game` says so.
+  console starts by itself.
 - **The mock can be beside a game.** `start_game` works against `--target mock`: the mock
   goes, and what comes back says `mode=game` and does what a console does there, down to
   the addresses it will touch and four kilobytes a request. Its game can be halted,
