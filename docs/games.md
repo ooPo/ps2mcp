@@ -1199,6 +1199,13 @@ for the word. What differs is how the ps2mcp that started the game was itself st
 sent over the link or from the card after a restart. The starts from the card can't say
 their word until the card's ps2mcp is one that leaves it.
 
+Then with that build on the card (1.3.1 kept beside it as `ps2mcp-131.elf`), six more
+straight from the card: the same word each time, the modules loaded 28 s in and the bay
+shut. **Twelve of twelve that evening**, where that morning six of ten on 1.3.1 had the bay
+on after. So it isn't how the ps2mcp that started the game was started, and no start has
+failed yet with the word there to say how. The fault comes and goes by the hour, as the
+pings' count did, and the word is on the card for when it comes again.
+
 ### A driver for both stacks, kept for if it's wanted
 
 *Decided 2026-12-18: not now.* A game with Sony's network stack could keep its network
