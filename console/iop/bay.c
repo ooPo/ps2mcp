@@ -24,6 +24,15 @@
 // bay off and powers it on. Nothing here touches the adapter before the driver has: a
 // module that read it first stopped that console dead.
 //
+// A fourth, built with -DOFF, is loaded before the driver and shuts down a bay that says it
+// is on, so that the driver always powers the adapter on itself. A driver that takes a
+// dead adapter as running is worse than a second lost: its interrupt handler loops while
+// the adapter's interrupt status and mask have a bit in common, and from an adapter that
+// answers ones they always have, so the first interrupt from the bay stops the IOP inside
+// the driver's load, with no module named on the screen. It writes only the bay's own
+// registers in the IOP, the ones the first module reads, as Dev9CardStop writes them, and
+// never the adapter's. It says 1 if it shut the bay down.
+//
 // The registers' places and meanings are from PS2SDK's public headers (dev9regs.h,
 // speedregs.h) and its driver's source.
 
@@ -31,6 +40,9 @@
 #include <loadcore.h>
 #if defined(AFTER) || defined(STOP)
 #include <dev9.h>
+#endif
+#ifdef OFF
+#include <thbase.h>
 #endif
 
 #define BAY(offset) (*(volatile unsigned short *)(0xbf801460 + (offset)))
@@ -40,6 +52,8 @@
 IRX_ID("bayafter", 1, 0);
 #elif defined(STOP)
 IRX_ID("baystop", 1, 0);
+#elif defined(OFF)
+IRX_ID("bayoff", 1, 0);
 #else
 IRX_ID("baybefore", 1, 0);
 #endif
@@ -48,7 +62,18 @@ int _start(int argc, char *argv[]) {
     unsigned int says;
     (void)argc;
     (void)argv;
-#if defined(STOP)
+#if defined(OFF)
+    says = 0;
+    if ((BAY(0x0e) & 0xf0) == 0x30 && (BAY(0x0c) & 4)) {
+        BAY(0x06) = 1;
+        BAY(0x04) = 0;
+        BAY(0x00) = BAY(0x04);
+        BAY(0x0c) = BAY(0x0c) & ~4;
+        BAY(0x0c) = BAY(0x0c) & ~1;
+        DelayThread(1000000);
+        says = 1;
+    }
+#elif defined(STOP)
     Dev9CardStop();
     says = 1;
 #elif defined(AFTER)

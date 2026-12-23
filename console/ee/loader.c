@@ -131,8 +131,8 @@
 
 extern unsigned char dev9_irx[], netman_irx[], smap_irx[], ps2ip_irx[], ioptrap_irx[], ps2mcp_irx[];
 extern unsigned int size_dev9_irx, size_netman_irx, size_smap_irx, size_ps2ip_irx, size_ioptrap_irx, size_ps2mcp_irx;
-extern unsigned char baybefore_irx[], bayafter_irx[], baystop_irx[];
-extern unsigned int size_baybefore_irx, size_bayafter_irx, size_baystop_irx;
+extern unsigned char baybefore_irx[], bayafter_irx[], baystop_irx[], bayoff_irx[];
+extern unsigned int size_baybefore_irx, size_bayafter_irx, size_baystop_irx, size_bayoff_irx;
 extern void __start(void);
 extern unsigned char handover_elf[];
 extern unsigned int size_handover_elf;
@@ -2192,6 +2192,8 @@ static int load_modules(void) {
                        {"smap", smap_irx, &size_smap_irx},          {"ps2ip", ps2ip_irx, &size_ps2ip_irx},
                        {"ioptrap", ioptrap_irx, &size_ioptrap_irx}, {"ps2mcp", ps2mcp_irx, &size_ps2mcp_irx}};
         const unsigned int before = bay_ask(baybefore_irx, size_baybefore_irx);
+        // A bay that says it is on is shut down, for its driver to power on: bay.c has why
+        const int shut = bay_ask(bayoff_irx, size_bayoff_irx) == 1;
         unsigned int since = fields, tenths = 0, after = 0xffffffff;
         int again = 0;
         int dev9_id = 0, dev9_result = 0;
@@ -2205,7 +2207,8 @@ static int load_modules(void) {
                 if (before == 0xffffffff)
                     bay += sprintf(bay, "not asked");
                 else
-                    bay += sprintf(bay, "chip %02x power %02x", before & 0xff, before >> 8 & 0xff);
+                    bay += sprintf(bay, "chip %02x power %02x%s", before & 0xff, before >> 8 & 0xff,
+                                   shut ? ", shut down" : "");
                 bay += sprintf(bay, "; dev9 %u.%u s", tenths / 10, tenths % 10);
                 if (after != 0xffffffff)
                     bay += sprintf(bay, "; after power %02x rev %02x addr %s", after >> 16 & 0xff, after & 0xff,

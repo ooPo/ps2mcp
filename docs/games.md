@@ -1122,6 +1122,26 @@ brought the network up. With `bay` in the identity, a second watchdog restart sa
 had shut the bay down, the driver powered it on, and nothing was begun again; a program
 ran afterwards.
 
+**And the start that stops at "Starting" with no module named** came back, on the first
+of four more watchdog runs: no ping from the game's start on, and after the restart the
+card's build stuck with the Network row empty, as 1.3.0 had that morning. It's the bay's
+driver that doesn't return, and its source says how it can't. Its interrupt handler loops
+`while` the adapter's interrupt status and mask have a bit in common; an adapter that
+answers every read with ones always has; so if the bay raises its interrupt once the
+driver has enabled it, the IOP never leaves the handler. Whether the interrupt is raised
+would be what tells a start that fails with smap in red, which the loader's second start
+now cures, from one that stops here, which nothing after the driver can cure. Inferred
+from the source and the two screens, not measured.
+
+So a bay that says it's on is now shut down before the driver loads, every time, and the
+driver always powers the adapter on itself. The module that does it writes only the bay's
+own registers in the IOP, the ones the first module has always read there, as
+`Dev9CardStop` writes them, and nothing of the adapter's. `bay` in the identity says
+`shut down` when it did. It costs two seconds at a start that found the adapter running
+and well, as after `update-console`. In the emulator, through an update: `chip 30 power
+05, shut down; dev9 1.0 s; after power 05 rev 11 addr good`. **Not yet tried on the
+console.**
+
 The card was put back to 1.3.0 by starting 1.3.0 from ps2link, which the owner had started
 by hand. **A build that changes how ps2mcp starts shouldn't go on a card before it has
 started on that console from ps2link or `update-console`**, and a backup on a card wants
