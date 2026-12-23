@@ -29,7 +29,7 @@
 - **The bay is shut down before a game is started**, so the driver loaded beside the game
   powers the adapter on itself. On an SCPH-70011 a game asked for from a ps2mcp that had
   just powered the adapter on, as one started from a card has, never had its network come
-  up beside it. With this it did, the once it has been tried.
+  up beside it. With this it did, four times of four, three of them straight from the card.
 - **`reboot` shuts the network adapter down first.** A restart through the ROM leaves the
   adapter running, and on an SCPH-70011 the ps2mcp started next then failed to load its
   network drivers, three times of three, needing the reset button. With the adapter shut

@@ -1172,6 +1172,12 @@ had failed every time (`update-console`, the bay shut down and powered on by the
 then the game): **ps2mcp answered from beside the game 34 s after the asking**, 382,976
 bytes of the IOP free, five reads right, and `reboot` brought the console back in 15 s.
 
+Then with the build on the card, started by the button, **three games asked for straight
+from the card's ps2mcp, which had never once worked: all three answered from beside the
+game**, 34, 39 and 34 s after the asking, each with 382,976 bytes of the IOP free and its
+reads right, and each `reboot` back in 15 s to a ps2mcp that had found the bay off and
+powered it on. Four of four with the bay shut down first, against none of eight without.
+
 Two ways of having the part say why were tried and dropped on the way. A record left in
 the EE's memory before the watchdog's restart: memory doesn't outlive a start through the
 ROM here (a pattern written at 0x01000000 and 0x01800000 read as zeros after a `reboot`),
