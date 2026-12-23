@@ -1178,6 +1178,16 @@ game**, 34, 39 and 34 s after the asking, each with 382,976 bytes of the IOP fre
 reads right, and each `reboot` back in 15 s to a ps2mcp that had found the bay off and
 powered it on. Four of four with the bay shut down first, against none of eight without.
 
+**That count doesn't show what it was taken to.** Released 1.3.0, put back on the card and
+started by the button, was then asked for the game with a host waiting, and answered from
+beside it in 29 s: a ps2mcp that had powered the adapter on itself, with no bay shut down
+first, which the sorting above says never works. Sorted again, by whether a host was
+trying to connect while the game started: with one, the network came up nine times of
+nine, on every build and history; with none, only pings, twice of ten. The eight failures
+were all runs with no host, and the four tries of the cure all had one. So the cure is
+untried in the one case that fails, and what a waiting host changes isn't known. (The
+`reboot` from beside the game on 1.3.0 didn't come back, as 1.3.0's hadn't before.)
+
 Two ways of having the part say why were tried and dropped on the way. A record left in
 the EE's memory before the watchdog's restart: memory doesn't outlive a start through the
 ROM here (a pattern written at 0x01000000 and 0x01800000 read as zeros after a `reboot`),
