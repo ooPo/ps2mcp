@@ -1,11 +1,14 @@
 # Staying through a game
 
-**State, 2026-12-18, ps2mcp 1.3.0:** built, under Sony's BIOS. `start_game` starts a
+**State, 2026-12-23, ps2mcp 1.3.1:** built, under Sony's BIOS. `start_game` starts a
 disc's game with ps2mcp beside it, and from there the host has the IOP's memory, the EE's,
 the controller, the debugger and `reboot`. In Project Emotion's emulator all ten games
 looked at answer, under BIOS 1.10 and 2.00. On a console it has been tried with one disc,
 on an SCPH-70011, where all of it worked but what that disc doesn't do: a game that starts
-a program of its own, and one with its own driver for the expansion bay.
+a program of its own, and one with its own driver for the expansion bay. Since 1.3.1 that
+console is got back from a game by `reboot`, and by a watchdog when no host comes, with
+nobody at its button. One thing there is open: something asking for the console's address
+as a game starts can leave ps2mcp not there beside it.
 
 This page is the account of getting there, in the order it was done: what a game does
 that ps2mcp didn't survive, what was measured, each piece as it was built and tried, and
@@ -942,345 +945,192 @@ It ends the game where it is, as `reboot` does. A game that writes to a memory c
 its first minutes, with no host yet come, could be caught mid-write; the host's
 `start_game` can turn the watch off for one.
 
+Before either restart the adapter is shut down, for the reason the next section gives. A
+host's `reboot` has ps2mcp.irx do it, by the bay's driver's own call (`Dev9CardStop`). The
+watch has no host to have asked, so the part asks: a bit of the flags the other way
+(0x200), which ps2mcp.irx's build for a game takes as a request to shut the bay down,
+answering with a bit of its own (0x2000). The part waits three seconds for that and
+restarts the console either way.
+
 Tekken 5 in Project Emotion (BIOS 1.10), through ps2mcp's own loader, 60 seconds given:
 
 | The host | What came of it |
 |---|---|
-| Asked for the game and never came back | The part loaded all six modules and was serving; at 59 s into the game it said no host had said hello and started the console again |
+| Asked for the game and never came back | The part loaded all six modules and was serving; at 59 s into the game it said no host had said hello, had the bay shut down, and started the console again |
 | Asked and waited, as `start_game` does | Answered from beside the game 31 s after the asking; the part said the watch was over 24 s into the game; the reads, writes, holds, steps, breakpoint, watch and crash of the earlier trials all right, and the part still being called at the run's end, 143 s in |
 
 The host's side is tried against the mock, which has the ability: a game nothing comes
 back from, one that's there and never said hello to, and one said hello to and left.
 
-On the SCPH-70011 the same day, with Final Fantasy XII's demo and this build put in its
-memory by `scripts/update-console` (its card has 1.3.0, which has no watch):
-
-| The host | What came of it |
-|---|---|
-| `start_game` with 90 s given, and stayed | Answered from beside the game 28 s after the asking, 383,488 bytes of the IOP free; twelve reads over the next 110 s all answered, and it was beside the game still at 139 s: the hello had ended the watch |
-| Asked with 60 s given and stayed away, pinging only | Pings stopped at 7 s and came again at 30 s, ps2mcp's network beside the game; they stopped for good at 67 s, a minute after the game's start. The console had started again |
-
-**What came after the restart is not right, and not understood.** Both times the console
-was started again from beside the game that day (the host's `reboot` after the first try,
-the watch after the second), the ps2mcp its card starts didn't come up. Once it said a
-module didn't load. Once it stopped at "Starting" with its address shown and the Network
-row empty: the first module, the bay's driver, never came back from being loaded. The
-reset button brought ps2mcp up as usual each time. On the 18th a `reboot` from beside the
-same demo had ps2mcp back in 31 s, and the loader's start is the same code now as then.
-A `reboot` from ps2mcp as it ordinarily is, with no game, then did the same: every
-module's name on the screen and smap's in red. So it was the restart, not the game.
-
-A restart through the ROM's vector leaves the adapter powered and running, where the
-button doesn't, and PS2SDK's driver for the bay skips its reset of the chip when it finds
-the bay powered. So ps2mcp.irx now shuts the bay down, by the driver's own call
-(`Dev9CardStop`), before it asks for a reboot. With that build in the console's memory, a
-`reboot` from ordinary mode had the card's ps2mcp answering again 13 s after. One try,
-after three failures without it. Why a `reboot` on the 18th and one on the 19th came back
-without this isn't known.
-
-The watch's restart is the part's, with no host to have asked ps2mcp.irx. So the part asks
-it: a bit of the flags the other way (0x200), which ps2mcp.irx's build for a game takes as
-a request to shut the bay down, answering with a bit of its own (0x2000). The part waits
-three seconds for that and restarts the console either way. In the emulator ps2mcp.irx
-answered and the console was started again as before.
-
-On the console it didn't end well, and showed something new. The try followed the one
-above with no press of the button between: the console had been started again once
-through the ROM, bay shut down first, and the card's ps2mcp was up with its network. With
-this build put in its memory and the game asked for with 60 s given, pings stopped at 7 s
-as the game restarted the IOP and never came back: ps2mcp's network beside the game didn't
-come up, where it had at 30 s twice that day after a press of the button. The watch then
-started the console again, and the card's ps2mcp showed smap in red once more.
-
-So shutting the bay down isn't the whole of it. Something a restart through the ROM leaves
-behind outlasts the next ps2mcp's start and shows later, in an Ethernet driver that won't
-load; the button clears it. What it is isn't known. What's been seen, in order:
-
-| Since the button | What was loaded, and how it went |
-|---|---|
-| Power on | card, `update-console`, the game: network each time. `reboot` from beside the game: the card's ps2mcp said a module didn't load |
-| Power on | card, `update-console`, the game: network each time. The watch's restart: the card's ps2mcp stopped at the bay's driver |
-| Button | card: network. `reboot`: the card's ps2mcp, smap red |
-| Button | card, `update-console`: network. `reboot` with the bay shut down: card, `update-console`: network. The game: none. The watch's restart: the card's ps2mcp, smap red |
-
 Not tried: a game that fails before the part's first call (the part's handler never
 added), where there's nothing to count the time.
 
+### Coming back from a restart, on an SCPH-70011 (2026-12-22 and 23)
+
+*This section and the next were put in order on the 23rd from two days' notes, some of
+which had concluded things the next run took back. What's here is what stood.*
+
+The console is an unmodified SCPH-70011 that starts ps2mcp from its memory card, with
+Final Fantasy XII's demo in it. The watch worked the first time it was tried there, and
+what came after it didn't: the ps2mcp the card starts next either said a module hadn't
+loaded, with smap in red, or stopped at "Starting" with the Network row empty. A `reboot`
+did the same, from beside a game or with none. The reset button cured it each time. A
+`reboot` on the 18th and one on the 19th had come back; why those did isn't known.
+
 **What PS2SDK's two drivers do at their start**, read in its public source at the commit
 the toolchain's image was built from (ps2sdk `e349fa3c`, 2026-10-27; `iop/dev9/dev9` and
-`iop/network/smap` haven't changed since). It fits what was seen, and names what to ask
-the console next; it doesn't say why the console differs after a restart.
+`iop/network/smap` haven't changed since):
 
-- The bay's driver looks at one bit of the bay's power register. **Set**, it takes the
-  adapter as running: no power-on, no test, only the Ethernet address read from the
-  adapter's EEPROM. **Clear**, it powers the bay on (a second), then tests the Ethernet
-  chip by sending itself one frame through the PHY in loop-back and waiting some ten
-  milliseconds for it to come round. A test that fails is tried again after the bay is
-  shut down and four and a half seconds waited, eight times in all: about fifty seconds.
-  After the eighth the driver still loads, and marks the Ethernet address as not to be had.
+- The bay's driver first writes three registers of the IOP's bus controller (0x1F801418,
+  141C and 1420), which say how the bay's part of the bus is driven. Then it looks at one
+  bit of the bay's power register. **Set**, it takes the adapter as running: no power-on,
+  no test, only the Ethernet address read from the adapter's EEPROM. **Clear**, it powers
+  the bay on (a second), then tests the Ethernet chip by sending itself one frame through
+  the PHY in loop-back. A test that fails is tried again after the bay is shut down and
+  four and a half seconds waited, eight times in all: about fifty seconds. After the
+  eighth the driver still loads, and marks the Ethernet address as not to be had.
+- Its interrupt handler loops while the adapter's interrupt status and mask have a bit in
+  common.
 - The Ethernet driver refuses to load if the address isn't to be had (that mark, or an
   EEPROM that answered with an error), if its sum is wrong, if the chip's revision reads
   wrong, or if a reset of the chip's FIFOs or of the EMAC doesn't finish in ten milliseconds.
 
-So a screen stopped at "Starting" with the Network row empty is the bay's driver in those
-fifty seconds, and "smap" in red is what follows them, or one of the Ethernet driver's own
-refusals. Both of the day's failures are then one: **after a restart through the ROM the
-bay is found off, the chip's test of itself fails every time, and after the button it
-passes.** That the bay is found off says something between the restart and ps2mcp's start
-turns it off, the ROM or what the card starts. Which of the refusals it was isn't known:
-the drivers print it on the IOP, where a console of this model has nothing to read it.
-The game beside which the network didn't come up is the one thing this doesn't account
-for: there the bay was on, and the test isn't run.
+**What the console is like after a restart through its ROM.** The restart leaves the bay
+as it was, where the button doesn't: the power register still says on, and **the adapter
+answers every read with ones**. The driver takes it as running and does nothing; the
+EEPROM's error bit is one of the ones; and the Ethernet driver leaves. That is smap in
+red. The start that stops at "Starting" is most likely the driver's interrupt handler: an
+adapter reading all ones always has a bit of status and mask in common, so if the bay
+raises its interrupt once the driver has enabled it, the IOP never leaves the handler.
+That one is inferred from the source and the screen, not measured.
 
-**So the loader now says what it found**, on the screen when a module doesn't load and in
-what it prints either way. A module of a few instructions (`console/iop/bay.c`) is loaded
-before the bay's driver and reads the bay's own registers; the driver's load is timed; and
-a second is loaded after and asks the driver for the Ethernet address and reads the
-adapter's revision. Two rows, "Bay" and the one under "Now":
+**The loader says what it found**, on the screen when a module doesn't load, in what it
+prints at every start, and to the host as `bay` in the identity `status` gives. Modules
+of a few instructions (`console/iop/bay.c`) are loaded around the bay's driver: one before
+it reads the bay's own registers, the driver's load is timed, and one after asks the
+driver for the Ethernet address and reads the adapter's revision. On the screen, two rows,
+"Bay" and the one under "Now":
 
 | On the screen | What it is |
 |---|---|
-| `chip 30 power 00 r60 0 r62 0 r64 00` | Before the driver: the bay's controller (30 an expansion bay, 20 a PC card slot, 00 none), its power register (bit 2, the 04, is "already on": the driver then skips its test), and three more of its registers |
+| `chip 30 power 00 r60 0 r62 0 r64 00` | Before the driver: the bay's controller (30 an expansion bay, 20 a PC card slot, 00 none; the SCPH-70011 says 32), its power register (bit 2, the 04, is "already on"), and three more of its registers |
 | `dev9 1.0 s (28, 0)` | How long the driver took, its module's number and what its start returned. A second is a bay powered on and a test passed at once; six and a half more for each test that failed, fifty-odd for all eight; next to nothing is a bay found on |
 | `after: power 05 rev 11 has 01` | After the driver: the power register again, the adapter's revision and what it says it has (bit 0 Ethernet). The Ethernet driver wants a revision of 11 or more |
 | `addr good` | What the driver says of the Ethernet address: `good`, `EEPROM error`, `test failed` (the chip's, all eight times), `all zeros` or `sum wrong`. Anything but the first is why smap won't load |
 | `smap (-200, 1)` | The module that failed, its number or the loader's error, and what its start returned |
 
-In Project Emotion with its adapter: `chip 30 power 00`, `dev9 1.0 s`, `after: power
-05 rev 11 has 01 addr good`. With no adapter there the bay's driver itself
-leaves, `chip 00`, and the second row says the adapter wasn't asked.
+The identity's `bay` is the same in one line: `chip 32 power 00; dev9 1.0 s; after power
+05 rev 13 addr good` is this console come up from its button and well. `, shut down` after
+the power says the loader found the bay on and shut it down first, and `; again` at the
+end that it started over, both below. After the restart that failed the screen said `chip
+32 power 05 r60 0 r62 0 r64 03; dev9 0.0 s`, then `after: power 05 adapter rev ff has ff
+address EEPROM error`.
 
-It tells a failed start apart only on a console that starts this build, which is the one
-on its card.
+**What cures it**, three things, each for a restart the one before doesn't reach:
 
-**What an SCPH-70011 said after a restart through its ROM** (2026-12-22, this build on its
-card, `reboot` sent from 1.3.0): `chip 32 power 05 r60 0 r62 0 r64 03; dev9 0.0 s`, then
-`after: power 05 adapter rev ff has ff address EEPROM error`, smap in red. So the reading
-above had it the wrong way round: **the bay is found saying it's on, and the adapter
-answers every read with ones.** The driver takes the adapter as running and does nothing,
-no time at all; the EEPROM's error bit is one of the ones; and the Ethernet driver leaves.
-The power register and the one at 0x1F801464 have kept what the driver before the restart
-wrote; the one at 0x1F801460, whose low bit that driver sets after powering on, reads 0.
-It also says why shutting the adapter down before a reboot helped the once: the power bit
-was then clear, and the driver powered the bay on afresh.
+1. **The adapter is shut down before a restart**, by `reboot` and by the watch, as above.
+   The next driver finds the bay off and powers it on afresh.
+2. **A bay found on is shut down before the driver loads**, every time. A restart nothing
+   shut the adapter down for (a game's module that wasn't there to be asked, a program
+   that jumped to the ROM) would otherwise meet the driver as above. The module that does
+   it writes only the bay's own registers, as `Dev9CardStop` writes them, and waits a
+   second. It costs two seconds at a start that found the adapter running and well, as
+   after `update-console`.
+3. **If the adapter still reads all ones or zeros after the driver**, the loader has the
+   driver shut the bay down, starts the IOP afresh and loads everything again, once. The
+   EE's library forgets who takes its SIF commands each time the IOP is started afresh, so
+   the loader gives its handler again: without that the console answered a hello after
+   such a start and ran nothing.
 
-**Shutting such a bay down before the driver loads was tried, and hung the console.** A
-third module of `bay.c` was loaded before the driver: if the bay said it was on and the
-adapter's revision read as all ones or zeros, it made the writes the driver's own
-`Dev9CardStop` makes and waited a second, for the driver to power the bay on. In the
-emulator, forced, the driver loaded after it as ever. On the SCPH-70011 the build stayed at
-"Starting" with no module named, three times: after a reboot that had shut the adapter
-down, after the reset button, and started from ps2link. The first of the builds also read
-the adapter while the bay was off; the second didn't, and hung the same. Which instruction
-stops the console isn't known, and the module is taken out again. The rows that say what
-was found stay.
+**The adapter mustn't be read before the bay's driver has loaded.** A first form of the
+second cure looked at the adapter's revision to decide, and the console stayed at
+"Starting" with no module named, three times, from the card and from ps2link. The module
+that reads the same register after the driver has never hung. Most likely a read of the
+adapter's addresses with the bus controller's three registers as a fresh IOP leaves them
+is a bus error on the IOP, which stops it with nothing shown; nothing has read those
+registers on the console, and Project Emotion answers the read whatever they hold. The
+card was put back by starting 1.3.0 from ps2link, which the owner had started by hand. **A
+build that changes how ps2mcp starts shouldn't go on a card before it has started on that
+console from ps2link or `update-console`**, and a backup on a card wants `.elf` at its
+end, since uLaunchELF runs nothing else.
 
-**Why it hung, as far as reading can say.** The three hangs have one thing in common, and
-it isn't the shutting down, which in two of them never ran: the module read the adapter's
-revision **before the bay's driver had loaded**. The module that reads the same register
-after the driver never hung, not even with the adapter answering ones. The first thing
-PS2SDK's driver does, before any read of the adapter, is write three registers of the
-IOP's bus controller (0x1F801418, 141C and 1420), which say how the bay's part of the bus
-is to be driven. With those as an IOP started afresh leaves them, a read of the adapter's
-addresses most likely ends in a bus error on the IOP, which stops it with nothing shown.
-That is an inference from the order of things, not a measurement: nothing has read those
-three registers on the console, and Project Emotion answers the read whatever they hold.
+What the console did with all three, the build on its card:
 
-So the cure is now made without touching the adapter ahead of its driver. The driver is
-loaded; the module that asks after it finds the bay on and the revision all ones or zeros;
-a third module has the driver shut the bay down with its own `Dev9CardStop`; and the
-loader starts the IOP afresh and loads everything again, once, where the driver finds the
-bay off and powers it on. The "Bay" row says `again` when that happened. In the emulator,
-forced, the second start loads every module and ps2mcp listens. **Not yet tried on the
-console**, and when it is, from memory first.
+| What | How it went |
+|---|---|
+| A start from the button | `chip 32 power 00; dev9 1.0 s; after power 05 rev 13 addr good`, every time |
+| `reboot`, with no game and from beside one | Back in 13 to 18 s, every time of more than ten |
+| The watch's restart, no host, 60 s given | ps2mcp answering again 86 to 112 s after the game was asked for, nobody touching the console, a program run after each: four of four the first night, and every one of some thirty since |
+| The start-over (3) | Seen once, before the second cure was in: it brought the network up. Not needed since |
+| Released 1.3.0, for comparison | Stays beside the game from the card as it did on the 18th. Its `reboot` from beside the game didn't come back |
 
-On the SCPH-70011 since, from memory only: the build starts when sent with
-`update-console` (the bay on and the adapter answering, so nothing was begun again), and a
-`reboot` from it came back in 13 s on the card's 1.3.0, the second time of two that a
-reboot which shuts the adapter down first has come back. The start-over itself is still
-not tried there: it needs this build to be what the card starts.
+Two ways of having the part say why a start had failed were tried and dropped. A record
+left in the EE's memory before the watch's restart: memory doesn't outlive a start through
+the ROM here (a pattern written at 0x01000000 and 0x01800000 read as zeros after a
+`reboot`), nor the button; and the one run with the record's writing in the part ended at
+a black screen with nothing answering, for a reason not found.
 
-Then with the build on the card (1.3.0 kept beside it as `ps2mcp-130.elf`): it starts from
-the card after the reset button, the bay off; and **a watch of 60 s with no host, on the
-disc's game, ended with ps2mcp answering again 98 s after the game was asked for**, in
-ordinary mode, the build from the card, nobody touching the console. That is the restart
-that failed twice earlier in the day. Whether the loader had to begin again isn't known:
-the row that says so is only on the screen when a module fails, and nobody was reading
-what it printed. (Since then `status` says it, as `bay` in the target's identity.) In that run the console answered no ping from 7 s until the restart, so
-the network beside the game never came up, as in the day's sixth try and unlike its second
-and third; that is its own question, and open.
+The loader also has the bay shut down, by the driver's own call, before it starts a game,
+so that the driver loaded beside the game powers the adapter on as the loader's own now
+does. It isn't shown to help or to hurt: games started without it came up as often.
 
-**The second start lost something, found the same evening.** After that restart the
-console answered a hello and ran nothing: a RUN got no reply, and the next was refused as
-busy. Reproduced in the emulator with the second start forced. The IOP's module asks the
-EE to run a program with a SIF command, and the EE's library forgets who takes its
-commands each time the IOP is started afresh; the loader gave the handler once, before the
-modules, and the second start came after. It's now given again. That the console was in
-that state says the first watchdog restart did begin again, and that beginning again
-brought the network up. With `bay` in the identity, a second watchdog restart said `chip
-32 power 00; dev9 1.0 s; after power 05 rev 13 addr good`: that time the game's own module
-had shut the bay down, the driver powered it on, and nothing was begun again; a program
-ran afterwards.
+### Pings as a game starts, on the same console (2026-12-22 and 23)
 
-**And the start that stops at "Starting" with no module named** came back, on the first
-of four more watchdog runs: no ping from the game's start on, and after the restart the
-card's build stuck with the Network row empty, as 1.3.0 had that morning. It's the bay's
-driver that doesn't return, and its source says how it can't. Its interrupt handler loops
-`while` the adapter's interrupt status and mask have a bit in common; an adapter that
-answers every read with ones always has; so if the bay raises its interrupt once the
-driver has enabled it, the IOP never leaves the handler. Whether the interrupt is raised
-would be what tells a start that fails with smap in red, which the loader's second start
-now cures, from one that stops here, which nothing after the driver can cure. Inferred
-from the source and the two screens, not measured.
-
-So a bay that says it's on is now shut down before the driver loads, every time, and the
-driver always powers the adapter on itself. The module that does it writes only the bay's
-own registers in the IOP, the ones the first module has always read there, as
-`Dev9CardStop` writes them, and nothing of the adapter's. `bay` in the identity says
-`shut down` when it did. It costs two seconds at a start that found the adapter running
-and well, as after `update-console`. In the emulator, through an update: `chip 30 power
-05, shut down; dev9 1.0 s; after power 05 rev 11 addr good`.
-
-On the SCPH-70011 the same night: sent with `update-console` it said `chip 32 power 05,
-shut down; dev9 1.0 s; after power 05 rev 13 addr good`, so the bay's own registers may be
-written before the driver there. Then on the card, **four watchdog restarts of four came
-back by themselves**, each with no host, a watch of 60 s, and ps2mcp answering 86 to 112 s
-after the game was asked for; each said the same `power 05, shut down ... addr good`, and
-each ran a program afterwards. In all four the console answered no ping while the game
-ran, the case that had stuck twice. Nothing began again, and with the bay always powered
-on by the driver nothing should need to; the second start stays as it is for an adapter
-that still doesn't answer.
-
-**Why the network beside the game came up in some runs and not in others.** Sorted by one
-thing, every start of a game on this console, the 18th's included, falls on one side: the
-ps2mcp that started the game had either found the adapter running and taken it over (the
-network beside the game came up five times of six), or had powered the adapter on itself
-(never, of eight). The second is every start straight from the card's ps2mcp, since a
-console come up from its button has the bay off, and every start after the loader began
-shutting the bay down; the first is a start after `update-console` as the loader used to
-be, which is how every trial before today's had gone. So 1.3.0 started from a card and
-asked for a game at once most likely doesn't get its network up beside it on this console.
-In the runs that failed the part was being called, since the watchdog ran out in it, and
-ps2mcp's module beside the game was not, since nothing shut the bay down when asked.
-
-What it is about an adapter with one driver's worth of use since its power that the next
-driver can't take over isn't known. But the driver beside the game needn't take it over:
-the loader now has the bay shut down, by the driver's own call, before it starts a game,
-and the driver loaded beside the game finds the bay off and powers the adapter on, as the
-loader's own now always does. One try on the console, from memory, in the history that
-had failed every time (`update-console`, the bay shut down and powered on by the loader,
-then the game): **ps2mcp answered from beside the game 34 s after the asking**, 382,976
-bytes of the IOP free, five reads right, and `reboot` brought the console back in 15 s.
-
-Then with the build on the card, started by the button, **three games asked for straight
-from the card's ps2mcp, which had never once worked: all three answered from beside the
-game**, 34, 39 and 34 s after the asking, each with 382,976 bytes of the IOP free and its
-reads right, and each `reboot` back in 15 s to a ps2mcp that had found the bay off and
-powered it on. Four of four with the bay shut down first, against none of eight without.
-
-**That count doesn't show what it was taken to.** Released 1.3.0, put back on the card and
-started by the button, was then asked for the game with a host waiting, and answered from
-beside it in 29 s: a ps2mcp that had powered the adapter on itself, with no bay shut down
-first, which the sorting above says never works. Sorted again, by whether a host was
-trying to connect while the game started: with one, the network came up nine times of
-nine, on every build and history; with none, only pings, twice of ten. The eight failures
-were all runs with no host, and the four tries of the cure all had one. So the cure is
-untried in the one case that fails, and what a waiting host changes isn't known. (The
-`reboot` from beside the game on 1.3.0 didn't come back, as 1.3.0's hadn't before.)
-
-**It's the pings.** Two more runs with no host, on the build with the bay shut down before
-the game. With the test's ping every three seconds: no ping answered while the game ran,
-and after the watchdog's restart the bay was found on, so ps2mcp's module beside the game
-hadn't been there to shut it down. With nothing sent at all for 100 s: after the restart
-the bay was found **off**, so the module was there, was asked, and shut it down. One run
-of the second kind, against nine of eleven failed of the first and nine of nine good with
-a host retrying its connection.
-
-So what stops ps2mcp from coming up beside a game on this console is the test's own
-traffic while the drivers start: a ping a second or so to an address nothing answers at is
-mostly the PC's ARP requests, broadcast about once a second without a gap, where a host
-retrying a connection leaves gaps of seconds. Which driver it stops, and how, isn't
-known: the same traffic runs through the same drivers' start under the loader after each
-watchdog restart, and they come up. Nothing in ps2mcp's own network piece treats a ping
-and a connection's first segment differently enough to show it by reading.
-
-What that leaves of the day's findings on a game's network:
-
-- Shutting the bay down before a game is started isn't shown to help or to hurt. It's
-  kept, as the same rule the loader now follows for itself.
-- Released 1.3.0 stays beside a game from a card. Nothing found says otherwise.
-- The watchdog was made for a game ps2mcp can't stay beside, and here it brought the
-  console back from a failure the test caused, every time since the loader shuts the bay
-  down first.
-- A network with steady broadcast traffic of its own doesn't do what the pings did, the
-  once it was tried: with the PC asking once a second for an address nobody has (a
-  broadcast ARP request each time, for the whole run), a game asked for with a host
-  waiting answered from beside it in 34 s as ever. So it's traffic for the console's own
-  address that does it, a request for its address or a ping to it, not broadcasts as such.
-
-**The count at the end of it** (2026-12-23, ten more starts, the nine of them in three
-rounds of three kinds, unattended, the console back by itself after each):
+Some starts of the game left ps2mcp not there beside it: no ping answered while the game
+ran, and at the watch's restart no module of ps2mcp's to shut the bay down. What sorted
+the runs, after two sortings that didn't hold (by how the adapter had been powered, and by
+whether a host was waiting), was the test's own pings: **something asking for the
+console's address while the game starts.**
 
 | While the game started | ps2mcp came up beside the game |
 |---|---|
 | Nothing sent to the console's address: a host waiting (9), with broadcasts for another address (1), or no host at all (4) | 14 of 14 |
-| The console's address pinged every three seconds, a host waiting | 3 of 4 |
-| The same, no host | 4 of 14 |
+| The console's address pinged every three seconds, a host waiting or not | 12 of 24 |
+| The same, on a build whose network piece ignores pings | 3 of 4 |
+| The same, on a build whose piece sends no frame at all | 11 of 12 |
+| The same, with the piece quiet for its first three seconds, as it now is | 10 of 12 |
 
-So it's the pings, with a host or without, and by chance each time: seven of eighteen
-came up. A host waiting doesn't save it, and one of those four was the first time the
-watchdog brought back a console whose host was waiting for it: `start_game` said
-"restarted without the game" 110 s after the asking. The nine failures in eleven earlier
-in the day and the two in three of the last rounds are the same kind of run, so the odds
-aren't steady either. What a ping, or the request for the address that goes before it,
-catches the drivers doing isn't known. It's a thing to look for in the emulator, where a
-ping can be sent at a chosen moment and the IOP's printing read.
+The trial builds were a line changed and sent with `update-console` before each start,
+not kept. What the rows say:
 
-**The emulator doesn't show it.** `scripts/game-net` pings the console's address through a
-run when `PING` is set to the seconds between. Tekken 5 at five a second, and this
-console's disc and BIOS at five a second, one a second and one every three: ps2mcp came up
-beside the game all four times, answered the pings, and shut the bay down at the watchdog.
+- It's by chance each time, and the odds aren't steady: none of eight on the first
+  evening, five of six in one hour of the second. A host waiting doesn't save it. One
+  failure had a host waiting, and `start_game` said "restarted without the game" 110 s
+  after the asking.
+- It isn't the answer to a ping, since a piece that ignores them failed too.
+- It's mostly something the piece sends, since one that sends nothing nearly always came
+  up; and since a piece that came up went on answering pings for half a minute with no
+  harm, it's something sent early, as the drivers and ps2mcp's module are still starting.
+  The first such frame is the answer to a request for the console's address.
+- Broadcasts for another address did nothing, the once it was tried.
+- The loader's own start, with PS2SDK's stack over the same drivers and the same pings
+  running after every restart, never failed. So it's in ps2mcp's own network piece or in
+  how it meets the drivers.
+- Project Emotion doesn't show it: Tekken 5 pinged five times a second, and this
+  console's disc and BIOS at five a second, one a second and one every three, all came up
+  (`PING=<seconds>` with `scripts/game-net`).
 
-**Nor is it the answer to a ping.** A build whose network piece ignores pings (a line
-changed for the trial, not kept) was sent to the console before each of four starts with
-no host and the pings running: three came up, by the bay found off after, and the fourth
-didn't. So a ping needn't be answered to do it. What's left of what the pings bring is the
-request for the console's address and the answer to that, and frames merely arriving. Two
-more starts in the same hour on the card's own build, pinged, both came up: twelve of
-twenty-four in all with pings, fourteen of fourteen without.
+**So the piece keeps quiet at its start.** It sends nothing, and drops what comes, until
+three seconds after ps2mcp's module has given it the address; then it announces itself
+and answers as before. A host's request for the address and its connection are asked
+again, so the cost is those seconds. Ten of twelve against twelve of twenty-four is
+better and isn't proof, the odds having wandered as they have; it's kept as costing
+little.
 
-**Mostly it's what the console sends back.** A build whose network piece sends no frame at
-all beside a game (again a line changed for the trial, not kept), sent before each of
-twelve starts with no host and the pings running: eleven came up, by the bay found off
-after, and one didn't. Against twelve of twenty-four for the piece as it is, under the
-same pings. So what a ping's traffic brings out of the piece, the answer to the request
-for its address first of all, is most of it; and since a piece that came up went on
-answering pings for half a minute with no harm, it's an answer sent early, as the drivers
-and ps2mcp's module are still starting, that does it. The one failure of twelve says
-there's something besides, or that a bay found on isn't always a module that wasn't there.
+What isn't known: what an early frame runs into. And the count has a soft place. Whether
+a start came up was judged, where no ping could be answered, by the bay being found off
+after the watch's restart, a module there to shut it down. One of the quiet build's two
+failures was found with the bay off and yet had answered no ping: a module there and a
+network that wasn't. The bay can't tell that from a start that worked, so the eleven of
+twelve may hide one.
 
-**So the piece now keeps quiet at its start.** It sends nothing, and drops what comes,
-until three seconds after ps2mcp's module has given it the address; then it announces
-itself and answers as before. A host's request for the address and its connection are
-asked again, so the cost is those seconds. Twelve starts with it, no host, the pings
-running, the build sent before each: ten answered pings half a minute in, the last ten
-running; one (the first) didn't come up; and one was found with the bay off after and yet
-had answered no ping, a module there and a network that wasn't, which is a kind of
-failure the bay alone can't tell from a start that worked, and which the eleven of twelve
-above may hide one of. Ten of twelve against twelve of twenty-four is better and isn't
-proof, the odds having wandered as they have; it's kept as costing little. What an early
-answer runs into is still not known.
+For a user it comes to this: on a network where nothing else asks for the console as a
+game starts, `start_game` has not failed here; where something does, it may, and the
+watch brings the console back.
 
-Two ways of having the part say why were tried and dropped on the way. A record left in
-the EE's memory before the watchdog's restart: memory doesn't outlive a start through the
-ROM here (a pattern written at 0x01000000 and 0x01800000 read as zeros after a `reboot`),
-nor the button; and the one run with the record's writing in the part ended at a black
-screen with nothing answering, for a reason not found.
-
-The card was put back to 1.3.0 by starting 1.3.0 from ps2link, which the owner had started
-by hand. **A build that changes how ps2mcp starts shouldn't go on a card before it has
-started on that console from ps2link or `update-console`**, and a backup on a card wants
-`.elf` at its end, since uLaunchELF runs nothing else.
+On the 23rd, as 1.3.1 from the card: the game asked for with a host waiting answered from
+beside it in 32 s, 382,720 bytes of the IOP free, its reads right, and `reboot` had the
+console back in 18 s.
 
 ### A driver for both stacks, kept for if it's wanted
 
@@ -1321,7 +1171,8 @@ and its Ethernet driver refused).
 
 | | What | Where it stands |
 |---|---|---|
-| 1 | **More discs on more consoles** | One demo disc on an SCPH-70011. A game that starts its own program, and one with its own driver for the bay, are from the emulator alone. The SCPH-30001 hasn't started a game |
+| 1 | **More discs on more consoles** | One demo disc on an SCPH-70011. A game that starts its own program, and one with its own driver for the bay, are from the emulator alone. The SCPH-30001 hasn't started a game, nor started 1.3.1 |
+| 1a | **Pings as a game starts** | Half of such starts failed on the SCPH-70011, ten of twelve came up with the network piece quiet at its start, and why isn't known. The emulator doesn't show it |
 | 2 | **The picture and a sequence beside a game** | Not begun: `screenshot`, `display`, `measure` and `transfer` are the loader's |
 | 3 | **A game's own network kept beside ps2mcp's** | An avenue kept, above: one Ethernet driver for both stacks |
 | 4 | **A game that uses the hard disk** | Not tried: it should find ps2mcp's driver for the bay as good as its own |

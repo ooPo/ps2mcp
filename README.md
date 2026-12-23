@@ -31,9 +31,10 @@ the hardware does** so that it can be written down.
 
 This is version 1.3.1. Everything below but the last has run on a PlayStation 2, a
 SCPH-30001 (BIOS 1.10), over its network adapter. A second console, an unmodified
-SCPH-70011 (BIOS 2.00), has started ps2mcp from its memory card, taken a new build, and
-run a game with ps2mcp beside it, which is the last of these and all it has been asked
-to do. Another model, or another BIOS, may yet have something to say.
+SCPH-70011 (BIOS 2.00), has started ps2mcp from its memory card, taken a new build, run
+a game with ps2mcp beside it, which is the last of these, and been started again from
+there with nobody at its button; that's all it has been asked to do, and what's new in
+1.3.1 has run on it alone. Another model, or another BIOS, may yet have something to say.
 [The wire protocol](docs/protocol.md) is at version 1.0.
 
 - **Programs.** An ELF for the EE or a module for the IOP is loaded from the host and started,
@@ -97,7 +98,10 @@ to do. Another model, or another BIOS, may yet have something to say.
   ps2mcp's in its place and has no network of its own meanwhile; one that uses the hard
   disk hasn't been tried. A game that starts a program of its own is followed, in an
   emulator; no console has been asked to. If ps2mcp can't stay beside a game nothing is
-  heard from it, and the console needs its button. A game that asks the kernel for the
+  heard from it: the watchdog then starts the console again, which brings ps2mcp back only
+  on a console that starts it by itself. On the SCPH-70011, something pinging the console
+  as a game started left ps2mcp not there beside it about half the time; 1.3.1 does better
+  and isn't shown to have cured it, and why isn't known. A game that asks the kernel for the
   exceptions itself keeps them until it's first held, and a crash before that goes to its
   own screen. One disc has been tried on one console.
 - **A reset isn't the console switched on.** `reset` starts the loader afresh and resets the
@@ -290,10 +294,10 @@ of them:
 | `console/ee/update.c` | Replaces a running ps2mcp with a new build |
 | `console/ee/handover.c` | What the loader leaves the console to another program with, kept inside `ps2mcp.elf` |
 | `console/game/` | What stays beside a game: the part on the EE, its way in and its hold (`stay.c`, `entry.S`), its own loading of a program the game starts (`load.c`), what the loader does to start a game (`start.h`), and the handler it puts on the IOP's loading service (`lmb.S`) |
-| `console/iop/bay.c` | Two modules of a few instructions that say how the expansion bay and its adapter are, for the loader to show when a network module won't load |
+| `console/iop/bay.c` | Four modules of a few instructions: two say how the expansion bay and its adapter are, for the loader to show and `status` to give, and two shut the bay down, before its driver loads and through it |
 | `console/net/` | `mcpnet.irx`, the network for a game's IOP: one TCP connection listened for, and no more |
 | `docs/games.md`, `docs/game-iop.md` | How a game is stayed beside, what was tried and what came of it; what ten games leave free on their IOP |
-| `console/tests/card_copy.c` | Lists a memory card's folders and copies one file to it, read back and compared: how a new `ps2mcp.elf` is put on the card a console starts it from, over the link |
+| `console/tests/card_copy.c` | Lists a memory card's folders, copies one file to it, read back and compared, and removes one given the sum of its bytes: how a new `ps2mcp.elf` is put on the card a console starts it from, over the link |
 | `console/tests/` | Small programs that exit, crash, hang, read a file, write to the display, read the controller, use the FPU and VU0, touch hardware registers, print the registers a program starts with and wait to be debugged, to try the tools with |
 | `scripts/build-console`, `scripts/ps2dev` | Build the console's side in the pinned toolchain image |
 | `scripts/check` | Runs the checks a change should pass: lint, layout, versions that agree, the tests, the network piece and the console's build |
@@ -323,7 +327,8 @@ Since 1.0:
 6. **Starting by itself**, from a memory card, and a console given to another program or
    started again from its ROM (1.1, 1.2).
 7. **A game, with ps2mcp beside it** (1.3): its memory, the controller and the debugger
-   while it plays.
+   while it plays. And the console back from one with nobody at its button, by `reboot` or
+   by a watchdog when no host comes (1.3.1).
 
 Not yet:
 

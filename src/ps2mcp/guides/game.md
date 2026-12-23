@@ -27,8 +27,10 @@ Call `start_game`, with no path for the program the disc itself names.
 - "restarted without the game": ps2mcp couldn't stay beside this game, nothing said hello
   to it in the time `start_game` waits, and the console started itself again. It answers
   as it ordinarily is. This is the watchdog, on unless `start_game` is told otherwise, and
-  only a target that lists `watchdog` among its capabilities has it. This game isn't one
-  to try again as it is.
+  only a target that lists `watchdog` among its capabilities has it. If something else on
+  the network was pinging the console while the game started, try once more without it:
+  that alone has stopped ps2mcp from coming up beside a game. Otherwise this game isn't
+  one to try again as it is.
 - "started, not answering": nothing more can be learned from here. With the watchdog, the
   console started again and doesn't start ps2mcp by itself, or never started again; without
   it, the game may be playing with no ps2mcp beside it. Either way it needs someone at the
@@ -103,7 +105,7 @@ There's no way from beside a game back to ps2mcp's loader but this.
 
 | What you see | What it is |
 |---|---|
-| `start_game` returns "restarted without the game" | ps2mcp couldn't stay beside this game, and the watchdog brought the console back. This game isn't one to try again as it is |
+| `start_game` returns "restarted without the game" | ps2mcp couldn't stay beside this game, and the watchdog brought the console back. Once more with nothing else pinging the console, if something was; otherwise this game isn't one to try again as it is |
 | `start_game` returns "started, not answering" | ps2mcp couldn't stay beside this game, and nothing brought the console back. The reset button |
 | A connection is refused straight after another closed | A console beside a game takes a few seconds. It's tried again for you; if it still fails, wait and call `status` |
 | `halt` returns "running" | No thread of the game ran in three seconds: they're all waiting. It's held when one runs; `status` will say |

@@ -1,12 +1,5 @@
 # Changelog
 
-## Not released yet
-
-- `card_copy.elf`, the test program, removes a file from a memory card when given the sum
-  of its bytes with its name. The ROM's file module leaves an empty folder of the file's
-  name behind a remove, which it takes away, and the folder's own list is what it goes by
-  for the file being gone. Three files were removed with it from the card of an SCPH-70011.
-
 ## 1.3.1
 
 The console is got back from a game, and from a game ps2mcp couldn't stay beside, with
@@ -69,6 +62,10 @@ console's side must be this version for the restarts; the protocol is still vers
   about half the time, and the watchdog brought the console back. With the quiet start,
   ten of twelve such starts came up. Why an early answer does it isn't known. A network
   nothing else is asking the console on never showed it.
+- `card_copy.elf`, the test program, removes a file from a memory card when given the sum
+  of its bytes with its name. The ROM's file module leaves an empty folder of the file's
+  name behind a remove, which it takes away, and the folder's own list is what it goes by
+  for the file being gone. Three files were removed with it from the card of an SCPH-70011.
 
 ## 1.3.0
 
