@@ -23,16 +23,16 @@
   again through its ROM can come back with the bay saying it's on and the adapter reading
   as all ones. The loader now has the driver shut such a bay down and starts over once.
   `status` says how the bay was found, as `bay` in the identity, with `again` at its end
-  when that happened. On an SCPH-70011 a watchdog's restart has since come back by itself
-  twice, and stuck once at "Starting"; for that the loader now shuts a bay it finds on
-  down before the driver loads, which is not yet tried on a console.
+  when that happened. A restart could also stop inside the driver's load, at "Starting"; for
+  that the loader shuts a bay it finds on down before the driver loads, and the driver
+  powers it on. With both, four watchdog restarts of four came back on an SCPH-70011.
 - **`reboot` shuts the network adapter down first.** A restart through the ROM leaves the
   adapter running, and on an SCPH-70011 the ps2mcp started next then failed to load its
   network drivers, three times of three, needing the reset button. With the adapter shut
   down by its driver's own call first, the card's ps2mcp answered again 13 s after a
-  `reboot`. It isn't the whole cure: a game started after that had no network, and the
-  restart after it failed as before. On that console a restart through the ROM is not yet
-  to be relied on. It needs this build on the console: an older one starts the
+  `reboot`. It wasn't the whole cure: a restart nothing had shut the adapter down for failed
+  as before, which the entry above is for, and which needs this build to be the one the
+  console starts by itself. It needs this build on the console: an older one starts the
   game as before, with no watch, and `start_game` says so.
 - **The mock can be beside a game.** `start_game` works against `--target mock`: the mock
   goes, and what comes back says `mode=game` and does what a console does there, down to

@@ -1139,8 +1139,20 @@ own registers in the IOP, the ones the first module has always read there, as
 `Dev9CardStop` writes them, and nothing of the adapter's. `bay` in the identity says
 `shut down` when it did. It costs two seconds at a start that found the adapter running
 and well, as after `update-console`. In the emulator, through an update: `chip 30 power
-05, shut down; dev9 1.0 s; after power 05 rev 11 addr good`. **Not yet tried on the
-console.**
+05, shut down; dev9 1.0 s; after power 05 rev 11 addr good`.
+
+On the SCPH-70011 the same night: sent with `update-console` it said `chip 32 power 05,
+shut down; dev9 1.0 s; after power 05 rev 13 addr good`, so the bay's own registers may be
+written before the driver there. Then on the card, **four watchdog restarts of four came
+back by themselves**, each with no host, a watch of 60 s, and ps2mcp answering 86 to 112 s
+after the game was asked for; each said the same `power 05, shut down ... addr good`, and
+each ran a program afterwards. In all four the console answered no ping while the game
+ran, the case that had stuck twice. Nothing began again, and with the bay always powered
+on by the driver nothing should need to; the second start stays as it is for an adapter
+that still doesn't answer.
+
+Why the network beside the game came up in some of the day's runs and not in these is
+still open.
 
 The card was put back to 1.3.0 by starting 1.3.0 from ps2link, which the owner had started
 by hand. **A build that changes how ps2mcp starts shouldn't go on a card before it has
