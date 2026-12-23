@@ -1092,6 +1092,22 @@ static void reboot(void) {
 // console is started again from its ROM, to whatever it starts by itself. One hello ends
 // the watch for good: a host that leaves after it, or a game that restarts the IOP, is
 // nothing to start a console again for.
+//
+// What the part knew when the watch ran out goes with the restart, for the loader started
+// next to say (`watch` in the identity): nothing of the EE's memory outlasts a start through
+// the ROM, and of the registers tried on an SCPH-70011 only the DMA controller's stall
+// address did (docs/games.md). So it's left there, in the 31 bits that has: a mark, the
+// state, the module being loaded, how many times all were, whether ps2mcp.irx shut the bay
+// down and whether it ever asked the part anything, the game's drivers refused, and the
+// seconds in the state.
+#define D_STADR (*(volatile u32 *)0x1000E060)
+static void leave_word(void) {
+    u32 seconds = (ticks - since) / 60;
+    D_STADR = 0xA7u << 23 | (state & 15) << 19 | (module & 7) << 16 | (loads < 3 ? loads : 3) << 14 |
+              (IOP_FLAGS & FLAG_LEFT ? 1u : 0) << 13 | (answered ? 1u : 0) << 12 |
+              (refusals() < 15 ? refusals() : 15) << 8 | (seconds < 255 ? seconds : 255);
+}
+
 static void watch_for_a_host(void) {
     if (!watch_fields || host_met) {
         return;
@@ -1111,6 +1127,10 @@ static void watch_for_a_host(void) {
         leaving_since = ticks;
     } else if (leaving_since && ((IOP_FLAGS & FLAG_LEFT) || ticks - leaving_since >= LEAVE)) {
         say(IOP_FLAGS & FLAG_LEFT ? "stay: the bay is shut down\n" : "stay: nothing shut the bay down\n");
+        leave_word();
+        say("stay: left for the next start: ");
+        say_number(D_STADR);
+        say("\n");
         reboot();
     }
 }

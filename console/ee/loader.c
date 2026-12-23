@@ -2175,9 +2175,27 @@ static void bay_show(const char *failed, unsigned int before, unsigned int after
     printf("ps2mcp: the bay %s\n", line);
 }
 
+// What the part that stays beside a game left when its watch for a host ran out and it
+// started the console again (console/game/stay.c, leave_word): the one word that outlasts
+// that, in the DMA controller's stall address. Taken once, and the register cleared.
+#define D_STADR (*(volatile unsigned int *)0x1000E060)
+static int watch_said(char *to) {
+    static const char *const states[] = {"waiting",        "binding memory", "binding loader",  "asking memory",
+                                         "loading",        "freeing",        "serving",         "gave up",
+                                         "asking handler", "settling",       "asking to leave", "taking back"};
+    const unsigned int word = D_STADR;
+    if (word >> 23 != 0xA7)
+        return 0;
+    D_STADR = 0;
+    return sprintf(to, "%s, module %u, loads %u, %u s, bay %s, asked %s, refused %u",
+                   (word >> 19 & 15) < 12 ? states[word >> 19 & 15] : "?", word >> 16 & 7, word >> 14 & 3, word & 255,
+                   word >> 13 & 1 ? "shut" : "not shut", word >> 12 & 1 ? "yes" : "no", word >> 8 & 15);
+}
+
 static int load_modules(void) {
-    char arguments[256];
+    char arguments[256], watch[96];
     int length = 0, failed = 0, i;
+    const int watched = watch_said(watch);
 
     for (i = 0; i < 3; i++) {
         strcpy(arguments + length, addresses[i]);
@@ -2222,6 +2240,11 @@ static int load_modules(void) {
                 if (again)
                     bay += sprintf(bay, "; again");
                 length = bay + 1 - arguments;
+                // And what a watch that ran out before this start left, if one did
+                if (watched && length + watched + 1 <= 250) {
+                    strcpy(arguments + length, watch);
+                    length += watched + 1;
+                }
             }
             this_failed =
                 load(modules[i].name, modules[i].module, *modules[i].size, last ? length : 0, last ? arguments : NULL);

@@ -1170,6 +1170,25 @@ above, where they rest on the bay alone, are less than they look. What the part 
 the watch's end (which module it was loading, and what each returned) is what's wanted,
 and nothing carries it past the restart yet.
 
+**What outlasts a restart through the ROM, and the word left in it.** On the SCPH-70011,
+written through ps2mcp as it idles and read after a `reboot`: sixteen bytes of the EE's
+memory at 0x00090080 came back zeros, as those at 0x01000000 and 0x01800000 had; timer 0's
+and timer 1's compare and hold registers came back as a start leaves them, and so did the
+DMA controller's ring buffer's size and offset. **Its stall address (D_STADR, 0x1000E060)
+kept what was written**, and before that held 0x5DFABF30, which nothing had written: the
+ROM doesn't touch it. (Project Emotion read it as 0 whatever was written, and now keeps
+it.)
+
+So the part leaves one word there when its watch runs out: a mark, its state, the module
+it was loading, how many times all six had loaded, whether ps2mcp.irx shut the bay down
+when asked, whether it had ever asked the part for anything, the game's drivers refused,
+and the seconds in the state. The loader started next takes it, clears the register, and
+gives it once as `watch` in the identity; `scripts/watchdog-test` prints it, reading the
+register itself when the console's own ps2mcp is too old to. In the emulator, Tekken 5
+with 40 s given: `serving, module 0, loads 1, 19 s, bay shut, asked no, refused 0`. Not
+yet tried on the console. One earlier try at a record, in the EE's memory, ended once at a
+black screen for a reason not found; this writes one hardware register and nothing else.
+
 ### A driver for both stacks, kept for if it's wanted
 
 *Decided 2026-12-18: not now.* A game with Sony's network stack could keep its network

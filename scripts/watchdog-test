@@ -13,17 +13,30 @@
 # (docs/games.md), which is another matter than the watchdog's. PING=<seconds between>
 # pings the console through the wait, for looking into that.
 #
-# What says how the start beside the game went is `bay` in the identity afterwards, on a
-# console with an expansion bay: "power 00" is a bay that ps2mcp beside the game was there
-# to shut down before the restart, and "power 05, shut down" one that the loader found
-# still on.
+# What says how the start beside the game went is `watch` in the identity afterwards: what
+# the part beside the game was doing when the time ran out, which module it was loading,
+# and whether ps2mcp.irx was there to shut the bay down. A console whose own ps2mcp is
+# older than the one that started the game doesn't say it, and the word the part left is
+# then read from where it leaves it, the DMA controller's stall address.
 here=$(cd "$(dirname "$0")/.." && pwd)
 python=$here/.venv/bin/python
 [ -x "$python" ] || python=python3
 exec "$python" - "$@" <<'PY'
-import asyncio, os, subprocess, sys, time
+import asyncio, os, struct, subprocess, sys, time
 from ps2mcp import protocol as p
 from ps2mcp.session import Session
+
+STATES = ("waiting", "binding memory", "binding loader", "asking memory", "loading", "freeing", "serving",
+          "gave up", "asking handler", "settling", "asking to leave", "taking back")
+
+def said(word):
+    """The word the part leaves at its watch's end, in the loader's words (watch_said)."""
+    if word >> 23 != 0xA7:
+        return None
+    state = word >> 19 & 15
+    return (f"{STATES[state] if state < 12 else '?'}, module {word >> 16 & 7}, loads {word >> 14 & 3}, "
+            f"{word & 255} s, bay {'shut' if word >> 13 & 1 else 'not shut'}, "
+            f"asked {'yes' if word >> 12 & 1 else 'no'}, refused {word >> 8 & 15}")
 
 async def main():
     if len(sys.argv) < 2:
@@ -62,6 +75,11 @@ async def main():
         identity = session.identity
         print(f"watchdog-test: [{since():5.1f} s] back: {identity.get('stub')}, "
               f"mode {identity.get('mode', 'ordinary')}, bay: {identity.get('bay')}")
+        watch = identity.get("watch")
+        if not watch and not identity.get("mode"):
+            watch = said(struct.unpack("<I", await session.read(p.Space.EE, 0x1000E060, 4, 1))[0])
+            watch = watch and watch + " (read from the register)"
+        print(f"watchdog-test: the watch ended: {watch or 'nothing was left'}")
         await session.close()
         sys.exit(1 if identity.get("mode") else 0)
     sys.exit("watchdog-test: nothing answered in 240 s: the console wants its button")

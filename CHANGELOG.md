@@ -6,6 +6,12 @@
   game with a watchdog, stays away, and says whether the console came back by itself.
   Nothing is sent while it waits: the test this was made from pinged the console, which
   on an SCPH-70011 was itself what stopped ps2mcp from coming up beside the game.
+- **A watchdog's restart says what it was restarting from.** The part beside a game leaves
+  one word when its watch runs out: its state, the module it was loading, and whether
+  ps2mcp's module was there to shut the bay down. The loader started next gives it once as
+  `watch` in the identity `status` shows. Nothing of the EE's memory outlasts a start
+  through the ROM; on an SCPH-70011 the DMA controller's stall address register does, and
+  that's where the word goes.
 
 ## 1.3.1
 
