@@ -1188,6 +1188,33 @@ were all runs with no host, and the four tries of the cure all had one. So the c
 untried in the one case that fails, and what a waiting host changes isn't known. (The
 `reboot` from beside the game on 1.3.0 didn't come back, as 1.3.0's hadn't before.)
 
+**It's the pings.** Two more runs with no host, on the build with the bay shut down before
+the game. With the test's ping every three seconds: no ping answered while the game ran,
+and after the watchdog's restart the bay was found on, so ps2mcp's module beside the game
+hadn't been there to shut it down. With nothing sent at all for 100 s: after the restart
+the bay was found **off**, so the module was there, was asked, and shut it down. One run
+of the second kind, against nine of eleven failed of the first and nine of nine good with
+a host retrying its connection.
+
+So what stops ps2mcp from coming up beside a game on this console is the test's own
+traffic while the drivers start: a ping a second or so to an address nothing answers at is
+mostly the PC's ARP requests, broadcast about once a second without a gap, where a host
+retrying a connection leaves gaps of seconds. Which driver it stops, and how, isn't
+known: the same traffic runs through the same drivers' start under the loader after each
+watchdog restart, and they come up. Nothing in ps2mcp's own network piece treats a ping
+and a connection's first segment differently enough to show it by reading.
+
+What that leaves of the day's findings on a game's network:
+
+- Shutting the bay down before a game is started isn't shown to help or to hurt. It's
+  kept, as the same rule the loader now follows for itself.
+- Released 1.3.0 stays beside a game from a card. Nothing found says otherwise.
+- The watchdog was made for a game ps2mcp can't stay beside, and here it brought the
+  console back from a failure the test caused, every time since the loader shuts the bay
+  down first.
+- A network with steady broadcast traffic of its own might do what the pings did. Not
+  tried, and worth trying before the watchdog is called dependable on any network.
+
 Two ways of having the part say why were tried and dropped on the way. A record left in
 the EE's memory before the watchdog's restart: memory doesn't outlive a start through the
 ROM here (a pattern written at 0x01000000 and 0x01800000 read as zeros after a `reboot`),

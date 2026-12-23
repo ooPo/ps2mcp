@@ -27,9 +27,8 @@
   that the loader shuts a bay it finds on down before the driver loads, and the driver
   powers it on. With both, four watchdog restarts of four came back on an SCPH-70011.
 - **The bay is shut down before a game is started**, so the driver loaded beside the game
-  powers the adapter on itself. On an SCPH-70011 a game asked for from a ps2mcp that had
-  just powered the adapter on, as one started from a card has, never had its network come
-  up beside it. With this it did, four times of four, three of them straight from the card.
+  powers the adapter on itself, as the loader's own now does. Not shown to change anything
+  a user would see.
 - **`reboot` shuts the network adapter down first.** A restart through the ROM leaves the
   adapter running, and on an SCPH-70011 the ps2mcp started next then failed to load its
   network drivers, three times of three, needing the reset button. With the adapter shut
