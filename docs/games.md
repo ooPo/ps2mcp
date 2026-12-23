@@ -1145,6 +1145,14 @@ build before the quiet start showed it in none of four, and no start with a host
 has. It isn't one bad run. Whether it's the quiet start's doing is the next thing to ask,
 by the same test on the build before it, turn about.
 
+Begun, and not got far. Four more of 1.3.1 first (the older build's sending had failed
+unnoticed): the bay on after three. So four of ten starts of 1.3.1 with nothing sent came
+up, by that sign. Then the build before the quiet start, sent with `update-console`, and
+the game asked for the same way: **nothing answered again, not in 240 s, not a ping, until
+the reset button.** It's the first restart that didn't come back since the loader began
+shutting the bay down before its driver, of forty-odd, and what the screen showed wasn't
+noted. The comparison isn't made.
+
 ### A driver for both stacks, kept for if it's wanted
 
 *Decided 2026-12-18: not now.* A game with Sony's network stack could keep its network
