@@ -157,8 +157,6 @@ static const char *const names[] = {"waiting",
 u32 stay_starts; // Programs started through the way in (entry.S)
 static u32 starts_seen, up_at, fresh, left;
 static u32 leaving_since;
-static u32 iop_restarts, gave_up_in, gave_up_at;
-static const char *gave_up_why = "";
 static u32 watch_fields, host_met; // The watch for a host: the fields it's given, and whether one has come
 static u32 ticks, sum_at_first, modules_at_first, state, since, answered, loads, module, module_at, flag_was,
     flag_since;
@@ -414,7 +412,6 @@ static void give_up(const char *why) {
         say_number(is);
         say("\n");
     }
-    gave_up_in = state, gave_up_at = module, gave_up_why = why;
     state = GAVE_UP;
 }
 
@@ -1095,44 +1092,6 @@ static void reboot(void) {
 // console is started again from its ROM, to whatever it starts by itself. One hello ends
 // the watch for good: a host that leaves after it, or a game that restarts the IOP, is
 // nothing to start a console again for.
-// How the part was when the watch ran out, left in the EE's memory for whoever asks the
-// console after it has started again: a start through the ROM doesn't clear the memory, and
-// a console with nothing to read the serial port on has no other way to say why no host
-// was met. Twenty-four words at four places, since what the console starts next may load
-// over some: 'Left', the fields counted, the state and module of the loading, the loads
-// done, when the IOP was last seen to come up and the state's own start, the times the IOP
-// was restarted under the part, the programs started, where the handler given is, four
-// bits (the handler answers loads, it can, the IOP was seen to come up, a driver is left
-// with it), the link's flags from the IOP, the state and module it gave up in, the last
-// answers to a load and to a request for memory, when the IOP's flag last changed, the
-// refusals counted, sixteen letters of why it gave up, the modules there are, and 'Left'
-// with every bit turned. The game is ended in the same call, so its memory is nobody's.
-static void leave_word(void) {
-    static const u32 places[] = {0x01F00000, 0x01800000, 0x01000000, 0x00C00000};
-    u32 record[24];
-    record[0] = 0x7466654C;
-    record[1] = ticks, record[2] = state, record[3] = module, record[4] = loads, record[5] = up_at;
-    record[6] = since, record[7] = iop_restarts, record[8] = stay_starts, record[9] = handler_given;
-    record[10] = answers_six | can_answer_six << 1 | fresh << 2 | (left ? 8u : 0u);
-    record[11] = IOP_FLAGS, record[12] = gave_up_in, record[13] = gave_up_at;
-    record[14] = (u32)ANSWER(loaded), record[15] = (u32)ANSWER(given), record[16] = flag_since;
-    record[17] = refusals();
-    for (u32 i = 0; i < 4; ++i) {
-        record[18 + i] = 0;
-    }
-    for (u32 i = 0; i < 16 && gave_up_why[i]; ++i) {
-        record[18 + i / 4] |= (u32)(u8)gave_up_why[i] << (8 * (i % 4));
-    }
-    record[22] = ((const struct Table *)TABLE)->count;
-    record[23] = ~record[0];
-    for (u32 place = 0; place < 4; ++place) {
-        volatile u32 *const out = PAST_CACHE(places[place]);
-        for (u32 i = 0; i < 24; ++i) {
-            out[i] = record[i];
-        }
-    }
-}
-
 static void watch_for_a_host(void) {
     if (!watch_fields || host_met) {
         return;
@@ -1152,7 +1111,6 @@ static void watch_for_a_host(void) {
         leaving_since = ticks;
     } else if (leaving_since && ((IOP_FLAGS & FLAG_LEFT) || ticks - leaving_since >= LEAVE)) {
         say(IOP_FLAGS & FLAG_LEFT ? "stay: the bay is shut down\n" : "stay: nothing shut the bay down\n");
-        leave_word();
         reboot();
     }
 }
@@ -1234,7 +1192,6 @@ int stay_tick(int cause) {
     if (!flag && ticks - flag_since < NO_FLAG) {
         if (state != WAITING) {
             say("stay: the IOP is restarted\n");
-            ++iop_restarts;
         }
         state = WAITING, since = ticks, up_at = ticks;
         module = 0, handler_given = 0, answers_six = 0, left = 0; // Nothing of ours is on a new IOP
