@@ -1132,6 +1132,13 @@ On the 23rd, as 1.3.1 from the card: the game asked for with a host waiting answ
 beside it in 32 s, 382,720 bytes of the IOP free, its reads right, and `reboot` had the
 console back in 18 s.
 
+And one run of `scripts/watchdog-test` the same day, 1.3.1 from the card, no host and
+nothing sent: the console was back by itself 101 s after the asking, and **the bay was
+found on**, `power 05, shut down`. By that sign ps2mcp's module wasn't there beside the
+game, on a network nothing was asking the console on, which is the first such start of
+fifteen. One run: it may be the fault above showing without the pings, or something of the
+quiet start's, or the bay's sign being wrong the other way. Not yet looked into.
+
 ### A driver for both stacks, kept for if it's wanted
 
 *Decided 2026-12-18: not now.* A game with Sony's network stack could keep its network
