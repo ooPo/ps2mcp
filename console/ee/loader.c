@@ -1960,6 +1960,8 @@ static __attribute__((unused)) int hand_over(int argc, char *argv[], int control
 // game restarts the IOP. What's left is the part that stays, under where programs load,
 // which has the game's IOP load ps2mcp.irx's build for a game once the game has settled.
 // The host connects again then, to the same address, and finds less: HELLO says what.
+static unsigned int bay_ask(void *module, unsigned int size);
+
 static __attribute__((unused)) int start_game(int argc, char *argv[], int control) {
     static int record[2] __attribute__((aligned(64)));
     static const char *game_addresses[3];
@@ -1987,6 +1989,10 @@ static __attribute__((unused)) int start_game(int argc, char *argv[], int contro
     // Half a second, for the answer to leave before the game resets the IOP.
     for (since = ee_count(); ee_count() - since < 147456000;) {
     }
+    // The bay is shut down by its driver, so the driver loaded beside the game powers the
+    // adapter on itself, as this loader's does: on an SCPH-70011 a driver that took over an
+    // adapter another had just powered on never got the network up beside the game.
+    bay_ask(baystop_irx, size_baystop_irx);
     DIntr();
     ee_kmode_enter();
     watch_bits = 0;

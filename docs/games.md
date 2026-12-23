@@ -1151,8 +1151,32 @@ ran, the case that had stuck twice. Nothing began again, and with the bay always
 on by the driver nothing should need to; the second start stays as it is for an adapter
 that still doesn't answer.
 
-Why the network beside the game came up in some of the day's runs and not in these is
-still open.
+**Why the network beside the game came up in some runs and not in others.** Sorted by one
+thing, every start of a game on this console, the 18th's included, falls on one side: the
+ps2mcp that started the game had either found the adapter running and taken it over (the
+network beside the game came up five times of six), or had powered the adapter on itself
+(never, of eight). The second is every start straight from the card's ps2mcp, since a
+console come up from its button has the bay off, and every start after the loader began
+shutting the bay down; the first is a start after `update-console` as the loader used to
+be, which is how every trial before today's had gone. So 1.3.0 started from a card and
+asked for a game at once most likely doesn't get its network up beside it on this console.
+In the runs that failed the part was being called, since the watchdog ran out in it, and
+ps2mcp's module beside the game was not, since nothing shut the bay down when asked.
+
+What it is about an adapter with one driver's worth of use since its power that the next
+driver can't take over isn't known. But the driver beside the game needn't take it over:
+the loader now has the bay shut down, by the driver's own call, before it starts a game,
+and the driver loaded beside the game finds the bay off and powers the adapter on, as the
+loader's own now always does. One try on the console, from memory, in the history that
+had failed every time (`update-console`, the bay shut down and powered on by the loader,
+then the game): **ps2mcp answered from beside the game 34 s after the asking**, 382,976
+bytes of the IOP free, five reads right, and `reboot` brought the console back in 15 s.
+
+Two ways of having the part say why were tried and dropped on the way. A record left in
+the EE's memory before the watchdog's restart: memory doesn't outlive a start through the
+ROM here (a pattern written at 0x01000000 and 0x01800000 read as zeros after a `reboot`),
+nor the button; and the one run with the record's writing in the part ended at a black
+screen with nothing answering, for a reason not found.
 
 The card was put back to 1.3.0 by starting 1.3.0 from ps2link, which the owner had started
 by hand. **A build that changes how ps2mcp starts shouldn't go on a card before it has
