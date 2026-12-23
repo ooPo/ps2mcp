@@ -5,9 +5,11 @@
 //   card_copy sum <file>           a file's length and a sum of its bytes
 //   card_copy copy <from> <to>     the file read whole, written, closed, read back and compared
 //   card_copy mkdir <folder>       a folder made, for a rehearsal's empty card
+//   card_copy remove <file> <sum>  the file removed, if its sum is the one given
 //
 // A copy never writes over a file it hasn't first read whole into memory, and says at each
-// step what it's about to do. It exits with 0 if what was asked was done and found right.
+// step what it's about to do. A file is removed only when the sum given with it, as sum
+// printed it, is that of the bytes it holds. It exits with 0 if what was asked was done and found right.
 
 #include <dirent.h>
 #include <fcntl.h>
@@ -63,10 +65,29 @@ static int list(const char *folder) {
     return 0;
 }
 
+// Whether a file's folder has its name among its entries
+static int listed(const char *file) {
+    static char folder[400];
+    const char *name = strrchr(file, '/');
+    DIR *dir;
+    struct dirent *entry;
+    int found = 0;
+    if (!name || (size_t)(name - file) >= sizeof(folder))
+        return 1;
+    memcpy(folder, file, name - file);
+    folder[name - file] = 0;
+    if (!(dir = opendir(folder)))
+        return 1;
+    while ((entry = readdir(dir)))
+        found |= !strcmp(entry->d_name, name + 1);
+    closedir(dir);
+    return found;
+}
+
 int main(int argc, char *argv[]) {
     setbuf(stdout, NULL);
     if (argc < 3) {
-        printf("card_copy: list <folder>, sum <file>, or copy <from> <to>\n");
+        printf("card_copy: list <folder>, sum <file>, copy <from> <to>, or remove <file> <sum>\n");
         return 100;
     }
     // The card's modules, if a card isn't reached yet
@@ -93,6 +114,29 @@ int main(int argc, char *argv[]) {
         return 2;
     if (!strcmp(argv[1], "sum"))
         return 0;
+    if (!strcmp(argv[1], "remove")) {
+        char is[16];
+        snprintf(is, sizeof(is), "%08x", sum_of(bytes, length));
+        if (argc < 4 || strcmp(argv[3], is)) {
+            printf("card_copy: NOT removed: the sum given isn't the file's\n");
+            return 6;
+        }
+        // The ROM's file module goes on from removing a file to making a folder of its
+        // name: one is there after, empty, and is taken away again. PS2SDK has a patch
+        // for the module, which this does without
+        int gone = unlink(argv[2]);
+        printf("card_copy: %s removed: %d\n", argv[2], gone);
+        struct stat left;
+        if (gone >= 0 && stat(argv[2], &left) == 0 && S_ISDIR(left.st_mode))
+            printf("card_copy: a folder of its name was left, and removed: %d\n", gone = rmdir(argv[2]));
+        // The card's module still answers for a name that's gone, so it's the folder's
+        // own list that says whether it is
+        if (gone >= 0 && listed(argv[2])) {
+            printf("card_copy: FAILED: something of that name is still there\n");
+            return 8;
+        }
+        return gone < 0 ? 7 : 0;
+    }
     if (strcmp(argv[1], "copy") || argc < 4)
         return 100;
     printf("card_copy: writing %d bytes to %s\n", length, argv[3]);
