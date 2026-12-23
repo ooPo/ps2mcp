@@ -1139,6 +1139,12 @@ game, on a network nothing was asking the console on, which is the first such st
 fifteen. One run: it may be the fault above showing without the pings, or something of the
 quiet start's, or the bay's sign being wrong the other way. Not yet looked into.
 
+Five more the same way: the bay found on after two, off after three. So three of six
+starts of 1.3.1 with nothing sent show the sign of a module that wasn't there, where the
+build before the quiet start showed it in none of four, and no start with a host waiting
+has. It isn't one bad run. Whether it's the quiet start's doing is the next thing to ask,
+by the same test on the build before it, turn about.
+
 ### A driver for both stacks, kept for if it's wanted
 
 *Decided 2026-12-18: not now.* A game with Sony's network stack could keep its network
