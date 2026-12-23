@@ -1100,6 +1100,16 @@ On the SCPH-70011 since, from memory only: the build starts when sent with
 reboot which shuts the adapter down first has come back. The start-over itself is still
 not tried there: it needs this build to be what the card starts.
 
+Then with the build on the card (1.3.0 kept beside it as `ps2mcp-130.elf`): it starts from
+the card after the reset button, the bay off; and **a watch of 60 s with no host, on the
+disc's game, ended with ps2mcp answering again 98 s after the game was asked for**, in
+ordinary mode, the build from the card, nobody touching the console. That is the restart
+that failed twice earlier in the day. Whether the loader had to begin again isn't known:
+the row that says so is only on the screen when a module fails, and nobody was reading
+what it printed. In that run the console answered no ping from 7 s until the restart, so
+the network beside the game never came up, as in the day's sixth try and unlike its second
+and third; that is its own question, and open.
+
 The card was put back to 1.3.0 by starting 1.3.0 from ps2link, which the owner had started
 by hand. **A build that changes how ps2mcp starts shouldn't go on a card before it has
 started on that console from ps2link or `update-console`**, and a backup on a card wants
