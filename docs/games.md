@@ -1075,6 +1075,25 @@ the adapter while the bay was off; the second didn't, and hung the same. Which i
 stops the console isn't known, and the module is taken out again. The rows that say what
 was found stay.
 
+**Why it hung, as far as reading can say.** The three hangs have one thing in common, and
+it isn't the shutting down, which in two of them never ran: the module read the adapter's
+revision **before the bay's driver had loaded**. The module that reads the same register
+after the driver never hung, not even with the adapter answering ones. The first thing
+PS2SDK's driver does, before any read of the adapter, is write three registers of the
+IOP's bus controller (0x1F801418, 141C and 1420), which say how the bay's part of the bus
+is to be driven. With those as an IOP started afresh leaves them, a read of the adapter's
+addresses most likely ends in a bus error on the IOP, which stops it with nothing shown.
+That is an inference from the order of things, not a measurement: nothing has read those
+three registers on the console, and Project Emotion answers the read whatever they hold.
+
+So the cure is now made without touching the adapter ahead of its driver. The driver is
+loaded; the module that asks after it finds the bay on and the revision all ones or zeros;
+a third module has the driver shut the bay down with its own `Dev9CardStop`; and the
+loader starts the IOP afresh and loads everything again, once, where the driver finds the
+bay off and powers it on. The "Bay" row says `again` when that happened. In the emulator,
+forced, the second start loads every module and ps2mcp listens. **Not yet tried on the
+console**, and when it is, from memory first.
+
 The card was put back to 1.3.0 by starting 1.3.0 from ps2link, which the owner had started
 by hand. **A build that changes how ps2mcp starts shouldn't go on a card before it has
 started on that console from ps2link or `update-console`**, and a backup on a card wants

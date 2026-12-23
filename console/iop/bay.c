@@ -17,20 +17,29 @@
 // one whose sum is right, 1 the adapter's EEPROM answered with an error, 2 the driver's test
 // of the Ethernet chip failed all eight times, 3 the address is all zeros, 4 its sum is wrong.
 //
+// A third, built with -DSTOP, is for a bay its driver took as running whose adapter answers
+// every read with ones, as an SCPH-70011 started again through its ROM was found
+// (docs/games.md, 2026-12-22). It asks the driver to shut the bay down, with the driver's
+// own Dev9CardStop, and the loader then starts the IOP afresh, where the driver finds the
+// bay off and powers it on. Nothing here touches the adapter before the driver has: a
+// module that read it first stopped that console dead.
+//
 // The registers' places and meanings are from PS2SDK's public headers (dev9regs.h,
 // speedregs.h) and its driver's source.
 
 #include <irx.h>
 #include <loadcore.h>
-#ifdef AFTER
+#if defined(AFTER) || defined(STOP)
 #include <dev9.h>
 #endif
 
 #define BAY(offset) (*(volatile unsigned short *)(0xbf801460 + (offset)))
 #define ADAPTER(offset) (*(volatile unsigned short *)(0xb0000000 + (offset)))
 
-#ifdef AFTER
+#if defined(AFTER)
 IRX_ID("bayafter", 1, 0);
+#elif defined(STOP)
+IRX_ID("baystop", 1, 0);
 #else
 IRX_ID("baybefore", 1, 0);
 #endif
@@ -39,7 +48,10 @@ int _start(int argc, char *argv[]) {
     unsigned int says;
     (void)argc;
     (void)argv;
-#ifdef AFTER
+#if defined(STOP)
+    Dev9CardStop();
+    says = 1;
+#elif defined(AFTER)
     unsigned short address[4] = {0, 0, 0, 0};
     unsigned int how = 0;
     const int got = SpdGetEthernetID(address);
