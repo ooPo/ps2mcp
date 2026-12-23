@@ -1189,6 +1189,16 @@ with 40 s given: `serving, module 0, loads 1, 19 s, bay shut, asked no, refused 
 yet tried on the console. One earlier try at a record, in the EE's memory, ended once at a
 black screen for a reason not found; this writes one hardware register and nothing else.
 
+On the console it works: six starts with the build sent by `update-console` before each,
+no host and nothing sent, and after each restart the register said `serving, module 0,
+loads 1, 32 s, bay shut, asked no, refused 0`. All six modules were loaded 28 s into the
+watch every time, ps2mcp.irx shut the bay down when asked, and the bay was found off by
+the loader after, so there the bay's sign and the word agree. **Six of six**, where 1.3.1
+started from the card had the bay on after six of ten: the same code beside the game but
+for the word. What differs is how the ps2mcp that started the game was itself started,
+sent over the link or from the card after a restart. The starts from the card can't say
+their word until the card's ps2mcp is one that leaves it.
+
 ### A driver for both stacks, kept for if it's wanted
 
 *Decided 2026-12-18: not now.* A game with Sony's network stack could keep its network
