@@ -1249,6 +1249,16 @@ request for the console's address and the answer to that, and frames merely arri
 more starts in the same hour on the card's own build, pinged, both came up: twelve of
 twenty-four in all with pings, fourteen of fourteen without.
 
+**Mostly it's what the console sends back.** A build whose network piece sends no frame at
+all beside a game (again a line changed for the trial, not kept), sent before each of
+twelve starts with no host and the pings running: eleven came up, by the bay found off
+after, and one didn't. Against twelve of twenty-four for the piece as it is, under the
+same pings. So what a ping's traffic brings out of the piece, the answer to the request
+for its address first of all, is most of it; and since a piece that came up went on
+answering pings for half a minute with no harm, it's an answer sent early, as the drivers
+and ps2mcp's module are still starting, that does it. The one failure of twelve says
+there's something besides, or that a bay found on isn't always a module that wasn't there.
+
 Two ways of having the part say why were tried and dropped on the way. A record left in
 the EE's memory before the watchdog's restart: memory doesn't outlive a start through the
 ROM here (a pattern written at 0x01000000 and 0x01800000 read as zeros after a `reboot`),
