@@ -356,8 +356,18 @@ def inside(name, seconds, image, launch, reboot=0, watchdog=0, absent=False):
     time.sleep(1)
     for command in (["ip", "addr", "replace", OURS + "/24", "dev", "tap0"], ["ip", "link", "set", "tap0", "up"]):
         subprocess.run(command, check=True)
+    # PING=<seconds between> pings the console's address for the whole run, as a host that
+    # watches for it does: on an SCPH-70011 ps2mcp then often didn't come up beside the game
+    pinger = None
+    if os.environ.get("PING"):
+        with open(ROOT / f"build/gamestay/ping-{name}.log", "w") as pings:
+            pinger = subprocess.Popen(
+                ["ping", "-D", "-i", os.environ["PING"], "-W", "1", THEIRS], stdout=pings, stderr=subprocess.STDOUT
+            )
     said = asyncio.run(ask(emulator, image, launch, reboot, watchdog, absent))
     emulator.wait()
+    if pinger:
+        pinger.terminate()
     lines = log.read_text(errors="replace").splitlines()
     if os.environ.get("KEEP_LOG"):
         (ROOT / f"build/gamestay/kept-{name}.log").write_text("\n".join(lines))

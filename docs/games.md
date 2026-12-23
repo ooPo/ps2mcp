@@ -1236,6 +1236,19 @@ aren't steady either. What a ping, or the request for the address that goes befo
 catches the drivers doing isn't known. It's a thing to look for in the emulator, where a
 ping can be sent at a chosen moment and the IOP's printing read.
 
+**The emulator doesn't show it.** `scripts/game-net` pings the console's address through a
+run when `PING` is set to the seconds between. Tekken 5 at five a second, and this
+console's disc and BIOS at five a second, one a second and one every three: ps2mcp came up
+beside the game all four times, answered the pings, and shut the bay down at the watchdog.
+
+**Nor is it the answer to a ping.** A build whose network piece ignores pings (a line
+changed for the trial, not kept) was sent to the console before each of four starts with
+no host and the pings running: three came up, by the bay found off after, and the fourth
+didn't. So a ping needn't be answered to do it. What's left of what the pings bring is the
+request for the console's address and the answer to that, and frames merely arriving. Two
+more starts in the same hour on the card's own build, pinged, both came up: twelve of
+twenty-four in all with pings, fourteen of fourteen without.
+
 Two ways of having the part say why were tried and dropped on the way. A record left in
 the EE's memory before the watchdog's restart: memory doesn't outlive a start through the
 ROM here (a pattern written at 0x01000000 and 0x01800000 read as zeros after a `reboot`),
