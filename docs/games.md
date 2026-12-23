@@ -1218,6 +1218,24 @@ What that leaves of the day's findings on a game's network:
   waiting answered from beside it in 34 s as ever. So it's traffic for the console's own
   address that does it, a request for its address or a ping to it, not broadcasts as such.
 
+**The count at the end of it** (2026-12-23, ten more starts, the nine of them in three
+rounds of three kinds, unattended, the console back by itself after each):
+
+| While the game started | ps2mcp came up beside the game |
+|---|---|
+| Nothing sent to the console's address: a host waiting (9), with broadcasts for another address (1), or no host at all (4) | 14 of 14 |
+| The console's address pinged every three seconds, a host waiting | 3 of 4 |
+| The same, no host | 4 of 14 |
+
+So it's the pings, with a host or without, and by chance each time: seven of eighteen
+came up. A host waiting doesn't save it, and one of those four was the first time the
+watchdog brought back a console whose host was waiting for it: `start_game` said
+"restarted without the game" 110 s after the asking. The nine failures in eleven earlier
+in the day and the two in three of the last rounds are the same kind of run, so the odds
+aren't steady either. What a ping, or the request for the address that goes before it,
+catches the drivers doing isn't known. It's a thing to look for in the emulator, where a
+ping can be sent at a chosen moment and the IOP's printing read.
+
 Two ways of having the part say why were tried and dropped on the way. A record left in
 the EE's memory before the watchdog's restart: memory doesn't outlive a start through the
 ROM here (a pattern written at 0x01000000 and 0x01800000 read as zeros after a `reboot`),
