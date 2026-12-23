@@ -1,5 +1,12 @@
 # Changelog
 
+## Not released yet
+
+- **`scripts/watchdog-test`**, for those who change ps2mcp: asks a console for its disc's
+  game with a watchdog, stays away, and says whether the console came back by itself.
+  Nothing is sent while it waits: the test this was made from pinged the console, which
+  on an SCPH-70011 was itself what stopped ps2mcp from coming up beside the game.
+
 ## 1.3.1
 
 The console is got back from a game, and from a game ps2mcp couldn't stay beside, with

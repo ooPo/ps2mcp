@@ -1,0 +1,70 @@
+#!/bin/sh
+# watchdog-test <address> [seconds]: asks a console running ps2mcp for the game on its disc
+# with a watchdog, stays away, and says whether the console came back by itself.
+#
+# It's the case the watchdog is for, a game no host comes to: the game is asked for with the
+# seconds given (60 unless told), nothing at all is sent to the console until well after
+# them, and then ps2mcp is looked for until four minutes are up. It ends a game and starts
+# the console again from its ROM, so it's for a console that starts ps2mcp by itself, with
+# a disc in it.
+#
+# Nothing is sent while it waits on purpose. On an SCPH-70011 a ping every few seconds as
+# the game started was enough to leave ps2mcp not there beside the game half the time
+# (docs/games.md), which is another matter than the watchdog's. PING=<seconds between>
+# pings the console through the wait, for looking into that.
+#
+# What says how the start beside the game went is `bay` in the identity afterwards, on a
+# console with an expansion bay: "power 00" is a bay that ps2mcp beside the game was there
+# to shut down before the restart, and "power 05, shut down" one that the loader found
+# still on.
+here=$(cd "$(dirname "$0")/.." && pwd)
+python=$here/.venv/bin/python
+[ -x "$python" ] || python=python3
+exec "$python" - "$@" <<'PY'
+import asyncio, os, subprocess, sys, time
+from ps2mcp import protocol as p
+from ps2mcp.session import Session
+
+async def main():
+    if len(sys.argv) < 2:
+        sys.exit("usage: watchdog-test <address> [seconds]")
+    address, seconds = sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 60
+    every = float(os.environ.get("PING") or 0)
+    session = Session(address, ".", None)
+    await session.ensure()
+    identity = session.identity
+    print(f"watchdog-test: {identity.get('stub')} on {identity.get('model')}, bay: {identity.get('bay')}")
+    if identity.get("mode") or session.program["state"] != "idle" or not session.supports(p.Cap.WATCHDOG):
+        sys.exit("watchdog-test: it's beside a game, busy, or has no watchdog: nothing asked")
+    session.game_grace = 0
+    started = time.monotonic()
+    since = lambda: time.monotonic() - started
+    seen = await session.start_game(wait=0, watchdog=seconds)
+    print(f"watchdog-test: asked for the game; the console took {seen['watchdog']} s; "
+          + (f"pinging every {every:g} s" if every else "nothing is sent") + f" for {seconds + 40} s", flush=True)
+    answered = None
+    while since() < seconds + 40:
+        if not every:
+            await asyncio.sleep(1)
+            continue
+        now = subprocess.run(["ping", "-c", "1", "-W", "1", address], capture_output=True).returncode == 0
+        if now != answered:
+            print(f"watchdog-test: [{since():5.1f} s] " + ("a ping answered" if now else "no answer to a ping"), flush=True)
+            answered = now
+        await asyncio.sleep(every)
+    while since() < 240:
+        session = Session(address, ".", None)
+        try:
+            await asyncio.wait_for(session.ensure(), 5)
+        except Exception:
+            await asyncio.sleep(2)
+            continue
+        identity = session.identity
+        print(f"watchdog-test: [{since():5.1f} s] back: {identity.get('stub')}, "
+              f"mode {identity.get('mode', 'ordinary')}, bay: {identity.get('bay')}")
+        await session.close()
+        sys.exit(1 if identity.get("mode") else 0)
+    sys.exit("watchdog-test: nothing answered in 240 s: the console wants its button")
+
+asyncio.run(main())
+PY
