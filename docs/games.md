@@ -1212,8 +1212,11 @@ What that leaves of the day's findings on a game's network:
 - The watchdog was made for a game ps2mcp can't stay beside, and here it brought the
   console back from a failure the test caused, every time since the loader shuts the bay
   down first.
-- A network with steady broadcast traffic of its own might do what the pings did. Not
-  tried, and worth trying before the watchdog is called dependable on any network.
+- A network with steady broadcast traffic of its own doesn't do what the pings did, the
+  once it was tried: with the PC asking once a second for an address nobody has (a
+  broadcast ARP request each time, for the whole run), a game asked for with a host
+  waiting answered from beside it in 34 s as ever. So it's traffic for the console's own
+  address that does it, a request for its address or a ping to it, not broadcasts as such.
 
 Two ways of having the part say why were tried and dropped on the way. A record left in
 the EE's memory before the watchdog's restart: memory doesn't outlive a start through the
