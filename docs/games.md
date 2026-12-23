@@ -1259,6 +1259,18 @@ answering pings for half a minute with no harm, it's an answer sent early, as th
 and ps2mcp's module are still starting, that does it. The one failure of twelve says
 there's something besides, or that a bay found on isn't always a module that wasn't there.
 
+**So the piece now keeps quiet at its start.** It sends nothing, and drops what comes,
+until three seconds after ps2mcp's module has given it the address; then it announces
+itself and answers as before. A host's request for the address and its connection are
+asked again, so the cost is those seconds. Twelve starts with it, no host, the pings
+running, the build sent before each: ten answered pings half a minute in, the last ten
+running; one (the first) didn't come up; and one was found with the bay off after and yet
+had answered no ping, a module there and a network that wasn't, which is a kind of
+failure the bay alone can't tell from a start that worked, and which the eleven of twelve
+above may hide one of. Ten of twelve against twelve of twenty-four is better and isn't
+proof, the odds having wandered as they have; it's kept as costing little. What an early
+answer runs into is still not known.
+
 Two ways of having the part say why were tried and dropped on the way. A record left in
 the EE's memory before the watchdog's restart: memory doesn't outlive a start through the
 ROM here (a pattern written at 0x01000000 and 0x01800000 read as zeros after a `reboot`),

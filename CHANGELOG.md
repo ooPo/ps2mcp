@@ -52,6 +52,11 @@
 - **`card_copy.elf`**, a test program: lists a memory card's folders and copies a file to
   it, read back and compared. It put 1.3.0 on the card an SCPH-70011 starts ps2mcp from,
   over the link, with the file that was there copied beside it first.
+- **Beside a game the network keeps quiet for its first three seconds.** On an SCPH-70011,
+  something pinging the console as a game started left ps2mcp not there beside the game
+  about half the time, and the watchdog brought the console back. With the quiet start,
+  ten of twelve such starts came up. Why an early answer does it isn't known. A network
+  nothing else is asking the console on never showed it.
 
 ## 1.3.0
 

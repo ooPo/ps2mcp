@@ -28,7 +28,17 @@
 
 IRX_ID("ps2mcp_net", 1, 0);
 
-enum { FRAMES = 3, FRAME_ROOM = 1536, TICK = 50, FREE = 0, FILLING = 1, CAME = 2, LISTENER = 1, CONNECTION = 2 };
+enum {
+    FRAMES = 3,
+    FRAME_ROOM = 1536,
+    TICK = 50,
+    QUIET = 3000,
+    FREE = 0,
+    FILLING = 1,
+    CAME = 2,
+    LISTENER = 1,
+    CONNECTION = 2
+};
 
 extern struct irx_export_table _exp_ps2ip;
 
@@ -43,6 +53,12 @@ static int accepted; // The connection has been given out by lwip_accept
 static unsigned char mac[6], address[4] = {192, 168, 0, 10}, netmask[4] = {255, 255, 255, 0},
                              gateway[4] = {192, 168, 0, 1};
 static unsigned short port;
+// Nothing is sent, and what comes is dropped, until three seconds after ps2mcp.irx has given
+// the address: on an SCPH-70011 an answer sent while the drivers and ps2mcp.irx were still
+// starting, to a host already asking for the address, left ps2mcp not there beside the game
+// half the time, and a piece that sent nothing came up eleven times of twelve
+// (docs/games.md, 2026-12-23). What a host sends in those seconds it sends again.
+static volatile unsigned quiet = 1, speaks_at;
 
 static int semaphore(int initial) {
     iop_sema_t sema;
@@ -130,6 +146,9 @@ unsigned char *net_frame_to_send(void) {
 
 void net_send(unsigned char *frame, unsigned length) {
     int state;
+    if (quiet) {
+        return;
+    }
     for (; length < 60; ++length) { // The least a frame is
         frame[length] = 0;
     }
@@ -163,6 +182,11 @@ static void worker(void *unused) {
             who();
             net_announce();
         }
+        if (quiet && speaks_at && (int)(ticks - speaks_at) >= 0) {
+            quiet = 0;
+            who();
+            net_announce();
+        }
         for (;;) { // The frames that came, in the order they came
             int i, first = -1;
             for (i = 0; i < FRAMES; ++i) {
@@ -173,7 +197,9 @@ static void worker(void *unused) {
             if (first < 0) {
                 break;
             }
-            net_frame(in_frames[first], in_length[first]);
+            if (!quiet) {
+                net_frame(in_frames[first], in_length[first]);
+            }
             in_state[first] = FREE;
         }
         net_time(ticks * TICK);
@@ -337,6 +363,10 @@ int ps2ip_setconfig(const struct Config *config) {
         address[i] = config->address[i], netmask[i] = config->netmask[i], gateway[i] = config->gateway[i];
     }
     who();
+    if (quiet && !speaks_at) {
+        speaks_at = ticks + QUIET / TICK;
+        speaks_at += !speaks_at; // 0 is for not yet given
+    }
     net_announce();
     SignalSema(lock);
     return 1;
