@@ -1206,6 +1206,10 @@ on after. So it isn't how the ps2mcp that started the game was started, and no s
 failed yet with the word there to say how. The fault comes and goes by the hour, as the
 pings' count did, and the word is on the card for when it comes again.
 
+Six more the same evening with a ping every three seconds, to provoke it: all six came
+up, a ping answered 33 or 37 s after the asking and the same word after. Eighteen of
+eighteen that evening, pinged or not.
+
 ### A driver for both stacks, kept for if it's wanted
 
 *Decided 2026-12-18: not now.* A game with Sony's network stack could keep its network
