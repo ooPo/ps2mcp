@@ -1094,6 +1094,12 @@ bay off and powers it on. The "Bay" row says `again` when that happened. In the 
 forced, the second start loads every module and ps2mcp listens. **Not yet tried on the
 console**, and when it is, from memory first.
 
+On the SCPH-70011 since, from memory only: the build starts when sent with
+`update-console` (the bay on and the adapter answering, so nothing was begun again), and a
+`reboot` from it came back in 13 s on the card's 1.3.0, the second time of two that a
+reboot which shuts the adapter down first has come back. The start-over itself is still
+not tried there: it needs this build to be what the card starts.
+
 The card was put back to 1.3.0 by starting 1.3.0 from ps2link, which the owner had started
 by hand. **A build that changes how ps2mcp starts shouldn't go on a card before it has
 started on that console from ps2link or `update-console`**, and a backup on a card wants
