@@ -300,11 +300,11 @@ idle SCPH-70011 its control register read 0x10000184, started, in chain mode. ps
 already uses this to hand the EE a request. The transfer is the hardware's, addresses are
 physical, and the kernel's own memory is as reachable as a program's. So the IOP can put
 code on the EE and can write over the kernel's exception and interrupt vectors, and the
-next interrupt the EE takes then runs what the IOP put there: a restart. That reaches a
-program that has taken the vectors, one that has written over the loader, and one that
-started another program, for as long as the EE takes any interrupt at all and hasn't
-turned the channel off. One transfer is certain; whether a second can follow when nothing
-on the EE arms the channel again isn't, so everything has to go in the one.
+next interrupt the EE takes from memory then runs what the IOP put there: a restart. That
+reaches a program that has taken the vectors, one that has written over the loader, and one
+that started another program, for as long as the EE takes any interrupt at all and hasn't
+turned the channel off. More than one transfer can follow: ps2mcp's own requests to the EE
+go this way one after another, none asking the EE for an interrupt.
 
 **It can't reach a program with interrupts off for good,** that way. Nothing makes the EE
 leave the loop it's in, and writing over the loop's own instructions does nothing while
@@ -313,11 +313,55 @@ they're in the EE's cache. Only the power cycle reaches that.
 **It can raise an interrupt on the EE,** the SBUS's, which PS2SDK has calls for on both
 sides. It adds nothing to the above: the vertical blank comes sixty times a second anyway.
 
+### Shown in an emulator, 2026-12-24
+
+Two test pieces, built with the rest into `build/console/tests`:
+
+- `vector_test.elf`, for the EE: puts a few instructions of its own at the common and
+  interrupt vectors, which put down whatever interrupt is asking and return, and never
+  ends, interrupts on. With `busy` it runs through 64 KB of code between interrupts; without,
+  it spins in a few instructions.
+- `restart_iop.irx`, for the IOP: stays, waits the seconds it's given, shuts the bay down,
+  writes 76 bytes over each of the EE's five vectors in one transfer of 0x280 bytes to
+  address 0 (the IOP's flags put down, a wait for the new IOP's, a jump to the ROM: what the
+  loader's own reboot does), and a tenth of a second later starts the IOP again with
+  modload's ReBootStart.
+
+In Project Emotion under BIOS 2.00, ps2mcp 1.3.1 with its network, four runs:
+
+| Run | What happened |
+|---|---|
+| `vector_test` alone | `stop` timed out, `reset` was taken and did nothing, `status` went on saying "running": class G, as on a console |
+| `restart_iop 25`, then `vector_test` | The same until the 25 s were up; then the IOP started again, the EE's ROM started and asked the IOP to start once more, and the console came to its browser |
+| The same with `vector_test busy` | The same |
+| ps2mcp's own `reboot`, from idle | The IOP's same two starts, and the same browser, by the same last files opened |
+
+So the route's mechanics hold: the transfer lands with none of the kernel's handlers
+running, an interrupt runs what was written, and what follows is a restart no different
+from `reboot`'s. The emulator has no memory card to start ps2mcp from, so both end at the
+browser; on a console that starts ps2mcp by itself, that's where ps2mcp would come from.
+
+**What the emulator can't show, and a console has to: the EE's caches.** The transfer
+writes memory. The EE runs its interrupt vector from its instruction cache, where the line
+was put when the vector was last fetched, and nothing tells the cache that memory changed
+under it. A vector that runs sixty times a second stays cached until two other lines that
+share its place push it out (the cache is 16 KB, two-way: code 8 KB apart shares a place).
+A program that runs through more code than that between interrupts pushes it out all the
+time; one that spins in a few instructions never does, and for that one the write would
+change nothing, the same as interrupts off for good. Project Emotion's caches keep which
+lines are held, for timing, and not their bytes, so there the new vector ran at once in
+both runs. `vector_test`'s two ways of spending its time are for asking a console exactly
+this.
+
+That trial on a console is a hang by design: `vector_test` leaves it needing its button
+unless the restart works, and the spinning one is expected not to. Not done, and to be
+asked for first.
+
 So, for the table of what stays outside:
 
 | | The IOP alone |
 |---|---|
-| G, the vectors taken, the loader written over, another program started | **Most likely can**, by writing the EE's memory. To be shown in an emulator first, then on a console |
+| G, the vectors taken, the loader written over, another program started | **Can, in an emulator**, by writing the EE's memory. On a console only once the vector's line has left the EE's cache: likely for a program that's busy, not for one in a small loop. To be tried |
 | G, interrupts off for good | **Only by a power cycle**, on a console whose controller can wake it, at the costs above |
 | H, a game that never calls the part | As the first row, if the loader has left the IOP something that counts |
 | E, the IOP dead | Not the IOP's to do. The EE's, and it can |

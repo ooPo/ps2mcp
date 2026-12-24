@@ -2,6 +2,12 @@
 
 ## Not released yet
 
+- **`docs/failures.md`**, a proposal and nothing built: the ways a console has stopped
+  answering, sorted by what was gone, and what ps2mcp should promise about them. With it
+  two test pieces, `vector_test.elf` and `restart_iop.irx`: a program that takes the
+  kernel's exception vectors, which ps2mcp doesn't survive, and a module that restarts the
+  console from the IOP alone by writing over them. Shown in an emulator; not for a console
+  yet, where the first leaves it needing its button.
 - **`scripts/watchdog-test`**, for those who change ps2mcp: asks a console for its disc's
   game with a watchdog, stays away, and says whether the console came back by itself.
   Nothing is sent while it waits: the test this was made from pinged the console, which
