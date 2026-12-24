@@ -283,8 +283,10 @@ something to do on a console.
 **It can turn the console off, and on a later console have it turn itself on again.**
 Two commands the same source does send: power off (S command 0x0F), and, on a drive
 controller of version 5.0 or later, a time to wake at (0x21, read back by 0x22). The
-SCPH-70011's controller is 6.0 and answered 0x22 on 2026-12-17 with no time set; the
-SCPH-30001's is 2.4 and has neither wake command. Power off with a wake a few seconds on
+SCPH-70011's controller gives its version as `01 06 00` and the SCPH-30001's as
+`01 02 04`. If that source's test of 5.0 reads the second byte as the major version, which
+it wasn't read far enough to say, the first has the wake commands and the second hasn't.
+Neither console has been sent either command. Power off with a wake a few seconds on
 would be a true power cycle, which needs nothing of the EE at all, so it would reach even
 a program with interrupts off for good, and class E from the other side if the EE could
 ask it. Against it: it writes a time into the drive's controller that outlasts the power,
