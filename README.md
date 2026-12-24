@@ -297,6 +297,7 @@ of them:
 | `console/iop/bay.c` | Four modules of a few instructions: two say how the expansion bay and its adapter are, for the loader to show and `status` to give, and two shut the bay down, before its driver loads and through it |
 | `console/net/` | `mcpnet.irx`, the network for a game's IOP: one TCP connection listened for, and no more |
 | `docs/games.md`, `docs/game-iop.md` | How a game is stayed beside, what was tried and what came of it; what ten games leave free on their IOP |
+| `docs/failures.md` | A proposal, not built: the ways a console has stopped answering, sorted by what was gone, and what ps2mcp should promise about them |
 | `console/tests/card_copy.c` | Lists a memory card's folders, copies one file to it, read back and compared, and removes one given the sum of its bytes: how a new `ps2mcp.elf` is put on the card a console starts it from, over the link |
 | `console/tests/` | Small programs that exit, crash, hang, read a file, write to the display, read the controller, use the FPU and VU0, touch hardware registers, print the registers a program starts with and wait to be debugged, to try the tools with |
 | `scripts/build-console`, `scripts/ps2dev` | Build the console's side in the pinned toolchain image |
