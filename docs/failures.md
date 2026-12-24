@@ -245,8 +245,8 @@ given, and the second is everything else.
 | | Why |
 |---|---|
 | **J: both processors stopped** | No software is left to act |
-| **G, when the program keeps interrupts off and never ends** | The EE's part can't run. The IOP's module is well and knows; whether the IOP can start the console again by itself isn't known, and is the first thing the design has to find out. If it can't, this stays outside |
-| **G, when the program has written over ps2mcp's part** | Nothing of ps2mcp is left on the EE to be reached. Outside for the same reason, unless the IOP can act alone |
+| **G, when the program keeps interrupts off and never ends** | The EE's part can't run, and the IOP can't make it. Only a power cycle asked of the drive's controller would reach it, on a console that can wake itself ([below](#whether-the-iop-can-act-alone)) |
+| **G, when the program has written over ps2mcp's part** | Most likely not outside after all: the IOP can put it back ([below](#whether-the-iop-can-act-alone)). Outside until that's shown |
 | **I: a console that doesn't start ps2mcp by itself** | The promise is for one that does |
 | **H, a game that never calls the part** | Nothing of ps2mcp ever ran beside it. The loader could start the count before it hands over; whether anything can act on it after is the same question as G's |
 | **A program that breaks the console in a way that outlasts a restart** | Not known to exist, and not ruled out |
@@ -265,15 +265,73 @@ the console that can press its button. That's a decision of its own, below.
 | The game starts that leave nothing | C, D or H | The watch, since 1.3.1 | The same way back, and a `status` after that says which it was |
 | The three not placed | ? | The button, and nothing learned | Whatever they were, a word after |
 
+## Whether the IOP can act alone
+
+*Looked into, 2026-12-24.* The question the table above turns on: with the EE's part gone
+(class G) and ps2mcp's module on the IOP still answering, can the IOP get the console back
+by itself? From public sources and one read of an idle SCPH-70011; nothing here has been
+tried.
+
+**There's no reset to ask for.** The console's restart, as ps2mcp does it, is all
+software on the EE: the IOP told to start again, and a jump to the ROM. PS2SDK's public
+source for the drive's module (`iop/cdvd/cdvdman`) sends no command that restarts the
+console. Its header says a console can be "reset using the front panel button, the remote,
+or the SCMD", so the drive's controller can do it and some command asks it to, but which
+isn't in that source or in ps2tek, and guessing at the controller's commands isn't
+something to do on a console.
+
+**It can turn the console off, and on a later console have it turn itself on again.**
+Two commands the same source does send: power off (S command 0x0F), and, on a drive
+controller of version 5.0 or later, a time to wake at (0x21, read back by 0x22). The
+SCPH-70011's controller is 6.0 and answered 0x22 on 2026-12-17 with no time set; the
+SCPH-30001's is 2.4 and has neither wake command. Power off with a wake a few seconds on
+would be a true power cycle, which needs nothing of the EE at all, so it would reach even
+a program with interrupts off for good, and class E from the other side if the EE could
+ask it. Against it: it writes a time into the drive's controller that outlasts the power,
+so a console could turn itself on later if it's left set; whether the wake comes within
+seconds, or only to the minute, isn't known; a power cut is rougher on a memory card
+mid-write than a restart; and it's one model's. Not tried.
+
+**It can write the EE's memory with no code of the EE's running.** The IOP's transfers to
+the EE say where on the EE they go, and the EE's channel for them is left armed: on the
+idle SCPH-70011 its control register read 0x10000184, started, in chain mode. ps2mcp
+already uses this to hand the EE a request. The transfer is the hardware's, addresses are
+physical, and the kernel's own memory is as reachable as a program's. So the IOP can put
+code on the EE and can write over the kernel's exception and interrupt vectors, and the
+next interrupt the EE takes then runs what the IOP put there: a restart. That reaches a
+program that has taken the vectors, one that has written over the loader, and one that
+started another program, for as long as the EE takes any interrupt at all and hasn't
+turned the channel off. One transfer is certain; whether a second can follow when nothing
+on the EE arms the channel again isn't, so everything has to go in the one.
+
+**It can't reach a program with interrupts off for good,** that way. Nothing makes the EE
+leave the loop it's in, and writing over the loop's own instructions does nothing while
+they're in the EE's cache. Only the power cycle reaches that.
+
+**It can raise an interrupt on the EE,** the SBUS's, which PS2SDK has calls for on both
+sides. It adds nothing to the above: the vertical blank comes sixty times a second anyway.
+
+So, for the table of what stays outside:
+
+| | The IOP alone |
+|---|---|
+| G, the vectors taken, the loader written over, another program started | **Most likely can**, by writing the EE's memory. To be shown in an emulator first, then on a console |
+| G, interrupts off for good | **Only by a power cycle**, on a console whose controller can wake it, at the costs above |
+| H, a game that never calls the part | As the first row, if the loader has left the IOP something that counts |
+| E, the IOP dead | Not the IOP's to do. The EE's, and it can |
+
 ## To be decided before the design
 
 1. **How strong.** The promise as written, or a weaker one that's cheaper: say what
    happened (3) and tell busy from gone (5), and leave the ways back as they are.
    *Suggested:* as written; the saying is the cheaper half and the more useful one, so it
    goes first.
-2. **Hardware.** Whether something outside the console that presses its button is wanted
-   for what's left outside. *Suggested:* not yet; decide once the software's reach is
-   known, since the answer to "can the IOP restart the console alone" settles most of it.
+2. **Hardware, and the power cycle.** What software can't reach is one thing now: a
+   program with interrupts off for good (and both processors stopped, which nothing
+   reaches). Two ways to it: something outside the console that presses its button, or the
+   drive's controller turning the console off and on, which writes a wake time into it.
+   *Suggested:* neither yet. Build what the two processors can do for each other first,
+   and see how often what's left comes up.
 3. **The times.** 20 seconds of silence, 60 to be back. *Suggested:* as given, and each a
    number the host can set.
 4. **On by default, or asked for.** Whether a console watches itself always, or only when
