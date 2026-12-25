@@ -29,6 +29,7 @@ class Type(enum.IntEnum):
     HELLO = 0x0001
     PING = 0x0002
     RESET = 0x0003
+    QUIET = 0x0004
     # Memory.
     READ = 0x0101
     WRITE = 0x0102
@@ -90,6 +91,7 @@ class Cap(enum.IntFlag):
     REBOOT = 1 << 17  # RESET's mode 1: the target started again from its ROM
     GAME = 1 << 18  # RUN's flag for a game started with ps2mcp beside it
     WATCHDOG = 1 << 19  # and its second argument: the seconds a host is given to say hello beside the game
+    QUIET = 1 << 20  # QUIET: the target watches itself, and can be told a silence is coming
 
 
 RESET_REBOOT = 1  # RESET's mode: the whole target from its ROM, ps2mcp gone with it

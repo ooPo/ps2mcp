@@ -29,6 +29,7 @@ enum {
     P2MC_HELLO = 0x0001,
     P2MC_PING = 0x0002,
     P2MC_RESET = 0x0003,
+    P2MC_QUIET = 0x0004,
     P2MC_READ = 0x0101,
     P2MC_WRITE = 0x0102,
     P2MC_RUN = 0x0201,
@@ -84,6 +85,7 @@ enum {
 #define P2MC_CAP_REBOOT (1 << 17)
 #define P2MC_CAP_GAME (1 << 18)
 #define P2MC_CAP_WATCHDOG (1 << 19)
+#define P2MC_CAP_QUIET (1 << 20)
 
 // RESET's modes.
 #define P2MC_RESET_STUB 0

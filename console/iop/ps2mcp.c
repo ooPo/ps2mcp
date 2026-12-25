@@ -468,7 +468,8 @@ static iop_device_t host_device = {"host", IOP_DT_FS, 1, "the host's files", &ho
 #define FLAG_RESET 0x200
 #define FLAG_REBOOT 0x800
 #define FLAG_REQUEST 0x400
-#define FLAG_HOST 0x1000 // beside a game: a host has said hello, for the part's watch on that
+#define FLAG_HOST 0x1000 // a host has said hello: for the part's watch on that beside a game, and the resident's count
+#define FLAG_BEAT 0x8000 // the beat, once a second, that says this module's threads are being run
 
 struct ended {
     int record, kind, code;
@@ -562,6 +563,12 @@ static char watch[96];
 static const char last[1] = ""; // not carried beside a game, whose IOP has little room
 #else
 static char last[160];
+#endif
+
+#ifdef GAME
+#define beat_text() ""
+#else
+static const char *beat_text(void);
 #endif
 
 static void console_gather(void) {
@@ -736,6 +743,7 @@ static volatile unsigned int ee_done[4] __attribute__((aligned(16)));
 #define EE_DISPLAY 4  // the answer is the display's registers as the program has written them
 #define EE_DEBUG 5    // the debugger's: the memory header's address is what to do, its count an argument
 #define EE_CAPTURE 3  // the data is the rectangle of the GS's memory wanted; the answer is where it was put
+#define EE_QUIET 6    // the memory header's count is the seconds of silence to let be
 #define EE_SEQUENCE 2 // the data is a SEQUENCE's payload, and the answer's a body whatever the status
 
 static int failed_body; // how much of reply.body goes with a status that isn't OK
@@ -1350,32 +1358,34 @@ static int answer(int type, int length) {
         // Beside a game the EE's side is the part that stays, which reads and writes memory
         // and does nothing else yet
 #ifdef GAME
-        words[2] = (ee_memory ? P2MC_CAP_MEMORY_EE | P2MC_CAP_DEBUG | P2MC_CAP_REBOOT : 0) | P2MC_CAP_PAD |
-                   P2MC_CAP_MEMORY_IOP | P2MC_CAP_LIVE |
+        words[2] =
+            (ee_memory ? P2MC_CAP_MEMORY_EE | P2MC_CAP_DEBUG | P2MC_CAP_REBOOT : 0) | P2MC_CAP_PAD |
+            P2MC_CAP_MEMORY_IOP | P2MC_CAP_LIVE |
 #else
-        words[2] = (ee_memory ? P2MC_CAP_MEMORY_EE | P2MC_CAP_SEQUENCE | P2MC_CAP_CALL | P2MC_CAP_SCREENSHOT |
-                                    P2MC_CAP_DISPLAY | P2MC_CAP_DEBUG
-                              : 0) |
-                   P2MC_CAP_PAD | P2MC_CAP_MEMORY_IOP | P2MC_CAP_LIVE |
+        words[2] =
+            (ee_memory ? P2MC_CAP_MEMORY_EE | P2MC_CAP_SEQUENCE | P2MC_CAP_CALL | P2MC_CAP_SCREENSHOT |
+                             P2MC_CAP_DISPLAY | P2MC_CAP_DEBUG
+                       : 0) |
+            P2MC_CAP_PAD | P2MC_CAP_MEMORY_IOP | P2MC_CAP_LIVE |
 #endif
 #ifndef GAME
-                   P2MC_CAP_RUN_IOP | P2MC_CAP_RUN_EE | P2MC_CAP_HOST_FILES |
+            P2MC_CAP_RUN_IOP | P2MC_CAP_RUN_EE | P2MC_CAP_HOST_FILES |
 #endif
-                   P2MC_CAP_RESET |
-                   (ee_buffer ? P2MC_CAP_HAND_OVER | P2MC_CAP_REBOOT | P2MC_CAP_GAME | P2MC_CAP_WATCHDOG : 0) |
-                   (sequence_clock ? P2MC_CAP_SEQUENCE_IOP : 0);
+            P2MC_CAP_RESET |
+            (ee_buffer ? P2MC_CAP_HAND_OVER | P2MC_CAP_REBOOT | P2MC_CAP_GAME | P2MC_CAP_WATCHDOG | P2MC_CAP_QUIET
+                       : 0) |
+            (sequence_clock ? P2MC_CAP_SEQUENCE_IOP : 0);
         words[3] = 0;
-#ifdef GAME
-        // The part that stays starts the console again if no host comes in the time it was
-        // given: one has
+        // The part that stays beside a game starts the console again if no host comes in the
+        // time it was given, and the loader's resident counts what it does by itself with no
+        // host between: one has come
         sceSifSetSMFlag(FLAG_HOST);
-#endif
         console_gather();
         return 16 + sprintf((char *)reply.body + 16,
                             "stub=ps2mcp " VERSION "\niop_prid=0x%08x\niop_ram=%u\nmax_payload=%u\n"
                             "model=%s\nromver=%s\ndrive_controller=%d.%d.%d\n"
                             "ee_prid=0x%08x\nee_fcr0=0x%08x\ngs_revision=0x%02x\ngs_id=0x%02x\n"
-                            "iop_free=%u\niop_free_piece=%u\n%s%s%s%s%s%s%s%s%s%s"
+                            "iop_free=%u\niop_free_piece=%u\n%s%s%s%s%s%s%s%s%s%s%s"
 #ifdef GAME
                             "mode=game\n" // beside a game, with what the part that stays does of the EE's side
 #endif
@@ -1389,8 +1399,22 @@ static int answer(int type, int length) {
                             ee_buffer && !ee_idle ? "program=running\n" : "",
 #endif
                             bay[0] ? "bay=" : "", bay, bay[0] ? "\n" : "", watch[0] ? "watch=" : "", watch,
-                            watch[0] ? "\n" : "", last[0] ? "last=" : "", last, last[0] ? "\n" : "");
+                            watch[0] ? "\n" : "", last[0] ? "last=" : "", last, last[0] ? "\n" : "", beat_text());
     }
+#ifndef GAME
+    case P2MC_QUIET: {
+        // A silence is coming, and the resident on the EE, which watches for this module's
+        // beat, is told how long to let it be
+        struct p2mc_memory memory;
+        int result;
+        if (length < 4)
+            return P2MC_BAD_REQUEST;
+        memset(&memory, 0, sizeof(memory));
+        memcpy(&memory.count, request, 4);
+        result = ee_ask(EE_QUIET, &memory, NULL, 0, NULL, 2);
+        return result < 0 ? result : 0;
+    }
+#endif
     case P2MC_PING:
         if (length > (int)sizeof(reply.body))
             return P2MC_BAD_REQUEST;
@@ -1690,6 +1714,41 @@ static void watcher(void *unused) {
     }
 }
 
+#ifndef GAME
+// The beat: a bit of SMFLG raised once a second, for the resident on the EE to see that this
+// module's threads are being run (console/ee/loader.c). At a priority just under the
+// listener's, so that it's kept waiting whenever the listener would be. How late the latest
+// has been is kept, for the identity: what silences a console's ordinary work has.
+static unsigned int beat_late; // milliseconds past the second, the most so far
+static char beat_said[32];
+
+static void beater(void *unused) {
+    iop_sys_clock_t before, now;
+    u32 s, us;
+
+    (void)unused;
+    GetSystemTime(&before);
+    for (;;) {
+        sceSifSetSMFlag(FLAG_BEAT);
+        DelayThread(1000000);
+        GetSystemTime(&now);
+        before.lo = now.lo - before.lo;
+        before.hi = 0;
+        SysClock2USec(&before, &s, &us);
+        if (s && (s - 1) * 1000 + us / 1000 > beat_late)
+            beat_late = (s - 1) * 1000 + us / 1000;
+        before = now;
+    }
+}
+#endif
+
+#ifndef GAME
+static const char *beat_text(void) {
+    sprintf(beat_said, "beat_late=%u\n", beat_late);
+    return beat_said;
+}
+#endif
+
 static int start_thread(void (*entry)(void *), int priority, int stack) {
     iop_thread_t thread;
     int id;
@@ -1800,5 +1859,9 @@ int _start(int argc, char *argv[]) {
         start_thread(runner, 0x48, 0x4000) < 0 || start_thread(talker, 0x44, 0x1000) < 0 ||
         start_thread(watcher, 0x46, 0x1000) < 0)
         return MODULE_NO_RESIDENT_END;
+#ifndef GAME
+    if (start_thread(beater, 0x41, 0x800) < 0)
+        return MODULE_NO_RESIDENT_END;
+#endif
     return MODULE_RESIDENT_END;
 }

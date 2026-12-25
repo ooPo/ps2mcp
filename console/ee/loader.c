@@ -149,6 +149,41 @@ unsigned int program_entry KEPT = 0; // where program_shim goes on to
 unsigned int program_gp KEPT = 0;
 static char addresses[3][16] KEPT = {"192.168.0.10", "255.255.255.0", "192.168.0.1"};
 
+static volatile unsigned int fields KEPT = 0; // vertical blanks since the resident was there: for telling time by
+
+// What a restart that ps2mcp makes leaves for the loader started next to say (`last` in the
+// identity; docs/supervision.md): who noticed what, what was done about it, what was running,
+// and for how long things had been so. One word, in the DMA controller's stall address,
+// which a start through the ROM leaves alone on an SCPH-70011 where it clears the EE's
+// memory (docs/games.md). The part beside a game leaves its own there, with another mark
+// (console/game/stay.c). The register's low four bits are left alone: an SCPH-70011 gave back
+// a word left with 2 in them without it.
+#define D_STADR (*(volatile unsigned int *)0x1000E060)
+#define LAST_MARK 0xA6u
+enum { WHO_NO_BEAT, WHO_EE_SILENT, WHO_ADAPTER, WHO_HOST };
+enum { DONE_NOTHING, DONE_IOP_AFRESH, DONE_ROM, DONE_ROM_BY_IOP };
+enum { WAS_IDLE, WAS_PROGRAM, WAS_MODULE, WAS_GAME };
+static int self_starting KEPT = 0;  // a loader before this one found a word: the console comes back to ps2mcp
+static unsigned int steps KEPT = 0; // restarts made with nobody asking, in a row
+static void leave_last(unsigned int who, unsigned int done, unsigned int seconds) {
+    D_STADR = LAST_MARK << 23 | who << 21 | done << 19 | (program_running ? WAS_PROGRAM : WAS_IDLE) << 17 |
+              (self_starting ? 1u : 0) << 16 | (steps < 3 ? steps : 3) << 14 | (seconds < 255 ? seconds : 255) << 4;
+}
+
+// The beat (docs/supervision.md): ps2mcp's module on the IOP raises a bit of SMFLG once a
+// second, from a thread run when its listener would be. The resident puts it down and counts
+// vertical blanks since. None for the time allowed, and nobody can reach the console: the
+// IOP is starved, or dead, or a program started it again without ps2mcp's module. So the
+// loader is started as it first started, the IOP afresh, as a host's reset would have it,
+// with a word left to say so. Not before a first beat has been seen, not while a silence a
+// host agreed is running, and not a fourth time with no host's hello between.
+#define FLAG_BEAT 0x8000
+#define FLAG_HELLO 0x1000                          // a host has said hello to the module
+#define BEAT_ALLOWED (20 * 60)                     // vertical blanks
+static volatile unsigned int beat_seen KEPT = 0;   // one has been, since the IOP was last started
+static volatile unsigned int beat_at KEPT = 0;     // the vertical blank the last was put down at
+static volatile unsigned int quiet_until KEPT = 0; // the vertical blank a silence is agreed until
+static volatile unsigned int beat_off KEPT = 0;    // a host has said not to watch
 // How the last program ended: RECORD_ENDED as it's written to the module.
 //
 // A record is aligned to 64 bytes, as started_record is too. The C library's write sends what
@@ -1063,7 +1098,13 @@ static void serve_memory(void) {
         serve_sequence(request, reply);
     else if (request->write == 5)
         serve_debug(request, reply);
-    else if (request->write == 4) {
+    else if (request->write == 6) {
+        // A silence is coming: so many seconds from now, none to go back to the resident's
+        // own time, or all ones not to watch at all until the loader is next started afresh
+        beat_off = request->count == 0xffffffff;
+        quiet_until = fields + (beat_off ? 0 : request->count * 60);
+        reply->status = P2MC_OK;
+    } else if (request->write == 4) {
         // The display's registers as they've been written.
         memcpy(reply->data, &display, sizeof(display));
         reply->status = P2MC_OK;
@@ -1121,12 +1162,30 @@ static unsigned char stopper_stack[4096] KEPT __attribute__((aligned(16))) = {1}
 static volatile int selftest_countdown KEPT = 0;
 #endif
 
-static volatile unsigned int fields KEPT = 0; // vertical blanks since the resident was there: for telling time by
-
 static int on_vertical_blank(int cause) {
     unsigned int flags = SMFLG & (FLAG_STOP | FLAG_RESET | FLAG_REQUEST | FLAG_REBOOT);
     (void)cause;
     fields++;
+#ifndef SELFTEST
+    {
+        const unsigned int beats = SMFLG & (FLAG_BEAT | FLAG_HELLO);
+        if (beats)
+            SMFLG = beats;
+        if (beats & FLAG_HELLO)
+            steps = 0;
+        if (beats & FLAG_BEAT) {
+            beat_seen = 1;
+            beat_at = fields;
+        } else if (beat_seen && !beat_off && steps < 3 && fields - beat_at > BEAT_ALLOWED &&
+                   (int)(fields - quiet_until) > 0) {
+            beat_seen = 0;
+            steps++;
+            leave_last(WHO_NO_BEAT, DONE_IOP_AFRESH, (fields - beat_at) / 60);
+            debug_held = 0;
+            flags |= FLAG_RESET;
+        }
+    }
+#endif
     if (debug_held) { // the held program's own thread is watching, in debug_landing
         ExitHandler();
         return 0;
@@ -1201,25 +1260,6 @@ static __attribute__((unused)) void pads_close(unsigned int ports) {
 // though not for ever: a ROM whose IOP was left running was seen, in an emulator, to wait
 // on it and never start. Then, in kernel mode, to the processor's reset vector with Status
 // as a reset leaves it. On the SCPH-30001 it brought the console up as its button does.
-// What a restart that ps2mcp makes leaves for the loader started next to say (`last` in the
-// identity; docs/supervision.md): who noticed what, what was done about it, what was running,
-// and for how long things had been so. One word, in the DMA controller's stall address,
-// which a start through the ROM leaves alone on an SCPH-70011 where it clears the EE's
-// memory (docs/games.md). The part beside a game leaves its own there, with another mark
-// (console/game/stay.c). The register's low four bits are left alone: an SCPH-70011 gave back
-// a word left with 2 in them without it.
-#define D_STADR (*(volatile unsigned int *)0x1000E060)
-#define LAST_MARK 0xA6u
-enum { WHO_NO_BEAT, WHO_EE_SILENT, WHO_ADAPTER, WHO_HOST };
-enum { DONE_NOTHING, DONE_IOP_AFRESH, DONE_ROM, DONE_ROM_BY_IOP };
-enum { WAS_IDLE, WAS_PROGRAM, WAS_MODULE, WAS_GAME };
-static int self_starting KEPT = 0;  // a loader before this one found a word: the console comes back to ps2mcp
-static unsigned int steps KEPT = 0; // restarts made with nobody asking, in a row
-static void leave_last(unsigned int who, unsigned int done, unsigned int seconds) {
-    D_STADR = LAST_MARK << 23 | who << 21 | done << 19 | (program_running ? WAS_PROGRAM : WAS_IDLE) << 17 |
-              (self_starting ? 1u : 0) << 16 | (steps < 3 ? steps : 3) << 14 | (seconds < 255 ? seconds : 255) << 4;
-}
-
 static void reboot_console(void) {
     static unsigned int packet[32] __attribute__((aligned(64)));
     static const char how[] = "rom0:UDNL rom0:EELOADCNF";
@@ -2029,6 +2069,7 @@ static __attribute__((unused)) int start_game(int argc, char *argv[], int contro
     // A second argument is the seconds a host has to say hello beside the game, before the
     // part that stays has the console started again: without one a game ps2mcp couldn't
     // stay beside is a console nothing reaches until its button is pressed.
+    beat_seen = 0; // the game's IOP has a module of ps2mcp's that gives no beat
     game_watchdog = argc > 1 ? strtoul(argv[1], NULL, 10) : 0;
     if (game_watchdog)
         printf("ps2mcp: the console starts again if no host has said hello %u s into the game\n", game_watchdog);
@@ -2124,8 +2165,13 @@ static int read_card(void) {
 // The IOP started afresh, and what's needed to load modules into it from here.
 static void iop_afresh(void) {
     card_ready = 0;
+    beat_seen = 0; // no beat is looked for until the module that's about to be loaded gives one
+    beat_off = 0;
+    quiet_until = fields;
     while (!SifIopReset("", 0)) {
     }
+    // The IOP starts again when a thread of its own gets to the asking. One that's being
+    // kept from running for good doesn't, and this waits for ever (docs/supervision.md).
     while (!SifIopSync()) {
     }
     SifInitRpc(0);
@@ -2720,8 +2766,8 @@ int main(int argc, char *argv[]) {
     commands_taken();
     FlushCache(0); // nothing of exec_buffer is left in the cache to be written over the IOP's
 #ifndef SELFTEST
-    SMFLG = FLAG_STOP | FLAG_RESET | FLAG_REQUEST |
-            FLAG_REBOOT; // nothing asked of an earlier program is meant for this one
+    SMFLG = FLAG_STOP | FLAG_RESET | FLAG_REQUEST | FLAG_REBOOT |
+            FLAG_BEAT; // nothing asked of an earlier program is meant for this one
     // The resident is there before anything is asked of the IOP, which may not answer: a
     // padman asked to close a port, a module that doesn't load. Its thread comes before this
     // one, so RESET starts the loader afresh wherever this one is waiting.

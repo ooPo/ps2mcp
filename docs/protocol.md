@@ -95,6 +95,7 @@ revision of the hardware from another, and a line costs it a `sprintf`:
 | `max_payload` | The most payload the target takes or sends in a frame, if that's less than 16 MiB. The host splits what it reads and writes of memory to fit |
 | `watch` | What the part beside a game left when its watch for a host ran out and it started the console again, said once by the loader started next: `serving, module 0, loads 1, 19 s, bay shut, asked no, refused 0` is the part's state, the module it was loading (0 to 5, in the order they're loaded), how many times all six had been, the seconds in that state, whether ps2mcp.irx shut the bay down when asked, whether it had ever asked the part for anything, and how many of the game's own drivers were refused. Absent after any other start |
 | `last` | What the console last did by itself, or was asked to, that started it again, said by the loader started next until it's reset: `a host asked for it while the loader was idle; the console was started again from its ROM`. Who noticed what and for how long, what was running, what was done, and in brackets how many such there have been in a row with nobody asking. From the word a restart leaves ([supervision.md](supervision.md)); a watch beside a game that ran out gives one too, beside its `watch` |
+| `beat_late` | From a target that watches itself: the most milliseconds its sign to the EE, due every second, has been late since the stub was started. What the EE acts on is 20 seconds of none |
 | `bay` | How the loader found the expansion bay as it loaded the network's modules: `chip 30 power 00; dev9 1.0 s; after power 05 rev 11 addr good`, with `, shut down` after the power if the loader found the bay on and shut it down for the driver to power on, and `; again` at its end if the adapter didn't answer and the modules were loaded a second time. [games.md](games.md) has how to read it. Absent beside a game |
 | `mode` | `game` from a target that's beside a game it was asked to start, and able to do less. Otherwise absent |
 
@@ -122,6 +123,7 @@ A target may add others, and the host keeps them all.
 | 17 | REBOOT | RESET's mode 1: the target started again from its ROM |
 | 18 | GAME | RUN's flag for a game started with the target beside it |
 | 19 | WATCHDOG | With RUN's game flag, a second argument: the seconds a host is given to say hello beside the game |
+| 20 | QUIET | QUIET: the target watches itself, and can be told a silence is coming |
 
 ### PING (0x0002)
 
@@ -143,6 +145,15 @@ answers, and does what it can alone, which for either mode is a start from the R
 is starting again from its ROM whichever mode was asked for. If that couldn't be done either
 the answer is TIMEOUT, nothing has been changed that the host can see, the stub goes on
 answering, and the console needs its button.
+
+### QUIET (0x0004)
+
+From a target with the QUIET ability, which watches itself ([supervision.md](supervision.md)):
+a console's EE starts its IOP afresh, by itself, when the stub on the IOP has given no sign
+for 20 seconds. The payload is 32 bits, the seconds from now that a silence is to be let be:
+a host sends it before asking for something it knows will keep the IOP from answering. 0 goes
+back to the target's own 20 seconds, and all ones stops the watching until the target is next
+reset. TIMEOUT if the EE can't be told.
 
 ## Memory
 

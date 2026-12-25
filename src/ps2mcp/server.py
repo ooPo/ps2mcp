@@ -17,7 +17,6 @@ import functools
 import os
 import pathlib
 import struct
-import time
 import zlib
 from typing import Any
 
@@ -507,7 +506,8 @@ async def run(
     if folder:
         asked["folder"] = folder
     session.files.enter(folder)
-    session.quiet_until = time.monotonic() + quiet if quiet else 0.0
+    with explained("run"):
+        await session.quiet_for(quiet)
     runs = []
     for _ in range(count):
         with explained("run"):

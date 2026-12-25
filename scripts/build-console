@@ -53,6 +53,7 @@ iopfixup --rb --irx1 --allow-zero-text -o $out/mcpnet.irx $out/mcpnet.stripped.e
 bin2c $out/mcpnet.irx $out/mcpnet_irx.c mcpnet_irx
 mipsel-none-elf-size $out/ps2mcp.iop.elf $out/ps2mcp-game.iop.elf $out/mcpnet.iop.elf
 irx hello_iop console/tests/hello_iop.c console/tests/hello_iop.lst $out/tests/hello_iop.irx
+irx starve_iop console/tests/starve_iop.c console/tests/starve_iop.lst $out/tests/starve_iop.irx
 irx restart_iop console/tests/restart_iop.c console/tests/restart_iop.lst $out/tests/restart_iop.irx
 
 # What the bay says for itself, asked before and after its driver is loaded, for the loader to
@@ -106,7 +107,7 @@ mips64r5900el-ps2-elf-gcc $ee -DPREVIEW -T$out/linkfile console/ee/loader.c cons
     $out/ps2mcp_irx.c $out/baybefore_irx.c $out/bayafter_irx.c $out/baystop_irx.c $out/bayoff_irx.c -o $out/tests/preview.elf -lpatches -ldebug -lkernel
 mips64r5900el-ps2-elf-gcc $ee -DSELFTEST -T$out/linkfile console/ee/loader.c console/ee/entry.S $out/handover_elf.c \
     -o $out/tests/selftest.elf -lpatches -ldebug -lkernel
-for test in hello_ee exit_test crash_test hang_test tlb_dump display_test file_test debug_test thread_dump watch_test fpu_test hw_test vu_test state_test card_copy vector_test; do
+for test in hello_ee exit_test crash_test hang_test tlb_dump display_test file_test debug_test thread_dump watch_test fpu_test hw_test vu_test state_test card_copy vector_test iopreset_test; do
     mips64r5900el-ps2-elf-gcc $ee -T$PS2SDK/ee/startup/linkfile console/tests/$test.c \
         -o $out/tests/$test.elf -lkernel
 done

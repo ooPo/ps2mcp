@@ -569,6 +569,15 @@ class Session:
         await self.debug(p.Debug.CONTINUE)
         return await self.outcome(deadline, until, state)
 
+    async def quiet_for(self, seconds):
+        """Tells a target that watches itself how long a silence is to be let be, from now:
+        0 for its own time. A target that doesn't watch itself is told nothing. The host's
+        own note of it is kept either way."""
+        was = self.quiet
+        self.quiet_until = time.monotonic() + seconds if seconds else 0.0
+        if self.supports(p.Cap.QUIET) and (seconds or was):
+            await self.request(p.Type.QUIET, struct.pack("<I", int(seconds)))
+
     async def reset(self, wait=120.0):
         """Resets the target, which drops the link, and connects again. Returns "afresh", or
         "rebooted" where the target's EE couldn't take a reset and the target started itself

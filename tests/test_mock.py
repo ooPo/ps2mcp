@@ -618,7 +618,7 @@ async def test_a_silence_that_was_agreed_is_told_as_one(session, tmp_path):
     session.mock.silent = False
     outcome = await structured("run", path="demo.elf", arguments=["--mock-hang"], timeout=0.2, quiet=30)
     assert outcome["state"] == "running"
-    assert 25 < (await structured("status"))["quiet"] <= 30
+    assert 25 < (await structured("status"))["quiet"] <= 30 and session.mock.quiet == 30
     session.mock.silent = True
     words = await refused("read_memory", address="0x00100000")
     assert "quiet, as agreed" in words and "no reply" in words

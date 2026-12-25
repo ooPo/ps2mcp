@@ -41,7 +41,7 @@ MAX_STEPS = 10_000_000
 CAPABILITIES = (
     p.Cap.MEMORY_EE | p.Cap.MEMORY_IOP | p.Cap.RUN_EE | p.Cap.SEQUENCE | p.Cap.SCREENSHOT
     | p.Cap.LIVE | p.Cap.DETERMINISTIC | p.Cap.HOST_FILES | p.Cap.RESET | p.Cap.DEBUG | p.Cap.PAD
-    | p.Cap.REBOOT | p.Cap.GAME | p.Cap.WATCHDOG
+    | p.Cap.REBOOT | p.Cap.GAME | p.Cap.WATCHDOG | p.Cap.QUIET
 )  # fmt: skip
 # Beside a game: what a console's smaller module says there.
 GAME_CAPABILITIES = (
@@ -149,6 +149,7 @@ class MockTarget:
         self.met = False  # a host has said hello beside the game
         self.last = None  # what the identity gives as the last thing the target did by itself
         self.silent = False  # requests are taken and nothing is answered
+        self.quiet = None  # the seconds of silence last agreed
         self.ee_lost = None  # the EE can't be asked: "reached" by what the IOP writes, or "deaf" to it
         self.memory = Memory()
         self.cycles = 0
@@ -364,6 +365,9 @@ class Connection:
 
     async def ping(self, payload):
         return payload
+
+    async def quiet(self, payload):
+        (self.target.quiet,) = struct.unpack_from("<I", payload)
 
     async def reset(self, payload):
         (mode,) = struct.unpack_from("<I", payload) if len(payload) >= 4 else (0,)
@@ -651,6 +655,7 @@ class Connection:
         p.Type.HELLO: hello,
         p.Type.PING: ping,
         p.Type.RESET: reset,
+        p.Type.QUIET: quiet,
         p.Type.READ: read,
         p.Type.WRITE: write,
         p.Type.RUN: run,

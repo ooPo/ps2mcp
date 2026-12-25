@@ -1,0 +1,79 @@
+#!/bin/sh
+# beat-test <address> starve|quiet|die|iopreset: for those who change ps2mcp. Makes the
+# IOP go silent and says what the console did about it (docs/supervision.md, stage 3).
+#
+#   starve    a module takes the IOP for 45 s, nothing agreed. The EE is to start the IOP
+#             afresh after 20 s, and `last` to say so.
+#   quiet     60 s of silence agreed, then the module takes the IOP for 30 s. Nothing is to
+#             be done: the same ps2mcp answers after, with no `last`.
+#   die       a module's thread takes an exception nothing catches. As starve.
+#   iopreset  a program starts the IOP again, ps2mcp's module gone with it. As starve.
+#
+# All but `quiet` end whatever the console was doing, and on a console the test of them
+# is whether it comes back with nobody at its button.
+here=$(cd "$(dirname "$0")/.." && pwd)
+python=$here/.venv/bin/python
+[ -x "$python" ] || python=python3
+exec "$python" - "$here/build/console/tests" "$@" <<'PY'
+import asyncio, sys, time
+from ps2mcp import protocol as p
+from ps2mcp.session import Session
+
+MODES = ("starve", "quiet", "die", "iopreset")
+
+async def main():
+    if len(sys.argv) < 4 or sys.argv[3] not in MODES:
+        sys.exit("usage: beat-test <address> " + "|".join(MODES))
+    root, address, mode = sys.argv[1:4]
+    session = Session(address, root, None)
+    await asyncio.wait_for(session.ensure(), 30)
+    print(session.identity.get("stub"), session.identity.get("model"), session.program,
+          "beat_late:", session.identity.get("beat_late"))
+    if session.identity.get("mode") or session.program["state"] != "idle":
+        sys.exit("the target isn't idle at its loader: nothing done")
+    start = time.monotonic()
+    try:
+        if mode == "quiet":
+            await session.quiet_for(60)
+        if mode == "iopreset":
+            outcome = await session.run("host:iopreset_test.elf", (), timeout=3, until="for ever")
+        else:
+            argument = {"starve": "45", "quiet": "30", "die": "die"}[mode]
+            outcome = await session.run("host:starve_iop.irx", (argument,), processor=p.Space.IOP)
+        print(f"started: {outcome.get('state')}, {(outcome.get('output') or '').strip()!r}")
+    except (p.TargetError, ConnectionError, TimeoutError) as error:
+        print(f"started, perhaps: {type(error).__name__} {error}")
+    await session.hang_up()
+    await asyncio.sleep(8)
+    gone = None
+    while time.monotonic() - start < 150:
+        try:
+            await asyncio.wait_for(session.ensure(), 4)
+            if mode == "quiet" or session.identity.get("last"):
+                break
+            # The module that was there may answer once more as the IOP's time comes back,
+            # a moment before the IOP is started afresh under it: looked at again
+            await session.hang_up()
+            await asyncio.sleep(3)
+        except (ConnectionError, TimeoutError):
+            gone = gone or time.monotonic() - start
+            await asyncio.sleep(1)
+    else:
+        print("FAIL: nothing answers 150 s after, or what does says nothing of a restart")
+        sys.exit(1)
+    back = time.monotonic() - start
+    last = session.identity.get("last")
+    print(f"answering {back:.0f} s after; silent when first asked: {'yes' if gone else 'no'}; last: {last!r}; "
+          f"beat_late: {session.identity.get('beat_late')}")
+    if mode == "quiet":
+        ok = last is None and int(session.identity.get("beat_late") or 0) >= 20000
+    else:
+        was = "a program was running" if mode == "iopreset" else "the loader was idle"
+        ok = bool(last) and last.startswith("no beat from the IOP for 2") and was in last and \
+            last.endswith("the IOP was started afresh (1)") and back < 60
+    await session.close()
+    print("ok" if ok else "FAIL")
+    sys.exit(0 if ok else 1)
+
+asyncio.run(main())
+PY
