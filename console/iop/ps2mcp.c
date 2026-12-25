@@ -864,7 +864,7 @@ static int ee_answers(void) {
 // them. Returns whether it did: it's then waiting on the IOP's restart.
 static int ee_rescue(void) {
     static unsigned int low[0x280 / 4] __attribute__((aligned(16))); // the vectors are 0x80 apart from 0
-    const unsigned int word = 0xA6u << 23 | 1 << 21 | 3 << 19 | (ee_idle ? 0 : 1) << 17 | 2;
+    const unsigned int word = 0xA6u << 23 | 1 << 21 | 3 << 19 | (ee_idle ? 0 : 1) << 17 | 2 << 4;
     SifDmaTransfer_t transfer;
     int state, id = 0, i;
 
@@ -1752,7 +1752,7 @@ int _start(int argc, char *argv[]) {
         const unsigned int word = strtoul(argv[8], NULL, 16);
         char *to = last + sprintf(last, "%s", who[word >> 21 & 3]);
         if ((word >> 21 & 3) != 3)
-            to += sprintf(to, " for %u s", word & 255);
+            to += sprintf(to, " for %u s", word >> 4 & 255);
         to += sprintf(to, " while %s; %s", was[word >> 17 & 3], done[word >> 19 & 3]);
         if (word >> 14 & 3)
             sprintf(to, " (%u)", word >> 14 & 3);

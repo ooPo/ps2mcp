@@ -123,7 +123,7 @@ too: one place for the loader to look.
 | Who noticed | The resident (no beat), the module at a host's asking (the EE silent), the loader (the adapter), the part beside a game (its watch, as now) |
 | What was done | Step 1, 2 or 3; or nothing, with the watching stopped |
 | What was running | The loader idle, a program, a module's start, a game |
-| Seconds | How long the silence had lasted, to 255 |
+| Seconds | How long the silence had lasted, to 255. Not in the register's low four bits, which an SCPH-70011 didn't keep |
 | Count | Steps taken in a row with no hello between |
 | Self-starting | This console has come back to ps2mcp from a restart before |
 
@@ -268,7 +268,15 @@ printed, nothing acted on, to see what silences ordinary work has.
   asking and the console went to its ROM; `refused`, against `hang_test deaf` (interrupts
   off), answered TIMEOUT after 8.4 s of the emulator's running, the module answering a
   hello and a read after. A reset at idle and one beside a program that spins went as
-  before. One test against the mock for the host's words. **Not yet on a console.**
+  before. One test against the mock for the host's words.
+- **On an SCPH-70011, the same day:** the build sent with `update-console`, and
+  `rescue-test taken`. `reset` answered "rebooted" 2.3 s after the asking, and the console
+  was back from its memory card 16 s later, idle, nobody at its button. The register
+  then read `0x533A0000`: the word as left, but for its seconds, a 2 in the lowest bits,
+  which came back 0. So the seconds were moved up four bits. (The watch's word beside a
+  game keeps its seconds in the low eight, and by this reads them 16 at a time on a
+  console: 32 where it was 32 to 47. Whether the register drops those bits when written
+  or over the restart isn't asked yet.) `refused` isn't tried on a console.
 - The two waits are counted in sleeps and come to more than two seconds each: how long a
   refusal takes on a console is to be measured there.
 

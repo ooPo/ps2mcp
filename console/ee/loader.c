@@ -1206,7 +1206,8 @@ static __attribute__((unused)) void pads_close(unsigned int ports) {
 // and for how long things had been so. One word, in the DMA controller's stall address,
 // which a start through the ROM leaves alone on an SCPH-70011 where it clears the EE's
 // memory (docs/games.md). The part beside a game leaves its own there, with another mark
-// (console/game/stay.c).
+// (console/game/stay.c). The register's low four bits are left alone: an SCPH-70011 gave back
+// a word left with 2 in them without it.
 #define D_STADR (*(volatile unsigned int *)0x1000E060)
 #define LAST_MARK 0xA6u
 enum { WHO_NO_BEAT, WHO_EE_SILENT, WHO_ADAPTER, WHO_HOST };
@@ -1216,7 +1217,7 @@ static int self_starting KEPT = 0;  // a loader before this one found a word: th
 static unsigned int steps KEPT = 0; // restarts made with nobody asking, in a row
 static void leave_last(unsigned int who, unsigned int done, unsigned int seconds) {
     D_STADR = LAST_MARK << 23 | who << 21 | done << 19 | (program_running ? WAS_PROGRAM : WAS_IDLE) << 17 |
-              (self_starting ? 1u : 0) << 16 | (steps < 3 ? steps : 3) << 14 | (seconds < 255 ? seconds : 255);
+              (self_starting ? 1u : 0) << 16 | (steps < 3 ? steps : 3) << 14 | (seconds < 255 ? seconds : 255) << 4;
 }
 
 static void reboot_console(void) {
