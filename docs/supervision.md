@@ -234,8 +234,13 @@ printed, nothing acted on, to see what silences ordinary work has.
   taking by `scripts/last-test` in Project Emotion under BIOS 2.00: five words written
   where a restart leaves one, a `reset` after each, and `last` as wanted every time, the
   game's old word with its `watch` beside it, and none after a `reset` with no word. That
-  test was written after the code it tries, not before. The leaving, by a `reboot`, isn't
-  tried: the emulator has no memory card to come back to ps2mcp from.
+  test was written after the code it tries, not before. The leaving, by a `reboot`, on
+  an SCPH-70011 the same day: the build sent with `update-console`, a `reboot`, and the
+  console back from its memory card in 17 s with the register reading `0x53700000`, which
+  is "a host asked for it while the loader was idle; the console was started again from
+  its ROM". The card's ps2mcp is 1.3.1, which doesn't know the word, so it read the
+  register and not `last`, and left the word there: a later loader that does know it
+  will say it once, stale.
 
 ## Not in this design
 
