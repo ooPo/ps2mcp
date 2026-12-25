@@ -6,6 +6,7 @@ import datetime
 import json
 import pathlib
 import struct
+import time
 
 from . import protocol as p
 from . import sequence
@@ -48,7 +49,15 @@ class Session:
         self.at_entry = False  # or the one asked for at the program's first instruction
         self.watch = None  # (address, length, what's caught, a value or None, its mask), if a watch is set
         self.game_grace = 120.0  # the seconds more a target is given to start itself again in, its watch over
+        self.quiet_until = 0.0  # till when a silence has been agreed with whoever asked, by the clock
+        self.patience = None  # the longest any reply is waited for, where that's to be cut short
         self.game_poll = 2.0  # the seconds between one try and the next at a target that's starting a game
+
+    @property
+    def quiet(self):
+        """The seconds left of a silence that was agreed, or None."""
+        left = self.quiet_until - time.monotonic()
+        return round(left, 1) if left > 0 else None
 
     @property
     def connected(self):
@@ -129,6 +138,8 @@ class Session:
         than OK, and ConnectionError or TimeoutError when no reply comes."""
         if connect:
             await self.ensure()
+        if self.patience:
+            timeout = min(timeout, self.patience)
         id_ = self.next_id
         self.next_id += 1
         future = self.pending[id_] = asyncio.get_running_loop().create_future()
@@ -335,6 +346,7 @@ class Session:
 
     async def stop(self):
         await self.request(p.Type.STOP)
+        self.quiet_until = 0.0
         if self.program["state"] in ("running", "held"):
             self.program = {"state": "stopped"}
             self.ended()
@@ -560,6 +572,7 @@ class Session:
     async def reset(self):
         """Resets the target, which drops the link, and connects again."""
         await self.request(p.Type.RESET, struct.pack("<I", 0))
+        self.quiet_until = 0.0
         self.program = {"state": "idle"}
         if self.task:
             try:

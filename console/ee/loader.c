@@ -1201,6 +1201,24 @@ static __attribute__((unused)) void pads_close(unsigned int ports) {
 // though not for ever: a ROM whose IOP was left running was seen, in an emulator, to wait
 // on it and never start. Then, in kernel mode, to the processor's reset vector with Status
 // as a reset leaves it. On the SCPH-30001 it brought the console up as its button does.
+// What a restart that ps2mcp makes leaves for the loader started next to say (`last` in the
+// identity; docs/supervision.md): who noticed what, what was done about it, what was running,
+// and for how long things had been so. One word, in the DMA controller's stall address,
+// which a start through the ROM leaves alone on an SCPH-70011 where it clears the EE's
+// memory (docs/games.md). The part beside a game leaves its own there, with another mark
+// (console/game/stay.c).
+#define D_STADR (*(volatile unsigned int *)0x1000E060)
+#define LAST_MARK 0xA6u
+enum { WHO_NO_BEAT, WHO_EE_SILENT, WHO_ADAPTER, WHO_HOST };
+enum { DONE_NOTHING, DONE_IOP_AFRESH, DONE_ROM, DONE_ROM_BY_IOP };
+enum { WAS_IDLE, WAS_PROGRAM, WAS_MODULE, WAS_GAME };
+static int self_starting KEPT = 0;  // a loader before this one found a word: the console comes back to ps2mcp
+static unsigned int steps KEPT = 0; // restarts made with nobody asking, in a row
+static void leave_last(unsigned int who, unsigned int done, unsigned int seconds) {
+    D_STADR = LAST_MARK << 23 | who << 21 | done << 19 | (program_running ? WAS_PROGRAM : WAS_IDLE) << 17 |
+              (self_starting ? 1u : 0) << 16 | (steps < 3 ? steps : 3) << 14 | (seconds < 255 ? seconds : 255);
+}
+
 static void reboot_console(void) {
     static unsigned int packet[32] __attribute__((aligned(64)));
     static const char how[] = "rom0:UDNL rom0:EELOADCNF";
@@ -1260,8 +1278,10 @@ static void stopper(void *unused) {
         flags = stop_flags;
         stop_flags = 0;
         EIntr();
-        if (flags & FLAG_REBOOT)
+        if (flags & FLAG_REBOOT) {
+            leave_last(WHO_HOST, DONE_ROM, 0);
             reboot_console();
+        }
         if (flags & (FLAG_STOP | FLAG_RESET))
             break;
         if (flags & FLAG_REQUEST)
@@ -1687,8 +1707,10 @@ static void debug_landing(void) {
         if (!flags)
             continue;
         SMFLG = flags;
-        if (flags & FLAG_REBOOT)
+        if (flags & FLAG_REBOOT) {
+            leave_last(WHO_HOST, DONE_ROM, 0);
             reboot_console();
+        }
         if (flags & (FLAG_STOP | FLAG_RESET)) {
             debug_held = 0;
             end_program(flags);
@@ -2178,15 +2200,23 @@ static void bay_show(const char *failed, unsigned int before, unsigned int after
 // What the part that stays beside a game left when its watch for a host ran out and it
 // started the console again (console/game/stay.c, leave_word): the one word that outlasts
 // that, in the DMA controller's stall address. Taken once, and the register cleared.
-#define D_STADR (*(volatile unsigned int *)0x1000E060)
+static unsigned int last_word; // the word a restart of the loader's own kind left, or 0
 static int watch_said(char *to) {
     static const char *const states[] = {"waiting",        "binding memory", "binding loader",  "asking memory",
                                          "loading",        "freeing",        "serving",         "gave up",
                                          "asking handler", "settling",       "asking to leave", "taking back"};
     const unsigned int word = D_STADR;
+    last_word = 0;
+    if (word >> 23 == LAST_MARK) {
+        D_STADR = 0;
+        last_word = word;
+        self_starting |= (word >> 19 & 3) >= DONE_ROM; // it came back from its ROM to this
+        return 0;
+    }
     if (word >> 23 != 0xA7)
         return 0;
     D_STADR = 0;
+    self_starting = 1;
     return sprintf(to, "%s, module %u, loads %u, %u s, bay %s, asked %s, refused %u",
                    (word >> 19 & 15) < 12 ? states[word >> 19 & 15] : "?", word >> 16 & 7, word >> 14 & 3, word & 255,
                    word >> 13 & 1 ? "shut" : "not shut", word >> 12 & 1 ? "yes" : "no", word >> 8 & 15);
@@ -2244,6 +2274,10 @@ static int load_modules(void) {
                 if (watched && length + watched + 1 <= 250) {
                     strcpy(arguments + length, watch);
                     length += watched + 1;
+                } else if (last_word && length + 11 <= 250) {
+                    // or the word another restart left, for the module to put into words
+                    length += sprintf(arguments + length, "-") + 1;
+                    length += sprintf(arguments + length, "%x", last_word) + 1;
                 }
             }
             this_failed =

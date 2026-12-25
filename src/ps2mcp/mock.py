@@ -147,6 +147,8 @@ class MockTarget:
         self.game_task = None
         self.watch_task = None
         self.met = False  # a host has said hello beside the game
+        self.last = None  # what the identity gives as the last thing the target did by itself
+        self.silent = False  # requests are taken and nothing is answered
         self.memory = Memory()
         self.cycles = 0
         self.running = False
@@ -324,6 +326,8 @@ class Connection:
             self.writer.close()
 
     async def answer(self, frame):
+        if self.target.silent:
+            return
         try:
             handler = self.HANDLERS.get(frame.type)
             if handler is None or (self.target.mode == "game" and frame.type in GAME_REFUSES):
@@ -353,6 +357,8 @@ class Connection:
             identity |= {"max_payload": GAME_MAX_PAYLOAD, "mode": "game"}
         if self.target.running:
             identity["program"] = "running"
+        if self.target.last:
+            identity["last"] = self.target.last
         return p.HELLO_REPLY.pack(*p.VERSION, p.Kind.MOCK, capabilities) + p.identity_text(identity)
 
     async def ping(self, payload):

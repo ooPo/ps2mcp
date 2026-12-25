@@ -596,3 +596,33 @@ def test_host_files_stay_inside_the_root(tmp_path):
         files.path("host:../outside")
     reply = files.serve(p.Type.FILE_OPEN, struct.pack("<I", p.FILE_READ) + b"host:missing\0")
     assert p.STATUS.unpack(reply)[0] == p.Status.NOT_FOUND
+
+
+async def test_status_says_what_a_target_last_did_by_itself(session):
+    status = await structured("status")
+    assert status["last"] is None and status["quiet"] is None
+    session.mock.last = "a host asked for it while the loader was idle; the console was started again from its ROM"
+    await session.hang_up()
+    status = await structured("status")
+    assert status["last"] == session.mock.last == status["identity"]["last"]
+
+
+async def test_a_silence_that_was_agreed_is_told_as_one(session, tmp_path):
+    (tmp_path / "demo.elf").write_bytes(elf())
+    await structured("status")
+    session.patience = 0.2
+    session.mock.silent = True
+    # Not agreed: the target has gone, as far as anyone can say
+    words = await refused("read_memory", address="0x00100000")
+    assert "no reply" in words and "agreed" not in words
+    session.mock.silent = False
+    outcome = await structured("run", path="demo.elf", arguments=["--mock-hang"], timeout=0.2, quiet=30)
+    assert outcome["state"] == "running"
+    assert 25 < (await structured("status"))["quiet"] <= 30
+    session.mock.silent = True
+    words = await refused("read_memory", address="0x00100000")
+    assert "quiet, as agreed" in words and "no reply" in words
+    session.mock.silent = False
+    await call("stop")
+    assert (await structured("status"))["quiet"] is None
+    assert "from 0" in await refused("run", path="demo.elf", quiet=-1)

@@ -556,6 +556,13 @@ static struct p2mc_console console;
 static char bay[96];
 // And what the part beside a game left when its watch for a host ran out before this start
 static char watch[96];
+// What the console last did by itself, in words, from the word a restart left the loader
+// (console/ee/loader.c, leave_last; docs/supervision.md)
+#ifdef GAME
+static const char last[1] = ""; // not carried beside a game, whose IOP has little room
+#else
+static char last[160];
+#endif
 
 static void console_gather(void) {
     static int gathered;
@@ -1272,7 +1279,7 @@ static int answer(int type, int length) {
                             "stub=ps2mcp " VERSION "\niop_prid=0x%08x\niop_ram=%u\nmax_payload=%u\n"
                             "model=%s\nromver=%s\ndrive_controller=%d.%d.%d\n"
                             "ee_prid=0x%08x\nee_fcr0=0x%08x\ngs_revision=0x%02x\ngs_id=0x%02x\n"
-                            "iop_free=%u\niop_free_piece=%u\n%s%s%s%s%s%s%s"
+                            "iop_free=%u\niop_free_piece=%u\n%s%s%s%s%s%s%s%s%s%s"
 #ifdef GAME
                             "mode=game\n" // beside a game, with what the part that stays does of the EE's side
 #endif
@@ -1286,7 +1293,7 @@ static int answer(int type, int length) {
                             ee_buffer && !ee_idle ? "program=running\n" : "",
 #endif
                             bay[0] ? "bay=" : "", bay, bay[0] ? "\n" : "", watch[0] ? "watch=" : "", watch,
-                            watch[0] ? "\n" : "");
+                            watch[0] ? "\n" : "", last[0] ? "last=" : "", last, last[0] ? "\n" : "");
     }
     case P2MC_PING:
         if (length > (int)sizeof(reply.body))
@@ -1611,8 +1618,31 @@ int _start(int argc, char *argv[]) {
         ee_memory = (void *)strtoul(argv[5], NULL, 16);
     if (argc >= 7 && strlen(argv[6]) < sizeof(bay))
         memcpy(bay, argv[6], strlen(argv[6]) + 1);
-    if (argc >= 8 && strlen(argv[7]) < sizeof(watch))
+    if (argc >= 8 && strlen(argv[7]) < sizeof(watch) && memcmp(argv[7], "-", 2))
         memcpy(watch, argv[7], strlen(argv[7]) + 1);
+#ifndef GAME
+    if (watch[0]) {
+        static const char game[] =
+            "no host said hello beside a game in the time given; the console was started again from its ROM";
+        memcpy(last, game, sizeof(game));
+    }
+    if (argc >= 9) {
+        static const char *const who[] = {"no beat from the IOP", "the EE didn't take what a host asked",
+                                          "the adapter didn't start", "a host asked for it"};
+        static const char *const done[] = {"nothing more is tried", "the IOP was started afresh",
+                                           "the console was started again from its ROM",
+                                           "the console was started again from its ROM, by the IOP"};
+        static const char *const was[] = {"the loader was idle", "a program was running", "a module was starting",
+                                          "a game was running"};
+        const unsigned int word = strtoul(argv[8], NULL, 16);
+        char *to = last + sprintf(last, "%s", who[word >> 21 & 3]);
+        if ((word >> 21 & 3) != 3)
+            to += sprintf(to, " for %u s", word & 255);
+        to += sprintf(to, " while %s; %s", was[word >> 17 & 3], done[word >> 19 & 3]);
+        if (word >> 14 & 3)
+            sprintf(to, " (%u)", word >> 14 & 3);
+    }
+#endif
 
     // Beside a game neither: a timer taken and set counting is one the game may be using
     // (Tekken 5's IOP answered nothing more once it was), no sequence is offered there to

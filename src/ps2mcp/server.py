@@ -17,6 +17,7 @@ import functools
 import os
 import pathlib
 import struct
+import time
 import zlib
 from typing import Any
 
@@ -112,6 +113,9 @@ def tool(function):
         except (ValueError, ConnectionError, TimeoutError, PermissionError) as error:
             if isinstance(error, PermissionError):
                 error = f"{error} is outside the server's root"
+            elif not isinstance(error, ValueError) and session.quiet:
+                # A silence someone said to expect isn't a target that's gone
+                error = f"quiet, as agreed, for {session.quiet:g} s more ({error})"
             raise ToolError(str(error)) from None
         except p.TargetError as error:
             raise ToolError(f"the target answered {error}") from None
@@ -166,7 +170,11 @@ def game_prompt() -> str:
 @tool
 async def status() -> dict[str, Any]:
     """What the target is (a console, an emulator or the mock, with its identity), what it can
-    do, and what the program on it is doing. Connects if the link is down. Call this first."""
+    do, and what the program on it is doing. Connects if the link is down. Call this first.
+
+    `last` is what the target last did by itself, if it says: a console that started itself
+    again gives why and how, until it's next reset. `quiet` is the seconds left of a silence
+    agreed with `run`."""
     await session.ensure()
     if session.program.get("state") == "held" and "held" not in session.program:
         # Held while nobody was asking (a game's crash, say): where and why is asked for now
@@ -179,6 +187,8 @@ async def status() -> dict[str, Any]:
         "identity": session.identity,
         "capabilities": [c.name.lower() for c in p.Cap if c in session.capabilities],
         "program": session.program,
+        "last": session.identity.get("last"),
+        "quiet": session.quiet,
         "root": str(session.files.root),
         "journal": str(session.journal) if session.journal else None,
     }
@@ -432,7 +442,7 @@ async def transfer(
 @tool
 async def run(
     path: str, arguments: list[str] = [], timeout: float = 30, until: str | None = None,
-    hold: str = "never", folder: str = "", count: int = 1,
+    hold: str = "never", folder: str = "", count: int = 1, quiet: float = 0,
 ) -> dict[str, Any]:  # fmt: skip
     """Runs a program under the server's root, served to the target as host:<path>: an ELF on
     the EE, or, if its name ends in .irx, a module on the IOP. Waits up to `timeout` seconds
@@ -466,7 +476,14 @@ async def run(
 
     `count` runs the program that many times and returns every outcome as `runs`, with
     `agreed` saying whether they ended the same way having printed the same. It stops early
-    at a run that doesn't end, which is left as it is."""
+    at a run that doesn't end, which is left as it is.
+
+    `quiet` is for a program known to leave the target not answering for a while (interrupts
+    off, or a module that takes all the IOP's time): the seconds that's expected to last.
+    Until they're up, or the program is stopped, a request that gets no reply says "quiet,
+    as agreed" and not that the target has gone, and `status` gives what's left of them."""
+    if not 0 <= quiet <= 3600:
+        raise ValueError("run: quiet is from 0 to 3600 seconds")
     if hold not in ("never", "exception", "entry"):
         raise ValueError('run: hold is "never", "exception" or "entry"')
     if not 1 <= count <= MAX_COUNT:
@@ -483,6 +500,7 @@ async def run(
     if folder:
         asked["folder"] = folder
     session.files.enter(folder)
+    session.quiet_until = time.monotonic() + quiet if quiet else 0.0
     runs = []
     for _ in range(count):
         with explained("run"):

@@ -1,6 +1,7 @@
 # Supervision: how a console gets itself back, and says so
 
-**State, 2026-12-25:** a design, for review. Nothing here is built. It follows
+**State, 2026-12-25:** a design, agreed. Stage 1 of five is built (the saying: the word,
+`last`, the host's side of the allowance); the rest isn't. It follows
 [failures.md](failures.md), whose classes (A to J) and promise it uses, and whose five
 decisions were taken as that page suggested: the promise as written, with the saying
 first; no hardware and no power cycle yet; 20 seconds of silence before anything acts,
@@ -112,8 +113,8 @@ restarting all night.
 
 One 32-bit word, as the watch beside a game leaves now, and for the same reason: on an
 SCPH-70011 the DMA controller's stall address is the one place found that a restart
-through the ROM doesn't clear. A step that doesn't go through the ROM keeps it in the
-loader's own kept memory.
+through the ROM doesn't clear. A step that doesn't go through the ROM leaves it there
+too: one place for the loader to look.
 
 | Bits | What |
 |---|---|
@@ -125,10 +126,11 @@ loader's own kept memory.
 | Count | Steps taken in a row with no hello between |
 | Self-starting | This console has come back to ps2mcp from a restart before |
 
-The loader started next takes the word, clears the register and gives it **once**, in the
-identity, in words: `last: no beat from the IOP for 21 s while host:probe.irx was
-starting; the IOP was started afresh (1)`. The watch's word beside a game becomes one
-kind of this and keeps its details. Adding to the identity changes nothing else of the
+The loader started next takes the word, clears the register and gives it in the
+identity until it's next reset, as `watch` is given, in words: `last: no beat from the IOP for 21 s while host:probe.irx was
+starting; the IOP was started afresh (1)`. The watch's word beside a game keeps its own mark
+and its details, as `watch`, and gives a `last` as well: a ps2mcp on a memory card that's
+older or newer than the one that started the game still reads it. Adding to the identity changes nothing else of the
 protocol, as `bay` and `watch` didn't.
 
 For step 3 the word is written by the instructions the IOP puts on the EE, on their way
@@ -174,11 +176,10 @@ until the loader's side is proven.
 - Step 2 after a failed step 1: 20 s more, then 13 to 18 s to the ROM's start and about 30
   from a memory card.
 
-So the common case, step 1 alone, is back well inside the promise's 60 seconds after the
-silence is noticed. **The worst case isn't:** a step 1 that fails and a step 2 from a card
-come to about 70. failures.md said 60 at the worst. Either the promise says 90, or step 2
-waits less than 20 s for step 1 to show. *Suggested:* say 90; a step 1 that's slow on a
-bad day shouldn't be cut short by a restart.
+So the common case, step 1 alone, is back well inside a minute of the silence being
+noticed. The worst, a step 1 that fails and a step 2 from a card, comes to about 70, and
+the promise says 90 (it said 60 at first): a step 1 that's slow on a bad day shouldn't be
+cut short by a restart.
 
 ## What it costs a console
 
@@ -215,6 +216,26 @@ Interrupts off for good shows the same refusal honestly.
 On a console, stage 3 is the one to be careful of: a step 1 taken wrongly ends a program
 someone was running. Its first console runs are with the allowance long and the count
 printed, nothing acted on, to see what silences ordinary work has.
+
+## As built
+
+**Stage 1, 2026-12-25.**
+
+- **The word.** The loader leaves one, mark `0xA6`, before the restart a host's `reboot`
+  asks for, and takes one at its start: who, what was done, what was running, the count
+  and the seconds, as the table above, with the bit that says the console has come back
+  from its ROM to ps2mcp before. Nothing but `reboot` leaves one yet. ps2mcp's module puts
+  it into words as `last`; the module for a game's IOP doesn't carry the words.
+- **The host.** `status` gives `last` and `quiet`. `run` takes `quiet`, the seconds a
+  silence is expected to last: until they're up or the program is stopped, a request that
+  gets no reply says "quiet, as agreed, for N s more" and not that the target has gone.
+  Nothing is told to the console yet, which does nothing by itself yet either.
+- **Tried.** The host's side by two tests against the mock, written first. The word's
+  taking by `scripts/last-test` in Project Emotion under BIOS 2.00: five words written
+  where a restart leaves one, a `reset` after each, and `last` as wanted every time, the
+  game's old word with its `watch` beside it, and none after a `reset` with no word. That
+  test was written after the code it tries, not before. The leaving, by a `reboot`, isn't
+  tried: the emulator has no memory card to come back to ps2mcp from.
 
 ## Not in this design
 

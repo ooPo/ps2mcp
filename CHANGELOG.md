@@ -2,6 +2,14 @@
 
 ## Not released yet
 
+- **`last` in the identity, and in `status`:** what started the console again, in words,
+  from a word the loader leaves before a `reboot` and the one started next takes. The
+  first piece of [docs/supervision.md](docs/supervision.md), a design for a console that
+  gets itself back; nothing restarts by itself yet. `scripts/last-test` tries it in an
+  emulator.
+- **`run` takes `quiet`**, the seconds a program is expected to leave the target not
+  answering: a request with no reply inside them says "quiet, as agreed", and `status`
+  gives what's left.
 - **`docs/failures.md`**, a proposal and nothing built: the ways a console has stopped
   answering, sorted by what was gone, and what ps2mcp should promise about them. With it
   two test pieces, `vector_test.elf` and `restart_iop.irx`: a program that takes the

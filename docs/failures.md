@@ -215,7 +215,7 @@ those isn't a way back (class I), and the promise stops at the second.
 
 **2. Within a stated time.** A number, the same for every class, that a host can wait out
 and then know. Proposed: silence is acted on after 20 seconds unless a longer one was
-agreed, and ps2mcp answers within 60 seconds of that at the worst, the worst being a
+agreed, and ps2mcp answers within 90 seconds of that at the worst, the worst being a
 restart from the ROM. The record's own times: a `reboot` has the console back in 13 to 18
 seconds, a start from a memory card in about 30.
 

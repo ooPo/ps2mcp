@@ -304,6 +304,7 @@ of them:
 | `scripts/check` | Runs the checks a change should pass: lint, layout, versions that agree, the tests, the network piece and the console's build |
 | `scripts/start-from-ps2link` | Starts ps2mcp on a console running ps2link |
 | `scripts/update-console` | Puts a new build on a console already running ps2mcp |
+| `scripts/last-test` | Puts a word where a restart of ps2mcp's leaves one, resets, and checks what the identity gives as `last`. Writes one hardware register: for an emulator |
 | `scripts/watchdog-test` | Asks a console for its disc's game with a watchdog, stays away with nothing sent, and says whether the console came back by itself |
 | `scripts/game-net`, `scripts/game-stay` | Start games in an emulator with ps2mcp beside them and say what came of each, with a host asking over a network of their own or without one |
 | `console/card/` | What the console's browser shows for ps2mcp's folder on a memory card |
