@@ -14,13 +14,14 @@ IRX_ID("starve_iop", 1, 0);
 
 static int seconds = 30;
 static int die;
+static int wait; // seconds before it begins, its second argument
 
 static void starve(void *unused) {
     iop_sys_clock_t start, now;
     u32 s, us;
 
     (void)unused;
-    DelayThread(500000); // for what the start printed to leave
+    DelayThread(500000 + wait * 1000000); // for what the start printed to leave, and what's asked for
     if (die) {
         volatile unsigned int odd = 0x00100001; // hidden from the compiler, which knows better
         seconds = *(volatile int *)odd;
@@ -42,6 +43,8 @@ int _start(int argc, char *argv[]) {
         die = 1;
     else if (argc > 1)
         seconds = strtol(argv[1], NULL, 10);
+    if (argc > 2)
+        wait = strtol(argv[2], NULL, 10);
     memset(&thread, 0, sizeof(thread));
     thread.attr = TH_C;
     thread.thread = starve;

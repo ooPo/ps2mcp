@@ -2,10 +2,8 @@
 
 **State, 2026-12-25:** a design, agreed. Stage 1 of five is built (the saying: the word,
 `last`, the host's side of the allowance), stage 2 (a `reset` the EE doesn't take) and
-stage 3 (the beat), which **doesn't reach as far as this page says below**: the EE's
-start of the IOP afresh needs the IOP to carry it out, so it cures a program that
-started the IOP again and a silence that ends, and not an IOP kept from running for good.
-"As built" has it. Stages 4 and 5 aren't begun. It follows
+stage 3 (the beat), tried in an emulator and not yet on a console. Stages 4 and 5 aren't
+begun. It follows
 [failures.md](failures.md), whose classes (A to J) and promise it uses, and whose five
 decisions were taken as that page suggested: the promise as written, with the saying
 first; no hardware and no power cycle yet; 20 seconds of silence before anything acts,
@@ -72,7 +70,7 @@ How long a silence is let be. **20 seconds, unless a host has agreed another.**
 
 | Step | What | Who can do it | When |
 |---|---|---|---|
-| 1 | **The IOP afresh,** every module loaded again: the loader started as it first started, which is what `reset` does | The EE's resident, by itself | No beat for the allowance |
+| 1 | **The IOP afresh,** every module loaded again: the IOP made to start by a write over its exception vector, then the loader started as it first started | The EE's resident, by itself | No beat for the allowance |
 | 2 | **The console from its ROM,** the bay shut down first: what `reboot` does | The EE's resident, by itself | Step 1 was taken and no beat came within 20 s of it; and only on a console known to start ps2mcp by itself (below) |
 | 3 | **The EE's vectors written over** by the IOP, then the IOP started again | The IOP's module | A host's `reset` or `reboot` that the EE hasn't taken in two seconds |
 
@@ -159,8 +157,8 @@ that it starts itself. To be asked when that console next runs ps2mcp.
 | A, the host can't get in | A retry | The same |
 | B, the adapter at a start | Three cures, then the button | The same cures; then step 2 where the console is known to start itself; a word either way |
 | C, the network stops | The button | The last stage: if the module sees the link gone or the adapter not reading as one, it stops its beat, and the EE does the rest. A network that's wrong in a way the module can't see stays outside |
-| D, the IOP starved | The button, or a long wait | Waited out, if agreed; else the loader at 20 s and the IOP afresh once the starving ends. **Starved for good: the button still** (as built) |
-| E, the IOP dead | The button | **The button still** (as built): the IOP has to carry out its own restart |
+| D, the IOP starved | The button, or a long wait | Waited out, if agreed; else the IOP made to start afresh at 20 s. **With its interrupts off: the button still** |
+| E, the IOP dead | The button | As D: made to start if it still takes interrupts, and the button if not |
 | F, a program restarts the IOP | The button, but for a game | Step 1 after 20 s; a game as now |
 | G, the EE's part lost, the program busy | The button | Step 3, at the host's asking |
 | G, a small loop or interrupts off | The button | The button, and the host is told so in two seconds, with the IOP still answering |
@@ -299,36 +297,34 @@ printed, nothing acted on, to see what silences ordinary work has.
 - **No beat is looked for** from the start of the IOP until the module's first, nor beside
   a game, whose module gives none. The EE counts in vertical blanks, so a time with its
   own interrupts off isn't counted at all.
-- **What it cures, and what it doesn't.** The EE's start of the IOP afresh is an asking,
-  and a thread of the IOP's has to get to it.
-  - A program that started the IOP again without ps2mcp's module (class F): **cured.** The
-    new IOP is well and does as asked.
-  - An IOP whose time is taken for a while (class D): the loader is started at 20 s, and
-    the IOP afresh **when the taking ends**, not before. The console comes back as the
-    loader, saying so, where before it came back as it was.
-  - An IOP kept from running for good, by a thread that never sleeps or with interrupts
-    off, and one that's dead (classes D and E): **not cured.** The loader is started, asks,
-    and waits for ever, as a host's `reset` always has. A program that was running on the
-    EE has been ended by then.
-- **Tried to go further, and not got there.** The mirror of stage 2: when the IOP hasn't
-  started again five seconds after the asking, the EE writes four instructions over the
-  IOP's exception vector with the SIF's DMA (interrupts off, a jump to the ROM), for the
-  IOP to run at its next interrupt. Two tries in the emulator, and nothing answered after
-  either; where the loader stood isn't known (its first try printed first, which needs the
-  IOP). Taken out again. It's the next thing to look into, and it would reach a starved
-  IOP with interrupts on, not one with them off.
+- **The IOP is made to start, not asked.** A start that's asked for is carried out by a
+  thread of the IOP's, and an IOP whose time is being taken never gets to it. Worse, the
+  loader's own start (PS2SDK's, before `main`) asks the IOP for a piece of its memory and
+  waits for ever. So the resident, before it starts the loader, writes four instructions
+  over the IOP's exception vector at 0x80 with the SIF's DMA (interrupts off, a jump to
+  the ROM), clears what the kernel keeps of the old IOP as an asked-for start does, and
+  gives the new IOP's flag five seconds. The IOP runs them at its next interrupt and starts
+  as at power on. It's stage 2's write the other way round, and has the same limit: **an
+  IOP with interrupts off never comes to them,** and whether an IOP's own instruction
+  cache holds its vector as the EE's does isn't known. The first isn't cured; the second
+  is for a console to say.
+- **How that was found.** Asking was tried first and passed only where the starving
+  ended by itself. Writing over the vector failed three times in the loader before it
+  worked, each for a reason of the loader's and none of the write's: a wait counted in
+  vertical blanks before the resident that counts them was there; a line printed first,
+  which goes by the IOP; and the loader's start waiting on the IOP before its first line.
+  `iopforce_test.elf` is the write by itself, which worked the first time, and marks left
+  in memory and read from the emulator's dump said where the loader stood.
 - **Tried, tests first.** `scripts/beat-test` in Project Emotion under BIOS 2.00. On the
   build before: `starve` came back only when the module was done and said nothing;
-  `die` and `iopreset` never came back in 150 s. After: `starve` (45 s taken, nothing
-  agreed) `no beat from the IOP for 20 s while the loader was idle; the IOP was started
-  afresh (1)`, three runs of four, the fourth the test's own mistake (the old module
-  answers one last hello as its time comes back, a moment before it's restarted; the test
-  now looks again); `quiet` (60 s agreed, 30 taken) the same module after, no `last`,
-  `beat_late` 29,338; `iopreset` `…while a program was running; the IOP was started afresh
-  (1)`. **`die` still fails.** It isn't a dead IOP: ps2mcp's own handler for the IOP's
+  `die` and `iopreset` never came back in 150 s. After: all five cases pass: `starve` (45 s
+  taken, nothing agreed), `forever` (an hour) and `die` give `no beat from the IOP for 20 s
+  while the loader was idle; the IOP was started afresh (1)`; `iopreset` the same with
+  `while a program was running`; `quiet` (60 s agreed, 30 taken) the same module after, no
+  `last`, `beat_late` 29,771. (`die` isn't a dead IOP: ps2mcp's own handler for the IOP's
   exceptions steps an uncaught one past its instruction, the module's thread goes on with
-  a wrong number, and spins for good. So it's the starved-for-good case, above.
-  `rescue-test refused` and `last-test` as before. **Not on a console.**
+  a wrong number, and spins for good.) `rescue-test`, both ways, and `last-test` as
+  before. **Not on a console.**
 - **For a console's first runs** the watching can be turned off (`QUIET`, all ones) and
   `beat_late` read after ordinary work, to see what silences that has before anything
   acts on one.

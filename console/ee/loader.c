@@ -241,6 +241,7 @@ static void debug_landing(void);
 static void debug_break_take(void);
 static void halt_arm(void);
 static volatile int halt_wanted KEPT = 0; // the breakpoint that halts a program is to be set again
+#define FLAG_NO_BEAT 0x20000000           // of stop_flags too: the reset is the resident's own, for want of a beat
 #define FLAG_HALT_AGAIN 0x10000000        // of stop_flags, the resident's own: not one of SMFLG's
 
 // ---------------------------------------------------------------------------------------
@@ -1182,7 +1183,7 @@ static int on_vertical_blank(int cause) {
             steps++;
             leave_last(WHO_NO_BEAT, DONE_IOP_AFRESH, (fields - beat_at) / 60);
             debug_held = 0;
-            flags |= FLAG_RESET;
+            flags |= FLAG_RESET | FLAG_NO_BEAT;
         }
     }
 #endif
@@ -1298,9 +1299,15 @@ static void reboot_console(void) {
     }
 }
 
+static void iop_force(void);
+
 static void end_program(unsigned int flags) {
     if (flags & FLAG_RESET)
         warm = 0;
+    // An IOP that gave no beat is made to start again here, before the loader is: the
+    // loader's own start asks the IOP for things before its first line is reached
+    if (flags & FLAG_NO_BEAT)
+        iop_force();
     if (program_running)
         ended.kind = ENDED_STOPPED;
     program_running = 0;
@@ -1335,7 +1342,6 @@ static void stopper(void *unused) {
 
 // ---------------------------------------------------------------------------------------
 // The debugger. A program is held when an exception of its own comes to on_crash with
-// DEBUG_HOLD set: a break put in its code by the host, a break of the debugger's own after a
 // step, or what would have been a crash. on_crash keeps its registers in debug_frame and
 // sends it to debug_landing, as it would send it to crash_landing: out of the exception, on
 // the landing's stack, still the program's own thread.
@@ -2163,6 +2169,56 @@ static int read_card(void) {
 }
 
 // The IOP started afresh, and what's needed to load modules into it from here.
+// Makes the IOP start again without asking it. A start that's asked for is carried out by
+// a thread of the IOP's, and one that's being kept from running (a thread above it that
+// never sleeps: docs/supervision.md) never gets to it; nor can anything else be asked of
+// such an IOP: the loader's start asks for a piece of the IOP's memory before its first line
+// is reached, and waits for ever. So before the loader is started, four instructions
+// are written over the IOP's exception vector with the SIF's DMA, which asks nothing of
+// it: at the next interrupt it takes it jumps to the ROM and starts as it does at power
+// on. Five seconds are given for its flag. An IOP with interrupts off isn't reached.
+//
+// Nothing of PS2SDK's is used, and nothing printed, which goes by the IOP. The time is told
+// by the EE's own count of its cycles: the resident and its vertical blanks aren't there yet.
+static void iop_force(void) {
+    static unsigned int jump[4] __attribute__((aligned(64))) = {
+        0x40806000, // mtc0 $0, $12: interrupts off
+        0x3c08bfc0, // lui $8, 0xbfc0
+        0x01000008, // jr $8
+        0x00000000, // nop
+    };
+    unsigned int before, now, cycles = 0, seconds = 0;
+    SifDmaTransfer_t transfer;
+    int id = 0, i;
+
+    transfer.src = jump;
+    transfer.dest = (void *)0x80;
+    transfer.size = sizeof(jump);
+    transfer.attr = 0;
+    FlushCache(0);
+    sceSifStopDma(); // nothing more is taken from the IOP that's going
+    SMFLG = 0x70000; // the IOP's flags put down: the ones seen after are the new IOP's
+    for (i = 0; i < 1000 && !id; i++) {
+        DIntr();
+        id = sceSifSetDma(&transfer, 1);
+        EIntr();
+    }
+    // And what the kernel keeps of the IOP that's going, as a start that's asked for clears
+    // it: the loader's start then waits for the new IOP's, and doesn't write to the old one's
+    sceSifSetReg(SIF_SYSREG_RPCINIT, 0);
+    sceSifSetReg(SIF_SYSREG_SUBADDR, 0);
+    __asm__ volatile("mfc0 %0, $9" : "=r"(before));
+    while (!(SMFLG & 0x40000) && seconds < 5) {
+        __asm__ volatile("mfc0 %0, $9" : "=r"(now));
+        cycles += now - before;
+        before = now;
+        if (cycles >= 294912000) {
+            cycles -= 294912000;
+            seconds++;
+        }
+    }
+}
+
 static void iop_afresh(void) {
     card_ready = 0;
     beat_seen = 0; // no beat is looked for until the module that's about to be loaded gives one
@@ -2170,8 +2226,6 @@ static void iop_afresh(void) {
     quiet_until = fields;
     while (!SifIopReset("", 0)) {
     }
-    // The IOP starts again when a thread of its own gets to the asking. One that's being
-    // kept from running for good doesn't, and this waits for ever (docs/supervision.md).
     while (!SifIopSync()) {
     }
     SifInitRpc(0);
