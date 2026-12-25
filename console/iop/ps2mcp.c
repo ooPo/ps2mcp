@@ -796,6 +796,102 @@ static int ee_ask(int what, const struct p2mc_memory *memory, void *data, int da
     return ee_reply.length;
 }
 
+#ifndef GAME
+// ---------------------------------------------------------------------------------------
+// A reset the EE can't take (docs/supervision.md, step 3). A program that has taken the
+// kernel's exception vectors, or written over the loader, has left nothing on the EE to be
+// asked: the resident is one of the kernel's handlers. The IOP is still here, and the SIF's
+// DMA writes the EE's memory whatever runs there. So these instructions are written over
+// each of the EE's five vectors, and the EE runs them at the next exception it takes from
+// memory, an interrupt if nothing else. They leave the word that says what happened
+// (console/ee/loader.c, leave_last), say they've been reached with a bit of MSFLG, put the
+// IOP's flags down, wait for the new IOP's, and jump to the ROM, as the loader's reboot does.
+//
+// The EE runs its vectors from its instruction cache, which nothing tells of the write. A
+// program that runs through enough code pushes the vector's line out and comes to this
+// within a frame; one in a small loop, or with interrupts off, never does (tried on an
+// SCPH-70011, 2026-12-24). So the bit is waited for, and without it nothing more is done:
+// the IOP isn't started again, and this module goes on answering.
+#define FLAG_TAKEN 0x4000 // of MSFLG: the EE has reached what was written over its vectors
+
+__asm__(".section .data\n.set push\n.set noreorder\n.set noat\n.align 4\n"
+        "rescue_start:\n"
+        "lui $8, 0x0040\n" // the ROM's vectors, and the error level: nothing interrupts this
+        "ori $8, $8, 0x0004\n"
+        "mtc0 $8, $12\n"
+        ".word 0x0000040f\n" // sync.p
+        "lui $8, 0xb000\n"
+        "ori $8, $8, 0xe060\n" // the word, in the DMA controller's stall address
+        "rescue_word:\n"
+        "lui $9, 0\n" // its two halves are put in before it's sent
+        "ori $9, $9, 0\n"
+        "sw $9, 0($8)\n"
+        "lui $8, 0xb000\n"
+        "ori $8, $8, 0xf220\n" // MSFLG, where the EE's writes raise bits
+        "ori $9, $0, 0x4000\n"
+        "sw $9, 0($8)\n"
+        "lui $9, 0x0007\n" // SMFLG, where they put the IOP's down
+        "sw $9, 0x10($8)\n"
+        "lui $10, 0x1000\n" // and the new IOP's is waited for, so far and no further
+        "1: lw $9, 0x10($8)\n"
+        "lui $11, 0x0004\n"
+        "and $9, $9, $11\n"
+        "bnez $9, 2f\n"
+        "addiu $10, $10, -1\n"
+        "bnez $10, 1b\n"
+        "nop\n"
+        "2: lui $8, 0xbfc0\n"
+        "jr $8\n"
+        "nop\n"
+        "rescue_end:\n"
+        ".set pop\n.section .text\n");
+
+extern unsigned int rescue_start[], rescue_word[], rescue_end[];
+
+// Whether the resident on the EE answers: a word of its own buffer is asked for.
+static int ee_answers(void) {
+    static unsigned char word[16];
+    struct p2mc_memory memory;
+    memory.space = P2MC_SPACE_EE;
+    memory.width = 4;
+    memory.reserved = 0;
+    memory.address = (unsigned int)ee_memory;
+    memory.count = 1;
+    return ee_ask(EE_READ, &memory, NULL, 0, word, 2) != P2MC_TIMEOUT;
+}
+
+// Writes the instructions over the EE's vectors and waits two seconds for the EE to reach
+// them. Returns whether it did: it's then waiting on the IOP's restart.
+static int ee_rescue(void) {
+    static unsigned int low[0x280 / 4] __attribute__((aligned(16))); // the vectors are 0x80 apart from 0
+    const unsigned int word = 0xA6u << 23 | 1 << 21 | 3 << 19 | (ee_idle ? 0 : 1) << 17 | 2;
+    SifDmaTransfer_t transfer;
+    int state, id = 0, i;
+
+    rescue_word[0] = (rescue_word[0] & 0xffff0000) | word >> 16;
+    rescue_word[1] = (rescue_word[1] & 0xffff0000) | (word & 0xffff);
+    for (i = 0; i < 5; i++)
+        memcpy((char *)low + i * 0x80, rescue_start, (rescue_end - rescue_start) * 4);
+    sceSifSetMSFlag(FLAG_TAKEN);
+    transfer.src = low;
+    transfer.dest = (void *)0;
+    transfer.size = sizeof(low);
+    transfer.attr = 0;
+    for (i = 0; i < 100 && !id; i++) {
+        CpuSuspendIntr(&state);
+        id = sceSifSetDma(&transfer, 1);
+        CpuResumeIntr(state);
+        if (!id)
+            DelayThread(1000);
+    }
+    if (!id)
+        return 0;
+    for (i = 0; i < 100 && !(sceSifGetMSFlag() & FLAG_TAKEN); i++)
+        DelayThread(20000);
+    return (sceSifGetMSFlag() & FLAG_TAKEN) != 0;
+}
+#endif
+
 static int ee_access(const struct p2mc_memory *memory, void *data, int data_length, unsigned char *out) {
     if (memory->space != P2MC_SPACE_EE)
         return P2MC_UNSUPPORTED;
@@ -1368,6 +1464,18 @@ static int answer(int type, int length) {
 #endif
             if (mode != P2MC_RESET_STUB && mode != P2MC_RESET_REBOOT)
                 return P2MC_BAD_REQUEST;
+#ifndef GAME
+            if (!ee_answers()) {
+                // The EE can't be asked. What the IOP can do alone is a restart from the ROM,
+                // whichever was asked for, and the answer says so; or nothing, and it says that.
+                int taken = P2MC_RESET_BY_IOP;
+                if (!ee_rescue())
+                    return P2MC_TIMEOUT;
+                memcpy(reply.body, &taken, 4);
+                reset_wanted = 3;
+                return 4;
+            }
+#endif
             reset_wanted = mode == P2MC_RESET_REBOOT ? 2 : 1; // once it's been answered
         }
         return 0;
@@ -1437,7 +1545,7 @@ static void serve(int sock) {
         reply.status = result < 0 ? result : P2MC_OK;
         if (send_frame(header.type, P2MC_FLAG_REPLY, header.id, &reply, 4 + (result > 0 ? result : 0), NULL, 0))
             return;
-        if (reset_wanted == 2) {
+        if (reset_wanted >= 2) {
             // A restart through the ROM doesn't touch the adapter as the console's button
             // does: it's left powered and running, and on an SCPH-70011 the bay's driver or
             // the Ethernet driver of the ps2mcp started next then failed to load (2026-12-22).
@@ -1446,6 +1554,13 @@ static void serve(int sock) {
             DelayThread(200000);
             Dev9CardStop();
         }
+#ifndef GAME
+        if (reset_wanted == 3) {
+            // The EE is in what was written over its vectors, waiting for the IOP that this starts
+            ReBootStart("rom0:UDNL rom0:EELOADCNF", 0);
+            reset_wanted = 0;
+        }
+#endif
         if (reset_wanted) {
             // The resident on the EE starts the loader as it first started, which resets the
             // IOP and this module with it.

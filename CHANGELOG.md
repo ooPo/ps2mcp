@@ -2,6 +2,13 @@
 
 ## Not released yet
 
+- **A `reset` the EE can't take** no longer answers as if it had been. ps2mcp's module asks
+  the EE first; if nothing answers (a program took the kernel's exception vectors) it
+  writes a jump to the ROM over them with the SIF's DMA and starts the IOP again once the
+  EE has reached it, and `reset` says the console was started from its ROM. If the EE
+  never reaches it (interrupts off, or a small loop) `reset` and `reboot` say the console
+  needs its button, and the module goes on answering. Tried in an emulator;
+  `scripts/rescue-test` is the test.
 - **`last` in the identity, and in `status`:** what started the console again, in words,
   from a word the loader leaves before a `reboot` and the one started next takes. The
   first piece of [docs/supervision.md](docs/supervision.md), a design for a console that

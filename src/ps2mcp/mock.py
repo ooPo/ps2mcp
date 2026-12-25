@@ -149,6 +149,7 @@ class MockTarget:
         self.met = False  # a host has said hello beside the game
         self.last = None  # what the identity gives as the last thing the target did by itself
         self.silent = False  # requests are taken and nothing is answered
+        self.ee_lost = None  # the EE can't be asked: "reached" by what the IOP writes, or "deaf" to it
         self.memory = Memory()
         self.cycles = 0
         self.running = False
@@ -371,6 +372,15 @@ class Connection:
             if mode != p.RESET_REBOOT:
                 raise Fail(p.Status.UNSUPPORTED)
             return self.target.leave_game()
+        if self.target.ee_lost == "deaf":
+            raise Fail(p.Status.TIMEOUT)
+        by_iop = self.target.ee_lost == "reached"
+        self.target.ee_lost = None
+        self.target.memory = Memory()
+        self.target.cycles = 0
+        self.target.running = False
+        if by_iop:
+            return struct.pack("<I", p.RESET_BY_IOP)
         self.target.memory = Memory()
         self.target.cycles = 0
         self.target.running = False

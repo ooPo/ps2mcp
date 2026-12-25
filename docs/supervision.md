@@ -1,7 +1,8 @@
 # Supervision: how a console gets itself back, and says so
 
 **State, 2026-12-25:** a design, agreed. Stage 1 of five is built (the saying: the word,
-`last`, the host's side of the allowance); the rest isn't. It follows
+`last`, the host's side of the allowance) and so is stage 2 (a `reset` the EE doesn't
+take), tried in an emulator; the rest isn't. It follows
 [failures.md](failures.md), whose classes (A to J) and promise it uses, and whose five
 decisions were taken as that page suggested: the promise as written, with the saying
 first; no hardware and no power cycle yet; 20 seconds of silence before anything acts,
@@ -24,7 +25,7 @@ on the IOP.
 | Watcher | Watches | By | Acts when |
 |---|---|---|---|
 | The EE's resident (its vertical-blank handler) | That ps2mcp's module on the IOP is being run | A **beat**: one more bit of the SIF's flag register, set by the module once a second, put down by the handler | No beat for the allowance: by itself |
-| ps2mcp's module on the IOP | That the EE's resident is being run | The asking it already has (`ee_ask`), of nothing, when a host wants something of the EE | The EE doesn't answer: **only when a host asks** for `stop`, `reset` or `reboot` |
+| ps2mcp's module on the IOP | That the EE's resident is being run | The asking it already has (`ee_ask`), of nothing, when a host wants something of the EE | The EE doesn't answer: **only when a host asks** for `reset` or `reboot` |
 | The loader, as it starts | The adapter and its drivers | What it does now: the bay's state before and after its driver | As now (class B's three cures) |
 | ps2mcp's module on the IOP | That the adapter still passes frames | The Ethernet driver's own account of its link, and the adapter's registers reading as an adapter's | Last stage, below: the weakest part |
 
@@ -241,6 +242,35 @@ printed, nothing acted on, to see what silences ordinary work has.
   its ROM". The card's ps2mcp is 1.3.1, which doesn't know the word, so it read the
   register and not `last`, and left the word there: a later loader that does know it
   will say it once, stale.
+
+**Stage 2, 2026-12-25.**
+
+- **The module asks before it answers.** A `reset` or `reboot` first has the resident read
+  a word of its own buffer, two seconds given. Answered: everything as it was. Not: the
+  instructions go over the EE's five vectors, 104 bytes each, and two seconds are given for
+  the EE's sign, a bit of the flag register it sets (0x4000). With the sign the answer is
+  OK with a body that says the target is starting from its ROM, and then the bay is shut
+  down and the IOP started again; without it the answer is TIMEOUT and nothing more is
+  done. `stop` is left as it was: it says the EE isn't answering, and the heavier thing
+  is the host's to ask for.
+- **The word** is left by the instructions themselves, on the EE, before the sign:
+  `the EE didn't take what a host asked for 2 s while a program was running; the console
+  was started again from its ROM, by the IOP`.
+- **The host** says which happened: `reset` answers that the IOP started the target again
+  and whether it's back, or that the console needs its button with ps2mcp's module still
+  answering. `reboot` says the second the same way.
+- **One thing the refusal can't promise.** What was written stays written. If the EE comes
+  to it later (its vector's line leaves the cache after all) the console starts itself
+  again then, with the bay not shut down first, which the loader started next deals with.
+- **Tried, tests first.** `scripts/rescue-test` in Project Emotion under BIOS 2.00, each
+  way failing on the module as it was (`reset` answered as if done, both times) and
+  passing after: `taken`, against `vector_test busy`, answered "rebooted" 1.4 s after the
+  asking and the console went to its ROM; `refused`, against `hang_test deaf` (interrupts
+  off), answered TIMEOUT after 8.4 s of the emulator's running, the module answering a
+  hello and a read after. A reset at idle and one beside a program that spins went as
+  before. One test against the mock for the host's words. **Not yet on a console.**
+- The two waits are counted in sleeps and come to more than two seconds each: how long a
+  refusal takes on a console is to be measured there.
 
 ## Not in this design
 

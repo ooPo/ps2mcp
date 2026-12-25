@@ -1,0 +1,74 @@
+#!/bin/sh
+# rescue-test <address> taken|refused: for those who change ps2mcp. Tries a `reset` that the
+# EE can't take (docs/supervision.md, stage 2).
+#
+#   taken    runs vector_test busy, which takes the kernel's exception vectors, and asks for
+#            a reset. The IOP is to restart the console by itself, and the answer to say
+#            that the reset was a restart from the ROM. A console that starts ps2mcp by
+#            itself is then waited for; an emulator with no memory card doesn't come back.
+#   refused  runs hang_test deaf, which spins with interrupts off, and asks for a reset.
+#            Nothing can be done, and the answer is to say so within a few seconds, with
+#            ps2mcp's module on the IOP still answering after.
+#
+# Both leave a console that doesn't start ps2mcp by itself needing its button, and
+# `refused` leaves any console so.
+here=$(cd "$(dirname "$0")/.." && pwd)
+python=$here/.venv/bin/python
+[ -x "$python" ] || python=python3
+exec "$python" - "$here/build/console/tests" "$@" <<'PY'
+import asyncio, sys, time
+from ps2mcp import protocol as p
+from ps2mcp.session import Session
+
+async def main():
+    if len(sys.argv) < 4 or sys.argv[3] not in ("taken", "refused"):
+        sys.exit("usage: rescue-test <address> taken|refused")
+    root, address, mode = sys.argv[1:4]
+    session = Session(address, root, None)
+    await asyncio.wait_for(session.ensure(), 30)
+    print(session.identity.get("stub"), session.identity.get("model"), session.program)
+    if session.identity.get("mode") or session.program["state"] != "idle":
+        sys.exit("the target isn't idle at its loader: nothing done")
+    program, argument = ("vector_test.elf", "busy") if mode == "taken" else ("hang_test.elf", "deaf")
+    outcome = await session.run(f"host:{program}", (argument,), timeout=5, until="for ever")
+    print(f"{program} {argument}: {outcome.get('state')}")
+    await asyncio.sleep(2)
+    start = time.monotonic()
+    try:
+        how = await session.reset(wait=0)
+    except p.TargetError as error:
+        how = f"refused ({error.status.name})"
+    except (ConnectionError, TimeoutError) as error:
+        how = f"no answer ({error})"
+    took = time.monotonic() - start
+    print(f"reset: {how}, {took:.1f} s after the asking")
+    if mode == "refused":
+        ok = how == "refused (TIMEOUT)" and took < 15
+        try:
+            await session.hang_up()
+            await asyncio.wait_for(session.ensure(), 10)
+            data = await session.read(p.Space.IOP, 0x00010000, 4, 1)
+            print(f"the IOP still answers: {session.identity.get('stub')}, read {data.hex()}")
+        except Exception as error:
+            ok = False
+            print(f"the IOP doesn't answer after: {type(error).__name__} {error}")
+    else:
+        ok = how == "rebooted"
+        if ok:
+            await session.hang_up()
+            start = time.monotonic()
+            while time.monotonic() - start < 120:
+                try:
+                    await asyncio.wait_for(session.ensure(), 5)
+                    print(f"back {time.monotonic() - start:.0f} s after: {session.identity.get('stub')}, "
+                          f"{session.program}, last: {session.identity.get('last')}")
+                    break
+                except (ConnectionError, TimeoutError):
+                    await asyncio.sleep(1)
+            else:
+                print("not back in 120 s (an emulator with no memory card isn't)")
+    print("ok" if ok else "FAIL")
+    sys.exit(0 if ok else 1)
+
+asyncio.run(main())
+PY

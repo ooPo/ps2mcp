@@ -569,11 +569,24 @@ class Session:
         await self.debug(p.Debug.CONTINUE)
         return await self.outcome(deadline, until, state)
 
-    async def reset(self):
-        """Resets the target, which drops the link, and connects again."""
-        await self.request(p.Type.RESET, struct.pack("<I", 0))
+    async def reset(self, wait=120.0):
+        """Resets the target, which drops the link, and connects again. Returns "afresh", or
+        "rebooted" where the target's EE couldn't take a reset and the target started itself
+        again from its ROM instead (its answer then says so): that's waited for `wait`
+        seconds, and it's "rebooted" whether or not the target came back in them."""
+        reply = await self.request(p.Type.RESET, struct.pack("<I", 0))
         self.quiet_until = 0.0
         self.program = {"state": "idle"}
+        if len(reply) >= 4 and struct.unpack_from("<I", reply)[0] == p.RESET_BY_IOP:
+            await self.hang_up()
+            deadline = asyncio.get_running_loop().time() + wait
+            while asyncio.get_running_loop().time() < deadline:
+                try:
+                    await self.ensure()
+                    break
+                except (ConnectionError, TimeoutError):
+                    await asyncio.sleep(1)
+            return "rebooted"
         if self.task:
             try:
                 await asyncio.wait_for(asyncio.shield(self.task), 5)
@@ -585,11 +598,13 @@ class Session:
         delay = 0.05
         for _ in range(12):  # a console needs a few seconds to come back
             try:
-                return await self.ensure()
+                await self.ensure()
+                return "afresh"
             except ConnectionError:
                 await asyncio.sleep(delay)
                 delay = min(delay * 2, 2)
         await self.ensure()
+        return "afresh"
 
     async def reboot(self, wait=0.0):
         """Starts the target again from its ROM, which ends ps2mcp on it. Returns whether it

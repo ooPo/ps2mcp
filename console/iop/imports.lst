@@ -48,6 +48,7 @@ ioman_IMPORTS_end
 
 modload_IMPORTS_start
 I_LoadStartModule
+I_ReBootStart
 modload_IMPORTS_end
 
 timrman_IMPORTS_start

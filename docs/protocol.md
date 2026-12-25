@@ -136,6 +136,14 @@ a target doesn't know is BAD_REQUEST. The target replies and then resets, which 
 **the link closes**, and the host connects and says HELLO again, trying for as long as a
 console takes to come back.
 
+A console's EE may have nothing left on it to be asked: a program that took the kernel's
+exception vectors, or keeps interrupts off. The stub on the IOP finds that out before it
+answers, and does what it can alone, which for either mode is a start from the ROM
+([supervision.md](supervision.md)). Its answer then has a body, 32 bits, 2: the target
+is starting again from its ROM whichever mode was asked for. If that couldn't be done either
+the answer is TIMEOUT, nothing has been changed that the host can see, the stub goes on
+answering, and the console needs its button.
+
 ## Memory
 
 ### READ (0x0101) and WRITE (0x0102)
@@ -224,7 +232,7 @@ Ends the program that's running, with no EXIT event, and leaves the target idle.
 
 With no program running it's OK and does nothing. TIMEOUT means the program couldn't be made to
 stop: on a console, one that keeps interrupts off or has taken the vertical blank's interrupt,
-which is how the stub gets a word in. RESET is then worth trying, and after it the button.
+which is how the stub gets a word in. RESET is then worth trying: it says whether it could do anything.
 
 ## Measurement
 

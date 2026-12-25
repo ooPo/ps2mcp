@@ -1,5 +1,6 @@
 // A program that never ends: it spins in its main thread ("spin", the default), or sleeps
-// ("sleep"). Something else has to stop it.
+// ("sleep"), or spins with interrupts off ("deaf"), which nothing on the EE gets it back
+// from. Something else has to stop it.
 
 #include <kernel.h>
 #include <stdio.h>
@@ -16,6 +17,8 @@ int main(int argc, char *argv[]) {
            argc > 1 ? argv[1] : "spin");
     if (argc > 1 && !strcmp(argv[1], "sleep"))
         SleepThread();
+    if (argc > 1 && !strcmp(argv[1], "deaf"))
+        DIntr();
     for (;;)
         count++;
     return 0;

@@ -93,6 +93,7 @@ class Cap(enum.IntFlag):
 
 
 RESET_REBOOT = 1  # RESET's mode: the whole target from its ROM, ps2mcp gone with it
+RESET_BY_IOP = 2  # in RESET's answer: the EE couldn't take it, and the IOP started the target again from its ROM
 RUN_HAND_OVER = 1  # RUN's flag: the program has the target from here on, for good
 RUN_GAME = 2  # RUN's flag: a game, with the target coming back beside it and able to do less
 DISC_PROGRAM = "cdrom0:"  # the path, for a game, that means the program the disc itself names

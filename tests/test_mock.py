@@ -626,3 +626,20 @@ async def test_a_silence_that_was_agreed_is_told_as_one(session, tmp_path):
     await call("stop")
     assert (await structured("status"))["quiet"] is None
     assert "from 0" in await refused("run", path="demo.elf", quiet=-1)
+
+
+async def test_a_reset_the_ee_cannot_take(session, tmp_path):
+    (tmp_path / "demo.elf").write_bytes(elf())
+    await structured("run", path="demo.elf", arguments=["--mock-hang"], timeout=0.2)
+    # A program that left nothing on the EE to ask, and that the IOP's write reaches
+    session.mock.ee_lost = "reached"
+    words = (await call("reset")).content[0].text
+    assert "couldn't take" in words and "from its ROM" in words and "is back" in words
+    assert (await structured("status"))["program"] == {"state": "idle"}
+    # And one it doesn't: nothing is done, and the target still answers
+    await structured("run", path="demo.elf", arguments=["--mock-hang"], timeout=0.2)
+    session.mock.ee_lost = "deaf"
+    for name in ("reset", "reboot"):
+        words = await refused(name)
+        assert "reset button" in words and "still answering" in words
+    assert (await structured("read_memory", address="0x00010000", space="iop"))["values"]

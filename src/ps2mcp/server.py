@@ -90,6 +90,13 @@ def explained(what):
                 "bring it back (a program that took the kernel's exception vectors, or keeps "
                 "interrupts off) the console's own reset button is needed"
             )
+        if error.status == p.Status.TIMEOUT and what in ("reset", "reboot"):
+            reasons[error.status] = (
+                "the target's EE can't be asked, and what the IOP wrote over its exception vectors "
+                "wasn't reached in two seconds (a program in a small loop, or with interrupts off): "
+                "the console needs its reset button. ps2mcp's module on the IOP is still answering, "
+                "and the console may yet start itself again if the EE comes to what was written"
+            )
         if error.status == p.Status.NOT_FOUND and what == "start_game":
             reasons[error.status] = (
                 "the target found no such program: a game's is on a device of the target's own, "
@@ -832,13 +839,21 @@ async def reset() -> str:
     """Resets the target to the state it starts in, and connects to it again. Use it to
     recover a target that's stuck, or to start a measurement from a known state.
 
+    A console whose EE can't be asked (a program took the kernel's exception vectors, say) is
+    started again from its ROM by its IOP instead, where that can be done, and the answer
+    says so: it's then back only if it starts ps2mcp by itself. Where it can't be done the
+    answer says the console needs its button.
+
     On a console that state is ps2mcp's loader started afresh, not the console switched on:
     the IOP is reset, but the EE's COP0 isn't (Cause keeps bits from earlier exceptions).
     VIF0's ROW and COL are as the last program left them, and the GS as the loader's screen
     did."""
     with explained("reset"):
-        await session.reset()
-    session.record("reset", {}, "ok")
+        how = await session.reset()
+    session.record("reset", {}, how)
+    if how == "rebooted":
+        back = f"{session.identity.get('stub', 'the target')} is back" if session.connected else "it isn't back yet"
+        return f"the EE couldn't take a reset, so the IOP started the target again from its ROM; {back}"
     return f"reset; {session.identity.get('stub', 'the target')} is back"
 
 

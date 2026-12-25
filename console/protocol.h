@@ -88,6 +88,8 @@ enum {
 // RESET's modes.
 #define P2MC_RESET_STUB 0
 #define P2MC_RESET_REBOOT 1
+// In RESET's answer, as its body: the EE couldn't take it, and the IOP started the target again from its ROM
+#define P2MC_RESET_BY_IOP 2
 
 // RUN's flags.
 #define P2MC_RUN_HAND_OVER 1
