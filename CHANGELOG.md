@@ -9,7 +9,7 @@
   silence that's expected is to be let be, or turn the watching off. The IOP isn't asked
   to start again, which one kept from running never gets to: the EE writes a jump to the
   ROM over its exception vector. An IOP with interrupts off isn't reached.
-  `scripts/beat-test` is the test. Tried in an emulator, not on a console.
+  `scripts/beat-test` is the test. Tried in an emulator, and its `starve` on an SCPH-70011.
 - **A `reset` the EE can't take** no longer answers as if it had been. ps2mcp's module asks
   the EE first; if nothing answers (a program took the kernel's exception vectors) it
   writes a jump to the ROM over them with the SIF's DMA and starts the IOP again once the

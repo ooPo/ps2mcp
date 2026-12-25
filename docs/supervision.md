@@ -2,7 +2,8 @@
 
 **State, 2026-12-25:** a design, agreed. Stage 1 of five is built (the saying: the word,
 `last`, the host's side of the allowance), stage 2 (a `reset` the EE doesn't take) and
-stage 3 (the beat), tried in an emulator, and on a console in ordinary work only. Stages 4 and 5 aren't
+stage 3 (the beat), tried in an emulator, and on a console in ordinary work and one
+starving (`beat-test starve`), which it came back from by itself. Stages 4 and 5 aren't
 begun. It follows
 [failures.md](failures.md), whose classes (A to J) and promise it uses, and whose five
 decisions were taken as that page suggested: the promise as written, with the saying
@@ -346,7 +347,15 @@ printed, nothing acted on, to see what silences ordinary work has.
   once: both its lines came back together, the beat was never late and nothing acted,
   rightly. The emulator's runs had all been in an IOP's first 116 s. Run there on an IOP
   some minutes up it did the same, and with the module put right the test passes there
-  again. The console's own run with it is still to come.
+  again.
+- **And the second passed: the write over the vector reaches a real IOP.** The same
+  console, the module put right, 45 s taken. Silent when first asked; answering again
+  29 s after the module was started, which is 16 s before its starving would have ended
+  by itself; `last`: `no beat from the IOP for 20 s while the loader was idle; the IOP
+  was started afresh (1)`; `beat_late` back at 0, a new module. No button. So an IOP
+  that's busy in a thread comes to its exception vector as written under it, whatever
+  its instruction cache holds. `forever`, `die`, `iopreset` and `quiet` haven't been run
+  on a console, nor an IOP with its interrupts off, which this doesn't reach.
 
 ## Not in this design
 
