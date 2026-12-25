@@ -3,8 +3,7 @@
 **State, 2026-12-25:** a design, agreed. Stage 1 of five is built (the saying: the word,
 `last`, the host's side of the allowance), stage 2 (a `reset` the EE doesn't take) and
 stage 3 (the beat), tried in an emulator, and on a console in ordinary work and one
-starving, a starving for good and a program that started the IOP again, all of which it
-came back from by itself, and one agreed silence, let be. Stages 4 and 5 aren't
+all five of `beat-test`'s cases. Stages 4 and 5 aren't
 begun. It follows
 [failures.md](failures.md), whose classes (A to J) and promise it uses, and whose five
 decisions were taken as that page suggested: the promise as written, with the saying
@@ -369,8 +368,10 @@ printed, nothing acted on, to see what silences ordinary work has.
 - **`forever` there: back from an IOP taken for an hour.** Answering 25 s after, a new
   module, the same `last` as `starve`'s, no button. Class D's worst, which nothing ended
   by itself.
-  `die` hasn't been run on a console, nor an IOP with its interrupts off, which this
-  doesn't reach.
+- **`die` there: back from an exception nothing catches.** Answering 26 s after, a new
+  module, the same `last`, no button. So all five of `beat-test`'s cases have passed on
+  an SCPH-70011 as in the emulator. Not tried anywhere: an IOP with its interrupts off,
+  which this doesn't reach.
 
 ## Not in this design
 
