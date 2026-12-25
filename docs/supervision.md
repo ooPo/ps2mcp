@@ -2,7 +2,7 @@
 
 **State, 2026-12-25:** a design, agreed. Stage 1 of five is built (the saying: the word,
 `last`, the host's side of the allowance), stage 2 (a `reset` the EE doesn't take) and
-stage 3 (the beat), tried in an emulator and not yet on a console. Stages 4 and 5 aren't
+stage 3 (the beat), tried in an emulator, and on a console with the watching off only. Stages 4 and 5 aren't
 begun. It follows
 [failures.md](failures.md), whose classes (A to J) and promise it uses, and whose five
 decisions were taken as that page suggested: the promise as written, with the saying
@@ -328,6 +328,14 @@ printed, nothing acted on, to see what silences ordinary work has.
 - **For a console's first runs** the watching can be turned off (`QUIET`, all ones) and
   `beat_late` read after ordinary work, to see what silences that has before anything
   acts on one.
+- **The first of them, on an SCPH-70011 (2026-12-25).** The build was put in memory by
+  `update-console`, the watching turned off at once, and nothing acted. `beat_late`, the
+  most so far in milliseconds, read after each piece of work: 0 after a program and a
+  minute idle; 6 after 4 MiB of the EE's memory read (5.3 s); 35 after the IOP's 2 MiB
+  (1.4 s); 473 after five programs run from `host:` one after another; 473 still after a
+  screenshot. So ordinary work keeps the beat within half a second of its time, against
+  an allowance of 20 s. (A 0 is a beat never a whole millisecond past its second.) The
+  watching hasn't been on on a console yet, and nothing has been starved there.
 
 ## Not in this design
 
