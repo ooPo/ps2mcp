@@ -2,7 +2,8 @@
 
 **State, 2026-12-24:** a proposal, for review. Nothing here is built. It's the first two
 parts of a piece of work whose third is a design: what can go wrong, from the record, and
-what ps2mcp should promise about it. The design waits on this being agreed.
+what ps2mcp should promise about it. The five decisions at its end were taken as
+suggested on 2026-12-25, and the design is [supervision.md](supervision.md).
 
 **Why it's written.** Each time a console stopped answering, the cause was looked for and a
 cure was added for that cause: the bay shut down before a restart, a start-over when the

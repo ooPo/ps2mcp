@@ -1,0 +1,228 @@
+# Supervision: how a console gets itself back, and says so
+
+**State, 2026-12-25:** a design, for review. Nothing here is built. It follows
+[failures.md](failures.md), whose classes (A to J) and promise it uses, and whose five
+decisions were taken as that page suggested: the promise as written, with the saying
+first; no hardware and no power cycle yet; 20 seconds of silence before anything acts,
+each time a number the host can set; on always at the loader and as now beside a game; and
+each fault made to happen in an emulator, by a test that fails, before its cure is written.
+
+## The idea in one paragraph
+
+Today everything flows down one chain, host to IOP to EE, and nothing flows up it. The
+design adds the three things that were missing. **Each processor watches the other:** the
+IOP's module gives the EE a beat, and the EE's part answers the IOP's asking. **Each can
+act for the other:** the EE starts a silent IOP afresh, which it can already do and is
+never told to; the IOP restarts an EE that doesn't take a host's `reset`, by the write
+shown on 2026-12-24. **And whatever is done leaves a word** that the next `status` gives.
+Nothing new is loaded on a console: no module, no thread on the EE, and one thread more
+on the IOP.
+
+## Who watches what
+
+| Watcher | Watches | By | Acts when |
+|---|---|---|---|
+| The EE's resident (its vertical-blank handler) | That ps2mcp's module on the IOP is being run | A **beat**: one more bit of the SIF's flag register, set by the module once a second, put down by the handler | No beat for the allowance: by itself |
+| ps2mcp's module on the IOP | That the EE's resident is being run | The asking it already has (`ee_ask`), of nothing, when a host wants something of the EE | The EE doesn't answer: **only when a host asks** for `stop`, `reset` or `reboot` |
+| The loader, as it starts | The adapter and its drivers | What it does now: the bay's state before and after its driver | As now (class B's three cures) |
+| ps2mcp's module on the IOP | That the adapter still passes frames | The Ethernet driver's own account of its link, and the adapter's registers reading as an adapter's | Last stage, below: the weakest part |
+
+Why the two directions differ. **A silent IOP means nobody can reach the console,** so
+nobody can be asked, and waiting helps no one: the EE acts by itself. **A silent EE with
+the IOP well means a host can still get in,** see that, and choose; and a program may
+have its reasons. So the IOP never ends a program by itself. It says the EE isn't
+answering, and makes the host's `reset` and `reboot` work anyway.
+
+### The beat
+
+- The module's new thread, at the listener's own priority, sets `FLAG_BEAT` once a
+  second. At that priority it's run when the listener would be, and isn't when something
+  above them is taking the IOP's time, which is the thing to be known.
+- The resident's handler already reads that register sixty times a second. It puts the
+  bit down when it's up and counts vertical blanks since it last was. No thread, no
+  kernel call, a few instructions more a frame.
+- It tells classes D (starved), E (dead) and F (a program's own restart of the IOP) apart
+  from nothing, and doesn't tell them from each other. The cure is the same for all
+  three, and the word left says "no beat".
+- The beat isn't looked for while the loader itself is starting the IOP or loading
+  modules, nor before the first one has been seen.
+
+### The allowance
+
+How long a silence is let be. **20 seconds, unless a host has agreed another.**
+
+- A host that's about to ask for something quiet says for how long: one more request,
+  `QUIET <seconds>`, which the module passes to the resident before answering. It lasts
+  until the next request of any kind arrives or the seconds are up. `run` gets an argument
+  for it, so that a probe known to poll for a minute is given its minute.
+- ps2mcp gives itself the allowance for what it knows is long: loading a program, a
+  sequence with interrupts off.
+- The host's side keeps the time it gave. A request that times out inside it is reported
+  as "quiet, as agreed, until …" and not as a console that's gone: that's the promise's
+  fifth part, and it's all on the host.
+- A host can turn the watching off (`QUIET 0` meaning for good, until a `reset`), as the
+  watch beside a game can be given no seconds.
+
+## What's done, least first
+
+| Step | What | Who can do it | When |
+|---|---|---|---|
+| 1 | **The IOP afresh,** every module loaded again: the loader started as it first started, which is what `reset` does | The EE's resident, by itself | No beat for the allowance |
+| 2 | **The console from its ROM,** the bay shut down first: what `reboot` does | The EE's resident, by itself | Step 1 was taken and no beat came within 20 s of it; and only on a console known to start ps2mcp by itself (below) |
+| 3 | **The EE's vectors written over** by the IOP, then the IOP started again | The IOP's module | A host's `reset` or `reboot` that the EE hasn't taken in two seconds |
+
+**Step 1 ends whatever program was running.** That's the price of class F for a program
+that isn't a game: it restarted the IOP, ps2mcp went with it, and twenty seconds later the
+console is the loader again and says why. Today it's the button.
+
+**Step 3, as the trial showed it has to be.** The module writes the vectors, and the
+instructions written do one thing more than the trial's: they raise a bit of the flag
+register the EE sets, before waiting for the new IOP. The module looks for that bit for
+two seconds. Seen: the EE is in the ROM's hands, and the module shuts the bay down and
+starts the IOP again. Not seen: the EE never ran what was written (a small loop, or
+interrupts off), the module **stays as it is and answers the host "the EE didn't take it:
+the console needs its button"**, and the console is still reachable for whatever else a
+host wants of the IOP. The trial started the IOP again regardless and threw away the only
+part of ps2mcp that was answering.
+
+A `reset` taken this way is a `reboot`: with the EE's part gone there's no loader to
+start again. The answer says so.
+
+### Knowing that a console starts ps2mcp by itself
+
+Step 2 on a console that doesn't is class I: a console at its browser, for good. Nothing
+on a console says how it was started, so it's **learned**: a loader that finds the word
+left by a restart ps2mcp made (below) knows that this console, restarted, came back to
+ps2mcp. It keeps that as a bit of the word it leaves from then on. Until then step 2 isn't
+taken by itself, and a console whose step 1 has failed stops there and says so on its
+screen.
+
+So the first proof is a `reboot` a host asked for, once after power on. It's forgotten at
+power off, since the word is in a register. That's deliberate: nothing is written to a
+memory card for this.
+
+### Not for ever
+
+Each step taken by itself is counted in the word. **Three in a row with no host's hello
+between, and the watching stops:** the console stays as it is, its screen saying what was
+tried. A fault that outlasts a restart then costs three restarts and not a console
+restarting all night.
+
+## The word
+
+One 32-bit word, as the watch beside a game leaves now, and for the same reason: on an
+SCPH-70011 the DMA controller's stall address is the one place found that a restart
+through the ROM doesn't clear. A step that doesn't go through the ROM keeps it in the
+loader's own kept memory.
+
+| Bits | What |
+|---|---|
+| A mark | That it's ps2mcp's word and not what was there |
+| Who noticed | The resident (no beat), the module at a host's asking (the EE silent), the loader (the adapter), the part beside a game (its watch, as now) |
+| What was done | Step 1, 2 or 3; or nothing, with the watching stopped |
+| What was running | The loader idle, a program, a module's start, a game |
+| Seconds | How long the silence had lasted, to 255 |
+| Count | Steps taken in a row with no hello between |
+| Self-starting | This console has come back to ps2mcp from a restart before |
+
+The loader started next takes the word, clears the register and gives it **once**, in the
+identity, in words: `last: no beat from the IOP for 21 s while host:probe.irx was
+starting; the IOP was started afresh (1)`. The watch's word beside a game becomes one
+kind of this and keeps its details. Adding to the identity changes nothing else of the
+protocol, as `bay` and `watch` didn't.
+
+For step 3 the word is written by the instructions the IOP puts on the EE, on their way
+to the ROM: the IOP can't reach the register itself.
+
+**Whether an SCPH-30001's ROM leaves that register alone isn't known.** Where it doesn't,
+steps 2 and 3 still happen and nothing says so afterwards, and that console never learns
+that it starts itself. To be asked when that console next runs ps2mcp.
+
+## What a host sees
+
+- `status` says, beside what the program is doing: whether the EE is answering, and for
+  how long it hasn't; the allowance in force; and `last`, once.
+- `stop`, `reset` and `reboot` answer with what happened, not only that they were taken:
+  done; done through the IOP, as a reboot; or not taken, the console needing its button.
+- A time-out inside an agreed quiet says so.
+
+## The classes, under this design
+
+| Class | Today | With this |
+|---|---|---|
+| A, the host can't get in | A retry | The same |
+| B, the adapter at a start | Three cures, then the button | The same cures; then step 2 where the console is known to start itself; a word either way |
+| C, the network stops | The button | The last stage: if the module sees the link gone or the adapter not reading as one, it stops its beat, and the EE does the rest. A network that's wrong in a way the module can't see stays outside |
+| D, the IOP starved | The button, or a long wait | Step 1 after the allowance; or waited out, if agreed |
+| E, the IOP dead | The button | Step 1 after 20 s |
+| F, a program restarts the IOP | The button, but for a game | Step 1 after 20 s; a game as now |
+| G, the EE's part lost, the program busy | The button | Step 3, at the host's asking |
+| G, a small loop or interrupts off | The button | The button, and the host is told so in two seconds, with the IOP still answering |
+| H, beside a game, the part never called | The button | Unchanged here |
+| I, J | A person | A person |
+
+**Beside a game nothing changes in this design** beyond the word's new form: the watch
+until the first hello, and after it only what the host asks. Step 3 would work for a
+game's `reboot` too, since ps2mcp's smaller module is the one answering there; it's left
+until the loader's side is proven.
+
+## The times, and one change to what was promised
+
+- Silence acted on: the allowance, 20 s.
+- Step 1 to a console that answers: to be measured; a `reset` today is a few seconds and
+  the modules' loading most of it.
+- Step 2 after a failed step 1: 20 s more, then 13 to 18 s to the ROM's start and about 30
+  from a memory card.
+
+So the common case, step 1 alone, is back well inside the promise's 60 seconds after the
+silence is noticed. **The worst case isn't:** a step 1 that fails and a step 2 from a card
+come to about 70. failures.md said 60 at the worst. Either the promise says 90, or step 2
+waits less than 20 s for step 1 to show. *Suggested:* say 90; a step 1 that's slow on a
+bad day shouldn't be cut short by a restart.
+
+## What it costs a console
+
+- The IOP: one thread and its stack (about 1 KB), a few hundred bytes of code, and the
+  instructions for step 3, under 100 bytes. The module for a game's IOP gets none of it
+  yet.
+- The EE: a counter and a comparison in a handler that's already run every frame, and
+  the two steps' code, which is there already.
+- The protocol: one request (`QUIET`), fuller answers to three, two more things in the
+  identity. A host that knows none of it sees a console that behaves as 1.3.1 does until
+  something goes quiet for 20 seconds.
+- **A program's own view of the console changes by one flag bit a second** in a register
+  programs don't use. Project Emotion's probes read registers nothing set, and the
+  record of what differs under ps2mcp gets a line.
+
+## How it's built: five stages, each tried before it's written
+
+Every stage begins with a test in an emulator that makes its fault happen and fails, and
+ends with that test passing and one approved run on a console. `vector_test` and
+`restart_iop` are the first two such pieces.
+
+| Stage | What's built | The fault, made on purpose |
+|---|---|---|
+| 1. **The saying** | The word in its new form; `last` in the identity; the fuller `status`; the host's side of the allowance | The watch beside a game, which leaves a word already: the same test, the new words |
+| 2. **A `reset` the EE doesn't take** | Step 3, with its sign from the EE and its honest refusal | `vector_test busy` (comes back); a program with interrupts off for good (told "the button" in two seconds, the IOP still answering) |
+| 3. **The beat and step 1** | The beat, the count, `QUIET`, the allowance | A module whose thread spins above ps2mcp's for N seconds (waited out when agreed, step 1 when not); a module that reads a bus error; a program that restarts the IOP |
+| 4. **Step 2** | The learning that a console starts itself; the count of three | A build whose step 1 is made to fail: the Ethernet driver refused, as the game's is |
+| 5. **The network** | The module's look at its own link and adapter | The emulator's cable pulled, if it can be: to be found out |
+
+Stage 2's second test can't be `vector_test` spinning: Project Emotion's caches hold no
+bytes, so there the spinning program restarts too, and the refusal would never be seen.
+Interrupts off for good shows the same refusal honestly.
+
+On a console, stage 3 is the one to be careful of: a step 1 taken wrongly ends a program
+someone was running. Its first console runs are with the allowance long and the count
+printed, nothing acted on, to see what silences ordinary work has.
+
+## Not in this design
+
+- **A power cycle through the drive's controller,** and **anything outside the console
+  that presses its button:** decided against for now. What they'd add is the small loop
+  and interrupts off for good.
+- **Class H,** a game that never calls the part.
+- **A console's memory card mid-write** at a step taken by itself. Step 1 doesn't cut a
+  card's power; step 2 goes through the ROM as `reboot` does. Said, and not solved: a host
+  that's writing a card should ask for quiet first.
+- **The game's side** beyond the word.
