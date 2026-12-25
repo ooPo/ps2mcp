@@ -33,6 +33,9 @@ async def main():
           "beat_late:", session.identity.get("beat_late"))
     if session.identity.get("mode") or session.program["state"] != "idle":
         sys.exit("the target isn't idle at its loader: nothing done")
+    # What the module there says of its own start, which it says for as long as it's there:
+    # a console that an earlier run started afresh says so still
+    before = session.identity.get("last")
     start = time.monotonic()
     try:
         if mode == "quiet":
@@ -51,7 +54,11 @@ async def main():
     while time.monotonic() - start < 150:
         try:
             await asyncio.wait_for(session.ensure(), 4)
-            if mode == "quiet" or session.identity.get("last"):
+            # A new module: one that says why it was started, whose beat hasn't been late, and
+            # that either says something new or came after a silence
+            if mode == "quiet" or (session.identity.get("last") and
+                                   int(session.identity.get("beat_late") or 0) < 5000 and
+                                   (gone or session.identity.get("last") != before)):
                 break
             # The module that was there may answer once more as the IOP's time comes back,
             # a moment before the IOP is started afresh under it: looked at again
@@ -68,7 +75,7 @@ async def main():
     print(f"answering {back:.0f} s after; silent when first asked: {'yes' if gone else 'no'}; last: {last!r}; "
           f"beat_late: {session.identity.get('beat_late')}")
     if mode == "quiet":
-        ok = last is None and int(session.identity.get("beat_late") or 0) >= 20000
+        ok = last == before and int(session.identity.get("beat_late") or 0) >= 20000
     else:
         was = "a program was running" if mode == "iopreset" else "the loader was idle"
         ok = bool(last) and last.startswith("no beat from the IOP for 2") and was in last and \

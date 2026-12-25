@@ -3,7 +3,8 @@
 **State, 2026-12-25:** a design, agreed. Stage 1 of five is built (the saying: the word,
 `last`, the host's side of the allowance), stage 2 (a `reset` the EE doesn't take) and
 stage 3 (the beat), tried in an emulator, and on a console in ordinary work and one
-starving (`beat-test starve`), which it came back from by itself. Stages 4 and 5 aren't
+starving (`beat-test starve`), which it came back from by itself, and one agreed silence,
+let be. Stages 4 and 5 aren't
 begun. It follows
 [failures.md](failures.md), whose classes (A to J) and promise it uses, and whose five
 decisions were taken as that page suggested: the promise as written, with the saying
@@ -354,8 +355,15 @@ printed, nothing acted on, to see what silences ordinary work has.
   by itself; `last`: `no beat from the IOP for 20 s while the loader was idle; the IOP
   was started afresh (1)`; `beat_late` back at 0, a new module. No button. So an IOP
   that's busy in a thread comes to its exception vector as written under it, whatever
-  its instruction cache holds. `forever`, `die`, `iopreset` and `quiet` haven't been run
-  on a console, nor an IOP with its interrupts off, which this doesn't reach.
+  its instruction cache holds.
+- **`quiet` there: the silence agreed was let be.** 60 s agreed, 30 taken: answering 31 s
+  after, the same module (`beat_late` 29,980), nothing acted. The test called it a
+  failure, wrongly: the module, itself started by the run before, still said why, as it
+  does for as long as it's there, and the test took any `last` for a new start. The test
+  now goes by what's said before and after, and by the beat's lateness, and passes in an
+  emulator run after another test in the same session, as it was on the console.
+  `forever`, `die` and `iopreset` haven't been run on a console, nor an IOP with its
+  interrupts off, which this doesn't reach.
 
 ## Not in this design
 
