@@ -184,6 +184,12 @@ static volatile unsigned int beat_seen KEPT = 0;   // one has been, since the IO
 static volatile unsigned int beat_at KEPT = 0;     // the vertical blank the last was put down at
 static volatile unsigned int quiet_until KEPT = 0; // the vertical blank a silence is agreed until
 static volatile unsigned int beat_off KEPT = 0;    // a host has said not to watch
+// When the IOP afresh isn't enough (stage 4): a step was taken for want of a beat, and none
+// has been seen since. Twenty seconds of that from where the loader has its resident again,
+// and the console is started from its ROM, if it's known to come back to ps2mcp from there;
+// if it isn't, or that would be a fourth step with no host's hello, it's left as it is and
+// its screen says so. beat_at is where the twenty seconds are counted from.
+static volatile unsigned int stepped KEPT = 0; // 1 as the step is taken, 2 once the loader started next is watching
 // How the last program ended: RECORD_ENDED as it's written to the module.
 //
 // A record is aligned to 64 bytes, as started_record is too. The C library's write sends what
@@ -242,6 +248,7 @@ static void debug_break_take(void);
 static void halt_arm(void);
 static volatile int halt_wanted KEPT = 0; // the breakpoint that halts a program is to be set again
 #define FLAG_NO_BEAT 0x20000000           // of stop_flags too: the reset is the resident's own, for want of a beat
+#define FLAG_LEFT 0x40000000              // of stop_flags only: the watching has stopped, and the screen is to say so
 #define FLAG_HALT_AGAIN 0x10000000        // of stop_flags, the resident's own: not one of SMFLG's
 
 // ---------------------------------------------------------------------------------------
@@ -1177,13 +1184,24 @@ static int on_vertical_blank(int cause) {
         if (beats & FLAG_BEAT) {
             beat_seen = 1;
             beat_at = fields;
+            stepped = 0;
         } else if (beat_seen && !beat_off && steps < 3 && fields - beat_at > BEAT_ALLOWED &&
                    (int)(fields - quiet_until) > 0) {
             beat_seen = 0;
+            stepped = 1;
             steps++;
             leave_last(WHO_NO_BEAT, DONE_IOP_AFRESH, (fields - beat_at) / 60);
             debug_held = 0;
             flags |= FLAG_RESET | FLAG_NO_BEAT;
+        } else if (stepped == 2 && !beat_seen && fields - beat_at > BEAT_ALLOWED) {
+            stepped = 0;
+            if (self_starting && steps < 3) {
+                steps++;
+                leave_last(WHO_NO_BEAT, DONE_ROM, (fields - beat_at) / 60);
+                flags |= FLAG_REBOOT | FLAG_NO_BEAT;
+            } else {
+                flags |= FLAG_LEFT;
+            }
         }
     }
 #endif
@@ -1261,13 +1279,21 @@ static __attribute__((unused)) void pads_close(unsigned int ports) {
 // though not for ever: a ROM whose IOP was left running was seen, in an emulator, to wait
 // on it and never start. Then, in kernel mode, to the processor's reset vector with Status
 // as a reset leaves it. On the SCPH-30001 it brought the console up as its button does.
-static void reboot_console(void) {
+//
+// `forced` is for an IOP that gave no beat, and can't be asked: it's made to start, by
+// iop_force, which goes to the ROM's start too. Nothing shuts the bay down first then.
+static void iop_force(void);
+static void reboot_console(int forced) {
     static unsigned int packet[32] __attribute__((aligned(64)));
     static const char how[] = "rom0:UDNL rom0:EELOADCNF";
     unsigned int *out = (unsigned int *)UNCACHED_SEG(packet);
     SifDmaTransfer_t transfer;
     int id, i;
 
+    if (forced) {
+        iop_force();
+        goto rom;
+    }
     memset(out, 0, sizeof(packet));
     out[0] = 16 + 22 * 4;
     out[2] = 0x80000003; // the IOP's own command for starting again
@@ -1285,6 +1311,7 @@ static void reboot_console(void) {
     }
     for (i = 0; i < 20000000 && !(SifGetReg(4) & 0x40000); i++) {
     }
+rom:
     DIntr();
     ee_kmode_enter();
     __asm__ volatile(".set push\n.set noreorder\n"
@@ -1298,8 +1325,6 @@ static void reboot_console(void) {
     for (;;) {
     }
 }
-
-static void iop_force(void);
 
 static void end_program(unsigned int flags) {
     if (flags & FLAG_RESET)
@@ -1327,8 +1352,21 @@ static void stopper(void *unused) {
         stop_flags = 0;
         EIntr();
         if (flags & FLAG_REBOOT) {
+            if (flags & FLAG_NO_BEAT) { // the resident's own, its word left already
+                screen_row(ROW_NOW, "Now", COLOUR_BAD, "No beat from the IOP, afresh: starting again from the ROM");
+                printf("ps2mcp: no beat from the IOP after it was started afresh: starting again from the ROM\n");
+                reboot_console(1);
+            }
             leave_last(WHO_HOST, DONE_ROM, 0);
-            reboot_console();
+            reboot_console(0);
+        }
+        if (flags & FLAG_LEFT) {
+            const int counted = steps >= 3;
+            screen_row(ROW_NOW, "Now", COLOUR_BAD,
+                       counted ? "No beat from the IOP after three restarts: left as it is"
+                               : "No beat from the IOP, afresh. Not known to start by itself: left as it is");
+            printf("ps2mcp: no beat from the IOP after it was started afresh; %s: left as it is\n",
+                   counted ? "three restarts made" : "not known to start by itself here");
         }
         if (flags & (FLAG_STOP | FLAG_RESET))
             break;
@@ -1756,7 +1794,7 @@ static void debug_landing(void) {
         SMFLG = flags;
         if (flags & FLAG_REBOOT) {
             leave_last(WHO_HOST, DONE_ROM, 0);
-            reboot_console();
+            reboot_console(0);
         }
         if (flags & (FLAG_STOP | FLAG_RESET)) {
             debug_held = 0;
@@ -2311,7 +2349,14 @@ static int watch_said(char *to) {
     if (word >> 23 == LAST_MARK) {
         D_STADR = 0;
         last_word = word;
-        self_starting |= (word >> 19 & 3) >= DONE_ROM; // it came back from its ROM to this
+        // It came back from its ROM to this, now or before
+        self_starting |= (word >> 19 & 3) >= DONE_ROM || (word >> 16 & 1);
+        // A step the resident took by itself: counted on from, and a beat looked for
+        if ((word >> 21 & 3) == WHO_NO_BEAT && (word >> 19 & 3) != DONE_NOTHING) {
+            if ((word >> 19 & 3) >= DONE_ROM)
+                steps = word >> 14 & 3; // which a start from the ROM doesn't keep
+            stepped = 2;
+        }
         return 0;
     }
     if (word >> 23 != 0xA7)
@@ -2324,6 +2369,11 @@ static int watch_said(char *to) {
 }
 
 static int load_modules(void) {
+#ifdef STEP1_FAILS
+    // For scripts/step-test: an IOP started afresh for want of a beat, and no better for it
+    if (stepped)
+        return 1;
+#endif
     char arguments[256], watch[96];
     int length = 0, failed = 0, i;
     const int watched = watch_said(watch);
@@ -2825,6 +2875,9 @@ int main(int argc, char *argv[]) {
     // The resident is there before anything is asked of the IOP, which may not answer: a
     // padman asked to close a port, a module that doesn't load. Its thread comes before this
     // one, so RESET starts the loader afresh wherever this one is waiting.
+    beat_at = fields; // a beat that's owed after a step is waited for from here
+    if (stepped)
+        stepped = 2;
     resident_install();
 #endif
 

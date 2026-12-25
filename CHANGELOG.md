@@ -2,6 +2,12 @@
 
 ## Not released yet
 
+- **And starts the console from its ROM when the IOP afresh isn't enough.** Twenty seconds
+  more without a sign and a console that's known to come back to ps2mcp (one a host has
+  had `reboot` since power on) starts itself again from its ROM; one that isn't stays as
+  it is and its screen says so. Three such steps with no host's hello and the watching
+  stops. `scripts/step-test` is the test. Tried in an emulator, not on a console.
+
 - **A console's EE watches its IOP.** ps2mcp's module gives a sign once a second; twenty
   seconds without one and the EE starts the loader and the IOP afresh by itself, and `last`
   says so. That brings back a console whose program started the IOP again without ps2mcp,

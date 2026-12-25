@@ -1,0 +1,132 @@
+#!/bin/sh
+# step-test <address> thrice|stays|rom [<emulator's log>]: for those who change ps2mcp. What
+# the console does when starting its IOP afresh isn't enough (docs/supervision.md, stage 4).
+#
+#   thrice  a module takes the IOP for 45 s four times with no host's hello between. The
+#           IOP is to be started afresh three times and the fourth waited out; and after a
+#           hello, started afresh again.
+#   stays   for a console running tests/ps2mcp_step1.elf, whose modules don't load once its
+#           IOP has been started afresh for want of a beat. A console that isn't known to
+#           start ps2mcp by itself is to stay as it is, and say so.
+#   rom     the same build, on a console that has come back from its ROM before: it's to
+#           start itself again from its ROM.
+#
+# `stays` and `rom` end with a console nothing answers, as they should. What it did is
+# on its screen; in an emulator it's in the log of the IOP's console, which is read if
+# given. `rom` writes one hardware register to have the console believe it starts
+# ps2mcp by itself, so it's for an emulator, or a console whose owner has agreed to that.
+here=$(cd "$(dirname "$0")/.." && pwd)
+python=$here/.venv/bin/python
+[ -x "$python" ] || python=python3
+exec "$python" - "$here/build/console/tests" "$@" <<'PY'
+import asyncio, struct, sys, time
+from ps2mcp import protocol as p
+from ps2mcp.session import Session
+
+D_STADR = 0x1000E060
+STAYS = "ps2mcp: no beat from the IOP after it was started afresh; not known to start by itself here: left as it is"
+ROM = "ps2mcp: no beat from the IOP after it was started afresh: starting again from the ROM"
+
+async def without_hello(session):
+    """Connects without saying hello, which is what puts the console's count back to none."""
+    host, port = await session.address()
+    session.reader, session.writer = await asyncio.wait_for(asyncio.open_connection(host, port), 5)
+    session.task = asyncio.create_task(session.receive(session.reader, session.writer))
+
+async def starve(session, seconds):
+    try:
+        outcome = await session.run("host:starve_iop.irx", (str(seconds),), processor=p.Space.IOP)
+        print(f"  started: {outcome.get('state')}, {(outcome.get('output') or '').strip()!r}", flush=True)
+    except (p.TargetError, ConnectionError, TimeoutError) as error:
+        print(f"  started, perhaps: {type(error).__name__} {error}", flush=True)
+    await session.hang_up()
+
+async def answering(session, hello, limit=150):
+    """Waits for something to answer, and says how long it took."""
+    start = time.monotonic()
+    await asyncio.sleep(8)
+    while time.monotonic() - start < limit:
+        try:
+            if hello:
+                await asyncio.wait_for(session.ensure(), 4)
+            else:
+                await without_hello(session)
+                await session.read(p.Space.IOP, 0x1000, 4, 4)
+            return time.monotonic() - start
+        except (p.TargetError, ConnectionError, TimeoutError, OSError):
+            await session.hang_up()
+            await asyncio.sleep(1)
+    return None
+
+async def thrice(session):
+    ok = True
+    for turn in range(1, 5):
+        print(f"starving, {turn} of 4, with no hello since the first", flush=True)
+        if turn > 1:
+            await without_hello(session)
+        await starve(session, 45)
+        back = await answering(session, hello=False)
+        print(f"  answering {back and round(back)} s after", flush=True)
+        ok = ok and back is not None
+        await session.hang_up()
+        await asyncio.sleep(5)  # for the module's first beat to have been seen
+    await asyncio.wait_for(session.ensure(), 30)
+    last, late = session.identity.get("last"), int(session.identity.get("beat_late") or 0)
+    print(f"after the fourth: last {last!r}, beat_late {late}")
+    ok = ok and bool(last) and last.endswith("the IOP was started afresh (3)") and late >= 40000
+    print("starving once more, after that hello", flush=True)
+    await starve(session, 45)
+    await asyncio.sleep(8)
+    for _ in range(30):
+        try:
+            await asyncio.wait_for(session.ensure(), 4)
+            if int(session.identity.get("beat_late") or 0) < 5000:
+                break
+        except (ConnectionError, TimeoutError):
+            pass
+        await session.hang_up()
+        await asyncio.sleep(2)
+    last, late = session.identity.get("last"), int(session.identity.get("beat_late") or 0)
+    print(f"after the fifth: last {last!r}, beat_late {late}")
+    return ok and bool(last) and last.endswith("the IOP was started afresh (1)") and late < 5000
+
+async def gone(session, mode, log):
+    if mode == "rom":
+        await session.write(p.Space.EE, D_STADR, 4, struct.pack("<I", 0xA6 << 23 | 3 << 21 | 2 << 19))
+        print("reset, for the loader to take the word:", await session.reset(), flush=True)
+        await session.hang_up()
+        await asyncio.wait_for(session.ensure(), 30)
+        print("last:", session.identity.get("last"), flush=True)
+    await starve(session, 3600)
+    print("waiting 100 s for the IOP afresh, its modules not loading, and 20 s more", flush=True)
+    await asyncio.sleep(100)
+    try:
+        await asyncio.wait_for(session.ensure(), 5)
+        print("FAIL: something answers")
+        return False
+    except (ConnectionError, TimeoutError):
+        print("nothing answers, as it should be")
+    if not log:
+        print("what it did is on its screen: not judged here")
+        return True
+    said = open(log, errors="replace").read()
+    stays, rom = STAYS in said, ROM in said
+    print(f"the log: says it stays: {stays}; says it starts from the ROM: {rom}")
+    return stays and not rom if mode == "stays" else rom and not stays
+
+async def main():
+    if len(sys.argv) < 4 or sys.argv[3] not in ("thrice", "stays", "rom"):
+        sys.exit("usage: step-test <address> thrice|stays|rom [<emulator's log>]")
+    root, address, mode = sys.argv[1:4]
+    session = Session(address, root, None)
+    await asyncio.wait_for(session.ensure(), 30)
+    print(session.identity.get("stub"), session.identity.get("model"), session.program)
+    if session.identity.get("mode") or session.program["state"] != "idle":
+        sys.exit("the target isn't idle at its loader: nothing done")
+    ok = await (thrice(session) if mode == "thrice" else gone(session, mode, sys.argv[4] if len(sys.argv) > 4 else None))
+    await session.close()
+    print("ok" if ok else "FAIL")
+    sys.exit(0 if ok else 1)
+
+asyncio.run(main())
+PY

@@ -3,7 +3,8 @@
 **State, 2026-12-25:** a design, agreed. Stage 1 of five is built (the saying: the word,
 `last`, the host's side of the allowance), stage 2 (a `reset` the EE doesn't take) and
 stage 3 (the beat), tried in an emulator, and on a console in ordinary work and in all
-five of `beat-test`'s cases. Stages 4 and 5 aren't begun. It follows
+five of `beat-test`'s cases; and stage 4 (the start from the ROM when that isn't enough),
+tried in an emulator only. Stage 5 isn't begun. It follows
 [failures.md](failures.md), whose classes (A to J) and promise it uses, and whose five
 decisions were taken as that page suggested: the promise as written, with the saying
 first; no hardware and no power cycle yet; 20 seconds of silence before anything acts,
@@ -155,7 +156,7 @@ that it starts itself. To be asked when that console next runs ps2mcp.
 | Class | Today | With this |
 |---|---|---|
 | A, the host can't get in | A retry | The same |
-| B, the adapter at a start | Three cures, then the button | The same cures; then step 2 where the console is known to start itself; a word either way |
+| B, the adapter at a start | Three cures, then the button | The same cures; after a step taken for want of a beat, step 2 where the console is known to start itself. **At an ordinary start: the button still** (as built) |
 | C, the network stops | The button | The last stage: if the module sees the link gone or the adapter not reading as one, it stops its beat, and the EE does the rest. A network that's wrong in a way the module can't see stays outside |
 | D, the IOP starved | The button, or a long wait | Waited out, if agreed; else the IOP made to start afresh at 20 s. **With its interrupts off: the button still** |
 | E, the IOP dead | The button | As D: made to start if it still takes interrupts, and the button if not |
@@ -371,6 +372,42 @@ printed, nothing acted on, to see what silences ordinary work has.
   module, the same `last`, no button. So all five of `beat-test`'s cases have passed on
   an SCPH-70011 as in the emulator. Not tried anywhere: an IOP with its interrupts off,
   which this doesn't reach.
+
+**Stage 4, step 2** (2026-12-25; tried in an emulator, not on a console):
+
+- **What's watched for.** A step leaves a mark the loader started next keeps: a beat is
+  owed. From where that loader has its resident again, 20 s without one and the resident
+  acts once more. A beat in time and the mark is put away. The same after a start from
+  the ROM, whose mark and count the word carries (a start from the ROM keeps nothing
+  else).
+- **What's done.** On a console known to start ps2mcp by itself, and with fewer than
+  three steps counted: the word is left (`no beat … the console was started again from
+  its ROM (2)`), the IOP is made to start as in step 1, and the EE goes to the ROM's
+  start, as `reboot` does. **The bay isn't shut down first,** as `reboot` has it: that's
+  asked of the IOP, which is the thing not answering. Otherwise the console is left as it
+  is, the watching over, and its screen says which: `Not known to start by itself` or
+  `after three restarts`.
+- **Known to start by itself** is, as designed, a word found at a start that says the
+  console came from its ROM, or that says a loader before knew it. So a `reboot` a host
+  asks for, once after power on, is the proof. No card is written.
+- **The count** came with stage 3 and is now tried: three steps with no host's hello, and
+  a fourth silence is waited out; a hello and it counts from none.
+- **What isn't covered.** A loader that never gets as far as its resident, waiting on an
+  IOP that doesn't come up, is waited on for ever. And the ps2mcp a console's card
+  starts has to be one that reads the word for the count to go on from where it was: an
+  older one starts from none.
+- **Tried, tests first.** `scripts/step-test` in Project Emotion under BIOS 2.00.
+  `thrice`, on the ordinary build: four starvings of 45 s with no hello between give three
+  starts afresh and the fourth waited out (`last` ending `(3)`, `beat_late` 44,485), and
+  a fifth after a hello a start afresh `(1)`. `stays` and `rom` run
+  `tests/ps2mcp_step1.elf`, a build whose modules don't load once a step has been taken:
+  the first leaves the console saying it isn't known to start by itself, the second,
+  after a word and a `reset` that have it know, goes to the ROM's start, both read from
+  the IOP's console in the emulator's log. The first try of them failed for a reason
+  worth keeping: the 20 s were counted from the last beat, long past, so the resident
+  gave up the frame after it had stepped. `last-test` has the second step's word. The
+  emulator's console doesn't start ps2mcp from a card, so **coming back from the ROM by
+  itself, and the count going on after it, are for a console to show.**
 
 ## Not in this design
 
