@@ -2,7 +2,7 @@
 
 **State, 2026-12-25:** a design, agreed. Stage 1 of five is built (the saying: the word,
 `last`, the host's side of the allowance), stage 2 (a `reset` the EE doesn't take) and
-stage 3 (the beat), tried in an emulator, and on a console with the watching off only. Stages 4 and 5 aren't
+stage 3 (the beat), tried in an emulator, and on a console in ordinary work only. Stages 4 and 5 aren't
 begun. It follows
 [failures.md](failures.md), whose classes (A to J) and promise it uses, and whose five
 decisions were taken as that page suggested: the promise as written, with the saying
@@ -335,7 +335,12 @@ printed, nothing acted on, to see what silences ordinary work has.
   (1.4 s); 473 after five programs run from `host:` one after another; 473 still after a
   screenshot. So ordinary work keeps the beat within half a second of its time, against
   an allowance of 20 s. (A 0 is a beat never a whole millisecond past its second.) The
-  watching hasn't been on on a console yet, and nothing has been starved there.
+  watching wasn't on, and nothing was starved.
+- **With the watching on, the same console and day.** A `reset` (afresh, 6.1 s) turned
+  it on. The same work again, then three minutes idle, looked at every 30 s: nothing
+  acted, `last` stayed empty, and `beat_late` went 0, 11 after the reads, 359 after the
+  five programs, and stayed 359 to the end, which is the same module all along. Nothing
+  has been starved on a console yet, so the write over the IOP's vector hasn't run there.
 
 ## Not in this design
 
