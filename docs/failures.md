@@ -354,14 +354,24 @@ both runs. `vector_test`'s two ways of spending its time are for asking a consol
 this.
 
 That trial on a console is a hang by design: `vector_test` leaves it needing its button
-unless the restart works, and the spinning one is expected not to. Not done, and to be
-asked for first.
+unless the restart works, and the spinning one is expected not to.
+
+### On an SCPH-70011, the busy program, 2026-12-24
+
+One run, ps2mcp 1.3.1 started from the memory card: `restart_iop 25`, then
+`vector_test busy`. Four seconds in, `status` said the program was running. **The console
+restarted by itself and ps2mcp came back from the card, idle,** with nobody at the button.
+How long it took wasn't measured: the test's first look was at the 25 s themselves, a
+moment before the module acted, and the next was 45 s after, by when it was back. So for a
+program that runs through more code than the cache holds, the write reaches a real EE.
+
+The spinning program isn't tried, nor the time taken.
 
 So, for the table of what stays outside:
 
 | | The IOP alone |
 |---|---|
-| G, the vectors taken, the loader written over, another program started | **Can, in an emulator**, by writing the EE's memory. On a console only once the vector's line has left the EE's cache: likely for a program that's busy, not for one in a small loop. To be tried |
+| G, the vectors taken, the loader written over, another program started | **Can**, by writing the EE's memory: shown in an emulator, and once on an SCPH-70011 against a program that's busy. Against one in a small loop the vector's line may never leave the EE's cache: not tried |
 | G, interrupts off for good | **Only by a power cycle**, on a console whose controller can wake it, at the costs above |
 | H, a game that never calls the part | As the first row, if the loader has left the IOP something that counts |
 | E, the IOP dead | Not the IOP's to do. The EE's, and it can |
