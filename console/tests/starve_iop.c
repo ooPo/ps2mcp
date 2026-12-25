@@ -29,7 +29,10 @@ static void starve(void *unused) {
     GetSystemTime(&start);
     do {
         GetSystemTime(&now);
+        // The low word alone, which wraps every 116 s and still gives the difference. With
+        // the high word left in, an IOP up for two minutes was done at once.
         now.lo -= start.lo;
+        now.hi = 0;
         SysClock2USec(&now, &s, &us);
     } while ((int)s < seconds);
     printf("starve_iop: done, after %d s\n", seconds);

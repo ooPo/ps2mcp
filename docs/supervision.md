@@ -341,6 +341,12 @@ printed, nothing acted on, to see what silences ordinary work has.
   acted, `last` stayed empty, and `beat_late` went 0, 11 after the reads, 359 after the
   five programs, and stayed 359 to the end, which is the same module all along. Nothing
   has been starved on a console yet, so the write over the IOP's vector hasn't run there.
+- **A first `beat-test starve` there starved nothing.** The test's module told its 45 s
+  with the IOP's clock's high word left in, and on an IOP seven minutes up was done at
+  once: both its lines came back together, the beat was never late and nothing acted,
+  rightly. The emulator's runs had all been in an IOP's first 116 s. Run there on an IOP
+  some minutes up it did the same, and with the module put right the test passes there
+  again. The console's own run with it is still to come.
 
 ## Not in this design
 
