@@ -365,13 +365,24 @@ How long it took wasn't measured: the test's first look was at the 25 s themselv
 moment before the module acted, and the next was 45 s after, by when it was back. So for a
 program that runs through more code than the cache holds, the write reaches a real EE.
 
-The spinning program isn't tried, nor the time taken.
+### The same console, the spinning program
+
+One run the same day, `restart_iop 25` and then `vector_test` with no argument. The module
+acted on time (the console stopped answering 29 s after it was loaded, its IOP started
+again and ps2mcp's module gone with it) and **the console didn't come back**, not in 150 s:
+it needed its button. That's what the cache predicts, a vector that never leaves the
+instruction cache and so never sees what was written under it, though the run says only
+that it failed, not why. The busy program's time is still not measured.
+
+What it means for a design: the write is worth having and isn't enough alone. And the
+module shouldn't start the IOP again until it knows the EE went to the ROM, since doing so
+here threw away the one piece of ps2mcp that was still answering.
 
 So, for the table of what stays outside:
 
 | | The IOP alone |
 |---|---|
-| G, the vectors taken, the loader written over, another program started | **Can**, by writing the EE's memory: shown in an emulator, and once on an SCPH-70011 against a program that's busy. Against one in a small loop the vector's line may never leave the EE's cache: not tried |
+| G, the vectors taken, the loader written over, another program started | **Can**, by writing the EE's memory: shown in an emulator, and once on an SCPH-70011 against a program that's busy. Against one in a small loop it failed there, once, as a vector that never leaves the EE's cache would |
 | G, interrupts off for good | **Only by a power cycle**, on a console whose controller can wake it, at the costs above |
 | H, a game that never calls the part | As the first row, if the loader has left the IOP something that counts |
 | E, the IOP dead | Not the IOP's to do. The EE's, and it can |
