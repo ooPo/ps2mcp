@@ -7,7 +7,8 @@
   writes a jump to the ROM over them with the SIF's DMA and starts the IOP again once the
   EE has reached it, and `reset` says the console was started from its ROM. If the EE
   never reaches it (interrupts off, or a small loop) `reset` and `reboot` say the console
-  needs its button, and the module goes on answering. Tried in an emulator;
+  needs its button, and the module goes on answering. Tried in an emulator and on an
+  SCPH-70011;
   `scripts/rescue-test` is the test.
 - **`last` in the identity, and in `status`:** what started the console again, in words,
   from a word the loader leaves before a `reboot` and the one started next takes. The

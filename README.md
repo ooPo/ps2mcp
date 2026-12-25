@@ -83,9 +83,16 @@ there with nobody at its button; that's all it has been asked to do, and what's 
 - **A program that resets the IOP**, given to `run`, takes ps2mcp's module with it, as it
   takes ps2link: the console's reset button is needed after. Games do, which is what
   `start_game` is for. So is the button needed after a program that keeps interrupts off
-  and never ends, one that writes over the loader at the top of memory (0x01a00000 and up),
-  one that puts handlers of its own at the kernel's exception vectors, and an IOP that dies
-  of an exception outside a caught access.
+  and never ends, and an IOP that dies of an exception outside a caught access.
+- **A program that leaves nothing on the EE to ask** (it puts handlers of its own at the
+  kernel's exception vectors, or writes over the loader at the top of memory, 0x01a00000
+  and up) is got back from by `reset`, which then starts the console again from its ROM:
+  ps2mcp's module on the IOP writes over the EE's vectors and restarts. That brings ps2mcp
+  back only on a console that starts it by itself. It doesn't reach a program in a small
+  loop that never leaves the EE's instruction cache, nor one with interrupts off: `reset`
+  then says the console needs its button, within a few seconds, and the module goes on
+  answering. Tried on an SCPH-70011, a program that took the vectors and one with
+  interrupts off; writing over the loader isn't tried.
 - **Beside a game there's less.** No `run`, `measure`, `transfer`, `screenshot` or
   `display`, and `reset` isn't taken: `reboot` is the way back, to whatever the console
   starts by itself. The EE's memory is reached at the addresses known to be there (main

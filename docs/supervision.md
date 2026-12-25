@@ -276,9 +276,11 @@ printed, nothing acted on, to see what silences ordinary work has.
   which came back 0. So the seconds were moved up four bits. (The watch's word beside a
   game keeps its seconds in the low eight, and by this reads them 16 at a time on a
   console: 32 where it was 32 to 47. Whether the register drops those bits when written
-  or over the restart isn't asked yet.) `refused` isn't tried on a console.
-- The two waits are counted in sleeps and come to more than two seconds each: how long a
-  refusal takes on a console is to be measured there.
+  or over the restart isn't asked yet.) Then `rescue-test refused`, the build sent again:
+  `reset` answered TIMEOUT 4.3 s after the asking, and the module answered a hello and a
+  read of the IOP's memory after. The console needed its button, as it had to.
+- The two waits are counted in sleeps: a refusal took 4.3 s on the console, and 8.7 s of
+  the emulator's running.
 
 ## Not in this design
 
