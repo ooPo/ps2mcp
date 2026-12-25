@@ -2,9 +2,8 @@
 
 **State, 2026-12-25:** a design, agreed. Stage 1 of five is built (the saying: the word,
 `last`, the host's side of the allowance), stage 2 (a `reset` the EE doesn't take) and
-stage 3 (the beat), tried in an emulator, and on a console in ordinary work and one
-all five of `beat-test`'s cases. Stages 4 and 5 aren't
-begun. It follows
+stage 3 (the beat), tried in an emulator, and on a console in ordinary work and in all
+five of `beat-test`'s cases. Stages 4 and 5 aren't begun. It follows
 [failures.md](failures.md), whose classes (A to J) and promise it uses, and whose five
 decisions were taken as that page suggested: the promise as written, with the saying
 first; no hardware and no power cycle yet; 20 seconds of silence before anything acts,
