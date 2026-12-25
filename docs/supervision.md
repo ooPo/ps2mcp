@@ -408,6 +408,9 @@ printed, nothing acted on, to see what silences ordinary work has.
   gave up the frame after it had stepped. `last-test` has the second step's word. The
   emulator's console doesn't start ps2mcp from a card, so **coming back from the ROM by
   itself, and the count going on after it, are for a console to show.**
+- **`thrice` on an SCPH-70011, the same day:** passed. The first three starvings answered
+  26 s after each, the fourth 45 s after, waited out (`last` ending `(3)`, `beat_late`
+  44,400); the fifth, after a hello, a start afresh `(1)`.
 
 ## Not in this design
 
