@@ -3,8 +3,8 @@
 **State, 2026-12-25:** a design, agreed. Stage 1 of five is built (the saying: the word,
 `last`, the host's side of the allowance), stage 2 (a `reset` the EE doesn't take) and
 stage 3 (the beat), tried in an emulator, and on a console in ordinary work and one
-starving and a program that started the IOP again, both of which it came back from by
-itself, and one agreed silence, let be. Stages 4 and 5 aren't
+starving, a starving for good and a program that started the IOP again, all of which it
+came back from by itself, and one agreed silence, let be. Stages 4 and 5 aren't
 begun. It follows
 [failures.md](failures.md), whose classes (A to J) and promise it uses, and whose five
 decisions were taken as that page suggested: the promise as written, with the saying
@@ -366,8 +366,11 @@ printed, nothing acted on, to see what silences ordinary work has.
   with the IOP's others and the program spun. Answering 25 s after, a new module, `last`:
   `no beat from the IOP for 20 s while a program was running; the IOP was started afresh
   (1)`. No button. That's class F, which before today needed one.
-  `forever` and `die` haven't been run on a console, nor an IOP with its interrupts off,
-  which this doesn't reach.
+- **`forever` there: back from an IOP taken for an hour.** Answering 25 s after, a new
+  module, the same `last` as `starve`'s, no button. Class D's worst, which nothing ended
+  by itself.
+  `die` hasn't been run on a console, nor an IOP with its interrupts off, which this
+  doesn't reach.
 
 ## Not in this design
 
