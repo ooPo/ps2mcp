@@ -46,7 +46,7 @@ jobs at once.
 | 2 | **Done.** **Still unless asked.** The EE's watch on the IOP is off on a console until a host turns it on, which the MCP server does as it connects. A program that only runs probes turns nothing on | A console idle under ps2mcp changes no register by itself, by milestone 1's test |
 | 3 | **Done.** **One account of the link between the EE and the IOP.** Every flag bit and kind of request in one header, for the loader, the module and the part beside a game | None is defined in two places |
 | 4 | **Done.** **The core in pieces, each with one job.** `loader.c` into its start, its resident, sequences, the debugger, the screen and the getting back; `ps2mcp.c` into the link, the requests, the host's files and the controller. Nothing it does changes | What's built is the same to the byte as before |
-| 5 | **A game fenced off.** The core builds and reads with nothing of a game in it; what stays beside a game is in its own folder and joins the core at a few named places | The core's sources have no `#ifdef GAME`, and `start_game` passes its tests in an emulator |
+| 5 | **Done, as far as it's worth.** **A game fenced off.** The core builds and reads with nothing of a game in it; what stays beside a game is in its own folder and joins the core at a few named places | The core's sources have no `#ifdef GAME`, and `start_game` passes its tests in an emulator |
 | 6 | **One runner for the tests.** The four scripts that try the getting back become cases of one, with a list of what's run on a console before a release | One command runs every case in an emulator; the console's list is a page |
 | 7 | **The pages to match.** `internals.md` for the new pieces; `status.md` and this page current; the account of games left as the record it is, with a short page beside it of how it works now | Where a thing is done can be found from the pages alone |
 | 8 | **Shown on a console.** A project's own probe suites run through it on an SCPH-70011, and the console's list passes | The records are there, named by console, and the list is done |
@@ -61,6 +61,14 @@ jobs at once.
   been released, turns out to want more than a new meaning.
 - 1 and 2 are what make a run repeat; 4 and 5 are what make the code smaller and plainer
   to read. Stopped after 3, most of what's meant would be had.
+
+**How far the fifth went.** The loader now has one line of a game's: it includes
+`console/game/start.c`. The module on the IOP is one source built twice, and stays so: it
+asks which it's being built as in one place, at its top, and where the two differ a piece
+says `if (BESIDE_GAME)` in C, twelve times, in place of twenty-two conditional blocks. So
+the core has no `#ifdef GAME` in its pieces, and still speaks of a game where the two
+builds differ. Taking those twelve out as well would mean a second copy of the request
+switch or a hook for each, and either is more to read than what's there.
 
 Done already on the way: the loader's self-test build, which nothing ran, is out (300
 lines and fourteen conditional blocks).

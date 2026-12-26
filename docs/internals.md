@@ -54,7 +54,7 @@ them.
 | `src/ps2mcp/mock.py` | The mock target |
 | `console/protocol.h` | The protocol's numbers, for C |
 | `console/eeiop.h` | What ps2mcp's side of the EE and its side of the IOP say to each other: the SIF's flag bits each way, what a request to the EE asks, the records the loader writes. The one place they're defined, for the loader, the module and the part beside a game |
-| `console/iop/ps2mcp.c` | The module resident on the IOP: what its pieces share, and its start. The pieces are files it includes, each one job, built as part of it: |
+| `console/iop/ps2mcp.c` | The module resident on the IOP: what its pieces share, and its start. Built twice, for the loader and smaller for a game's IOP: its top says which (`BESIDE_GAME`), and the pieces ask that in C where the two differ. The pieces are files it includes, each one job, built as part of it: |
 | `console/iop/link.c` | The link to a host: frames sent and taken |
 | `console/iop/memory.c` | The IOP's memory for a host, with faults caught |
 | `console/iop/devices.c` | `tty`, `host:` and `ps2mcp:`, the three devices the module gives the IOP |
@@ -77,7 +77,7 @@ them.
 | `console/ee/screen.h`, `icon.h` | What the loader shows on the television |
 | `console/ee/update.c` | Replaces a running ps2mcp with a new build |
 | `console/ee/handover.c` | What the loader leaves the console to another program with, kept inside `ps2mcp.elf` |
-| `console/game/` | What stays beside a game: the part on the EE, its way in and its hold (`stay.c`, `entry.S`), its own loading of a program the game starts (`load.c`), what the loader does to start a game (`start.h`), and the handler it puts on the IOP's loading service (`lmb.S`) |
+| `console/game/` | What stays beside a game: the loader's start of one, which is the one piece of a game's the loader includes (`start.c`); the part on the EE, its way in and its hold (`stay.c`, `entry.S`), its own loading of a program the game starts (`load.c`), what the loader does to start a game (`start.h`), and the handler it puts on the IOP's loading service (`lmb.S`) |
 | `console/iop/bay.c` | Four modules of a few instructions: two say how the expansion bay and its adapter are, for the loader to show and `status` to give, and two shut the bay down, before its driver loads and through it |
 | `console/net/` | `mcpnet.irx`, the network for a game's IOP: one TCP connection listened for, and no more |
 | `docs/games.md`, `docs/game-iop.md` | How a game is stayed beside, what was tried and what came of it; what ten games leave free on their IOP |

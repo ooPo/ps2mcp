@@ -239,18 +239,10 @@ static char bay[96];
 static char watch[96];
 // What the console last did by itself, in words, from the word a restart left the loader
 // (console/ee/loader.c, leave_last; docs/supervision.md)
-#ifdef GAME
-static const char last[1] = ""; // not carried beside a game, whose IOP has little room
-#else
-static char last[160];
-#endif
+static char last[BESIDE_GAME ? 1 : 160]; // not carried beside a game, whose IOP has little room
 
-#ifdef GAME
-#define beat_text() ""
-#else
 static const char *beat_text(void);
 static int beating; // the EE is watching for the beat: a host asked
-#endif
 
 static void console_gather(void) {
     static int gathered;

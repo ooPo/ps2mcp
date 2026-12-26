@@ -14,58 +14,45 @@ static int answer(int type, int length) {
         words[1] = P2MC_KIND_CONSOLE;
         // Beside a game the EE's side is the part that stays, which reads and writes memory
         // and does nothing else yet
-#ifdef GAME
+        // Beside a game the EE's side is the part that stays, which does less
         words[2] =
-            (ee_memory ? P2MC_CAP_MEMORY_EE | P2MC_CAP_DEBUG | P2MC_CAP_REBOOT : 0) | P2MC_CAP_PAD |
-            P2MC_CAP_MEMORY_IOP | P2MC_CAP_LIVE |
-#else
-        words[2] =
-            (ee_memory ? P2MC_CAP_MEMORY_EE | P2MC_CAP_SEQUENCE | P2MC_CAP_CALL | P2MC_CAP_SCREENSHOT |
-                             P2MC_CAP_DISPLAY | P2MC_CAP_DEBUG
-                       : 0) |
+            (!ee_memory    ? 0
+             : BESIDE_GAME ? P2MC_CAP_MEMORY_EE | P2MC_CAP_DEBUG | P2MC_CAP_REBOOT
+                           : P2MC_CAP_MEMORY_EE | P2MC_CAP_SEQUENCE | P2MC_CAP_CALL | P2MC_CAP_SCREENSHOT |
+                                 P2MC_CAP_DISPLAY | P2MC_CAP_DEBUG) |
             P2MC_CAP_PAD | P2MC_CAP_MEMORY_IOP | P2MC_CAP_LIVE |
-#endif
-#ifndef GAME
-            P2MC_CAP_RUN_IOP | P2MC_CAP_RUN_EE | P2MC_CAP_HOST_FILES |
-#endif
-            P2MC_CAP_RESET |
+            (BESIDE_GAME ? 0 : P2MC_CAP_RUN_IOP | P2MC_CAP_RUN_EE | P2MC_CAP_HOST_FILES) | P2MC_CAP_RESET |
             (ee_buffer ? P2MC_CAP_HAND_OVER | P2MC_CAP_REBOOT | P2MC_CAP_GAME | P2MC_CAP_WATCHDOG | P2MC_CAP_QUIET
                        : 0) |
             (sequence_clock ? P2MC_CAP_SEQUENCE_IOP : 0);
         words[3] = 0;
-#ifdef GAME
         // The part that stays beside a game starts the console again if no host comes in the
         // time it was given: one has come
-        sceSifSetSMFlag(FLAG_HOST);
-#endif
+        if (BESIDE_GAME)
+            sceSifSetSMFlag(FLAG_HOST);
         console_gather();
         return 16 + sprintf((char *)reply.body + 16,
                             "stub=ps2mcp " VERSION "\niop_prid=0x%08x\niop_ram=%u\nmax_payload=%u\n"
                             "model=%s\nromver=%s\ndrive_controller=%d.%d.%d\n"
                             "ee_prid=0x%08x\nee_fcr0=0x%08x\ngs_revision=0x%02x\ngs_id=0x%02x\n"
-                            "iop_free=%u\niop_free_piece=%u\n%s%s%s%s%s%s%s%s%s%s%s"
-#ifdef GAME
-                            "mode=game\n" // beside a game, with what the part that stays does of the EE's side
-#endif
-                            ,
+                            "iop_free=%u\niop_free_piece=%u\n%s%s%s%s%s%s%s%s%s%s%s%s",
                             processor_id(), (unsigned int)QueryMemSize(), MAX_PAYLOAD, console.model, console.romver,
                             console.drive[0], console.drive[1], console.drive[2], ee_says[0], ee_says[1], ee_says[2],
                             ee_says[3], (unsigned int)QueryTotalFreeMemSize(), (unsigned int)QueryMaxFreeMemSize(),
-#ifdef GAME
-                            "program=running\n", // the game, which a halt holds
-#else
-                            ee_buffer && !ee_idle ? "program=running\n" : "",
-#endif
-                            bay[0] ? "bay=" : "", bay, bay[0] ? "\n" : "", watch[0] ? "watch=" : "", watch,
-                            watch[0] ? "\n" : "", last[0] ? "last=" : "", last, last[0] ? "\n" : "", beat_text());
+                            // beside a game the program is the game, which a halt holds
+                            BESIDE_GAME || (ee_buffer && !ee_idle) ? "program=running\n" : "", bay[0] ? "bay=" : "",
+                            bay, bay[0] ? "\n" : "", watch[0] ? "watch=" : "", watch, watch[0] ? "\n" : "",
+                            last[0] ? "last=" : "", last, last[0] ? "\n" : "", beat_text(),
+                            BESIDE_GAME ? "mode=game\n" : "");
     }
-#ifndef GAME
     case P2MC_QUIET: {
         // A host asks the target to watch itself, and says how long a silence that's coming
         // is to be let be; or, with all ones, not to. The resident on the EE does the
         // watching, of this module's beat, which is given only while it's watched for
         struct p2mc_memory memory;
         int result;
+        if (BESIDE_GAME)
+            return P2MC_UNSUPPORTED; // nothing watches the IOP beside a game
         if (length < 4)
             return P2MC_BAD_REQUEST;
         memset(&memory, 0, sizeof(memory));
@@ -76,7 +63,6 @@ static int answer(int type, int length) {
         beating = memory.count != 0xffffffff;
         return 0;
     }
-#endif
     case P2MC_PING:
         if (length > (int)sizeof(reply.body))
             return P2MC_BAD_REQUEST;
@@ -133,25 +119,17 @@ static int answer(int type, int length) {
     case P2MC_STOP:
         return stop_program();
     case P2MC_RESET:
-#ifdef GAME
-        if (!ee_memory)
+        if (BESIDE_GAME ? !ee_memory : !ee_buffer)
             return P2MC_UNSUPPORTED;
-#else
-        if (!ee_buffer)
-            return P2MC_UNSUPPORTED;
-#endif
         {
             int mode = 0;
             if (length >= 4)
                 memcpy(&mode, request, 4);
-#ifdef GAME
-            if (mode == P2MC_RESET_STUB)
+            if (BESIDE_GAME && mode == P2MC_RESET_STUB)
                 return P2MC_UNSUPPORTED; // beside a game there's no loader to start again: a reboot is the way back
-#endif
             if (mode != P2MC_RESET_STUB && mode != P2MC_RESET_REBOOT)
                 return P2MC_BAD_REQUEST;
-#ifndef GAME
-            if (!ee_answers()) {
+            if (!BESIDE_GAME && !ee_answers()) {
                 // The EE can't be asked. What the IOP can do alone is a restart from the ROM,
                 // whichever was asked for, and the answer says so; or nothing, and it says that.
                 int taken = P2MC_RESET_BY_IOP;
@@ -161,7 +139,6 @@ static int answer(int type, int length) {
                 reset_wanted = 3;
                 return 4;
             }
-#endif
             reset_wanted = mode == P2MC_RESET_REBOOT ? 2 : 1; // once it's been answered
         }
         return 0;

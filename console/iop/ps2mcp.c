@@ -23,8 +23,8 @@
 // Built with -DGAME it's the module for a game's IOP, where most games leave under 200 KB
 // (docs/games.md): a quarter of the payload, so its three buffers are 4 KB each, no RUN and
 // no host: or ps2mcp: device, which a game that's running has no use for, and so no
-// runner, and smaller stacks. The rest is as it is: memory on both sides, the controller,
-// sequences, and what the game prints.
+// runner, no sequences and no beat, and smaller stacks. The rest is as it is: memory on
+// both sides, the controller, and what the game prints.
 
 #include <cdvdman.h>
 #include <dev9.h>
@@ -54,11 +54,16 @@
 #define VERSION P2MC_STUB_VERSION
 IRX_ID(MODNAME, 1, 0);
 
-// The most payload a frame carries either way. The host is told, and asks for no more.
+// Which of the two it's built as. This is the one place that's asked: the pieces say
+// `if (BESIDE_GAME)` where the two differ, in C, and what one of them has no use for is
+// left out of it by the compiler, as code nothing reaches.
+// And the most payload a frame carries either way. The host is told, and asks for no more.
 #ifdef GAME
+#define BESIDE_GAME 1
 #define MAX_PAYLOAD 4096
 #define TTY_RING 1024
 #else
+#define BESIDE_GAME 0
 #define MAX_PAYLOAD 16384
 #define TTY_RING 4096
 #endif
@@ -133,13 +138,12 @@ int _start(int argc, char *argv[]) {
         memcpy(bay, argv[6], strlen(argv[6]) + 1);
     if (argc >= 8 && strlen(argv[7]) < sizeof(watch) && memcmp(argv[7], "-", 2))
         memcpy(watch, argv[7], strlen(argv[7]) + 1);
-#ifndef GAME
-    if (watch[0]) {
+    if (!BESIDE_GAME && watch[0]) {
         static const char game[] =
             "no host said hello beside a game in the time given; the console was started again from its ROM";
         memcpy(last, game, sizeof(game));
     }
-    if (argc >= 9) {
+    if (!BESIDE_GAME && argc >= 9) {
         static const char *const who[] = {"no beat from the IOP", "the EE didn't take what a host asked",
                                           "the adapter didn't start", "a host asked for it"};
         static const char *const done[] = {"nothing more is tried", "the IOP was started afresh",
@@ -153,15 +157,14 @@ int _start(int argc, char *argv[]) {
             to += sprintf(to, " for %u s", word >> 4 & 255);
         to += sprintf(to, " while %s; %s", was[word >> 17 & 3], done[word >> 19 & 3]);
     }
-#endif
 
     // Beside a game neither: a timer taken and set counting is one the game may be using
     // (Tekken 5's IOP answered nothing more once it was), no sequence is offered there to
     // time with it, and the SPU2 is on the bus as the game has put it.
-#ifndef GAME
-    sequence_setup();
-    spu2_map();
-#endif
+    if (!BESIDE_GAME) {
+        sequence_setup();
+        spu2_map();
+    }
     send_lock = semaphore(1);
     call_lock = semaphore(1);
     call_done = semaphore(0);
@@ -182,12 +185,12 @@ int _start(int argc, char *argv[]) {
     AddDrv(&tty_device);
     open("tty00:", O_RDONLY);
     open("tty00:", O_WRONLY);
-#ifdef GAME
-    if (start_thread(listener, 0x40, 0x1000) < 0 || start_thread(server, 0x40, 0x2000) < 0 ||
-        start_thread(talker, 0x44, 0x1000) < 0 || start_thread(watcher, 0x46, 0x800) < 0)
-        return MODULE_NO_RESIDENT_END;
-    return MODULE_RESIDENT_END;
-#endif
+    if (BESIDE_GAME) { // no host: or ps2mcp: device, no runner and no beat, and smaller stacks
+        if (start_thread(listener, 0x40, 0x1000) < 0 || start_thread(server, 0x40, 0x2000) < 0 ||
+            start_thread(talker, 0x44, 0x1000) < 0 || start_thread(watcher, 0x46, 0x800) < 0)
+            return MODULE_NO_RESIDENT_END;
+        return MODULE_RESIDENT_END;
+    }
     DelDrv("host");
     AddDrv(&host_device);
     AddDrv(&control_device);
@@ -196,9 +199,7 @@ int _start(int argc, char *argv[]) {
         start_thread(runner, 0x48, 0x4000) < 0 || start_thread(talker, 0x44, 0x1000) < 0 ||
         start_thread(watcher, 0x46, 0x1000) < 0)
         return MODULE_NO_RESIDENT_END;
-#ifndef GAME
     if (start_thread(beater, 0x41, 0x800) < 0)
         return MODULE_NO_RESIDENT_END;
-#endif
     return MODULE_RESIDENT_END;
 }

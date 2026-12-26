@@ -10,6 +10,12 @@
   it with two test programs, `state_test.elf` and the new `dirt_test.elf`. Shown in an
   emulator and on an SCPH-70011.
 - **The loader's self-test build is gone:** nothing ran it.
+- **A `RUN` sent to ps2mcp beside a game is refused** as unsupported. It was taken and
+  never answered, by a slip in how the game's build left `RUN` out; the host's own side
+  never sent one there.
+- **For those who read the code:** the loader and the module are each cut into pieces of
+  one job, the link between the EE and the IOP is defined in one header, and what the
+  module does differently beside a game is asked in C, from one place.
 - **A console's EE watches its IOP, when a host asks it to.** The MCP server asks as it
   connects; a script that only runs programs doesn't, and its console has nothing moving
   by itself. Asked, ps2mcp's module gives a sign once a second; twenty

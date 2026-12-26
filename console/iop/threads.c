@@ -28,12 +28,9 @@ static void serve(int sock) {
                 continue;
             if (header.type == P2MC_RUN) {
                 // The runner's, which answers it when it's done.
-#ifdef GAME
-                result = P2MC_UNSUPPORTED;
-                if (0) {
-#else
-                if (run_busy) {
-#endif
+                if (BESIDE_GAME) {
+                    result = P2MC_UNSUPPORTED; // a game has the EE
+                } else if (run_busy) {
                     result = P2MC_BUSY;
                 } else if (header.length < 5 || header.length > RUN_MAX) {
                     result = P2MC_BAD_REQUEST;
@@ -74,13 +71,11 @@ static void serve(int sock) {
             DelayThread(200000);
             Dev9CardStop();
         }
-#ifndef GAME
-        if (reset_wanted == 3) {
+        if (!BESIDE_GAME && reset_wanted == 3) {
             // The EE is in what was written over its vectors, waiting for the IOP that this starts
             ReBootStart("rom0:UDNL rom0:EELOADCNF", 0);
             reset_wanted = 0;
         }
-#endif
         if (reset_wanted) {
             // The resident on the EE starts the loader as it first started, which resets the
             // IOP and this module with it.
@@ -193,13 +188,13 @@ static void watcher(void *unused) {
             pad_fresh[0]--;
         if (pad_fresh[1])
             pad_fresh[1]--;
-#ifdef GAME
-        if (sceSifGetMSFlag() & FLAG_LEAVING) {
+        // The part beside a game is about to start the console again, its watch for a host
+        // run out, and asks for the bay to be shut down first
+        if (BESIDE_GAME && sceSifGetMSFlag() & FLAG_LEAVING) {
             sceSifSetMSFlag(FLAG_LEAVING);
             Dev9CardStop();
             sceSifSetSMFlag(FLAG_LEFT);
         }
-#endif
         if (run_busy || !(sceSifGetMSFlag() & FLAG_HELD))
             continue; // a RUN is answered before anything is said of its program
         sceSifSetMSFlag(FLAG_HELD);
@@ -207,7 +202,6 @@ static void watcher(void *unused) {
     }
 }
 
-#ifndef GAME
 // The beat: a bit of SMFLG raised once a second, for the resident on the EE to see that this
 // module's threads are being run (console/ee/loader.c), and only while it's watching: a
 // console nobody asked to watch itself has nothing moving. At a priority just under the
@@ -235,11 +229,10 @@ static void beater(void *unused) {
         before = now;
     }
 }
-#endif
 
-#ifndef GAME
 static const char *beat_text(void) {
+    if (BESIDE_GAME)
+        return "";
     sprintf(beat_said, "beat_late=%u\n", beat_late);
     return beat_said;
 }
-#endif

@@ -83,7 +83,6 @@ static int ee_ask(int what, const struct p2mc_memory *memory, void *data, int da
     return ee_reply.length;
 }
 
-#ifndef GAME
 // ---------------------------------------------------------------------------------------
 // A reset the EE can't take (docs/supervision.md, step 3). A program that has taken the
 // kernel's exception vectors, or written over the loader, has left nothing on the EE to be
@@ -176,7 +175,6 @@ static int ee_rescue(void) {
         DelayThread(20000);
     return (sceSifGetMSFlag() & FLAG_TAKEN) != 0;
 }
-#endif
 
 static int ee_access(const struct p2mc_memory *memory, void *data, int data_length, unsigned char *out) {
     if (memory->space != P2MC_SPACE_EE)
