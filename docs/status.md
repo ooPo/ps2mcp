@@ -4,8 +4,8 @@ This is version 2.0.0. Everything below but the last has run on a PlayStation 2,
 SCPH-30001 (BIOS 1.10), over its network adapter. A second console, an unmodified
 SCPH-70011 (BIOS 2.00), has started ps2mcp from its memory card, taken a new build, run
 a game with ps2mcp beside it, which is the last of these, and been started again from
-there with nobody at its button. What's new in 2.0.0 has run on it alone, sent to its
-memory by `scripts/update-console` and not started from a card. Another model, or another BIOS, may yet have something to say.
+there with nobody at its button. What's new in 2.0.0 has run on it alone, started from its
+memory card as a release is ([testing.md](testing.md)'s list, 2026-12-26). Another model, or another BIOS, may yet have something to say.
 [The wire protocol](protocol.md) is at version 1.0.
 
 - **Programs.** An ELF for the EE or a module for the IOP is loaded from the host and started,

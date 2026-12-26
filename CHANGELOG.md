@@ -7,7 +7,7 @@ before it, a console moves nothing by itself unless a host asks it to, and one t
 answering gets itself back in more of the ways it can stop. Nothing a host of 1.3.1 does
 has changed, and the protocol is still version 1.0: what's new there is one request,
 `QUIET`, and three fields of the identity. The console's side must be this version for
-all of it. Shown on an SCPH-70011, with the build sent to its memory.
+all of it. Shown on an SCPH-70011 that starts it from its memory card.
 
 **A program's start**
 
