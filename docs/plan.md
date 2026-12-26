@@ -92,8 +92,11 @@ faster than it's sent was dropped without a word, a probe's last line with it; a
 thread now waits for room (the case `flood`). And the IOP's hardware is handed on as the
 last program left it, which the contract now says.
 
-Left for someone at the console: the cases `refused` and `last`, and a project's suites
-that reach the memory card and the drive.
+The case `last` passed there too, with its owner's leave for the register it writes: each
+word left where a restart leaves one was said in words by the loader started next.
+
+Left for someone at the console: the case `refused`, which needs its button after, and a
+project's suites that reach the memory card and the drive.
 
 ## After that
 
