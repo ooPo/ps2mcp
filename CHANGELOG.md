@@ -2,6 +2,14 @@
 
 ## Not released yet
 
+- **A program starts from the same state whatever ran before.** VIF0's rows and columns,
+  the counts of the DMA channels nothing uses, and the FPU's flags were left as the
+  program before had them, and as noise on a console just switched on; the loader now
+  clears them before a program's first instruction. [docs/contract.md](docs/contract.md)
+  says what a program is handed and what isn't promised, and `scripts/repeat-test` shows
+  it with two test programs, `state_test.elf` and the new `dirt_test.elf`. Shown in an
+  emulator and on an SCPH-70011.
+- **The loader's self-test build is gone:** nothing ran it.
 - **A console's EE watches its IOP.** ps2mcp's module gives a sign once a second; twenty
   seconds without one and the EE starts the loader and the IOP afresh by itself, and `last`
   says so. That brings back a console whose program started the IOP again without ps2mcp,

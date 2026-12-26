@@ -85,6 +85,7 @@ and putting a new build on a running console.
 | [What works, and what doesn't](docs/status.md) | Each thing ps2mcp does, as measured on a console, and its limits |
 | [Setting up](docs/setup.md) | The host, the mock and a console, step by step |
 | [The tools](docs/tools.md) | Every tool an agent is given, and the server's arguments |
+| [What a program is handed](docs/contract.md) | The state a program starts from, the same each time, and what's beside it as it runs |
 | [The wire protocol](docs/protocol.md) | What the host and a target say to each other: anything that answers it is a target |
 | [Games](docs/games.md), [their IOP memory](docs/game-iop.md) | How a game is stayed beside, game by game, and what ten games leave free |
 | [Failures](docs/failures.md), [supervision](docs/supervision.md) | The ways a console has stopped answering, and how it gets itself back |

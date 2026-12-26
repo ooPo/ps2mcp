@@ -1726,6 +1726,24 @@ static void debug_landing(void) {
     frame_resume(&debug_frame);
 }
 
+// Called by program_shim before a program's first instruction: what the kernel's start of a
+// program leaves as the one before had it is put as a console's reset leaves it, so that a
+// program finds the same whatever ran before (docs/contract.md). That's VIF0's rows and
+// columns, which VIF0's own reset doesn't touch; the counts of the DMA channels that nothing
+// of the kernel's or ps2mcp's uses (0, 1, 3, 4, 8 and 9); and the FPU's flags.
+void same_start(void) {
+    static const unsigned int rows[12]
+        __attribute__((aligned(16))) = {0x30000000, 0, 0, 0, 0, 0x31000000}; // STROW, STCOL
+    static const unsigned int idle_channels[6] = {0x10008000, 0x10009000, 0x1000b000,
+                                                  0x1000b400, 0x1000d000, 0x1000d400};
+    int i;
+    for (i = 0; i < 3; i++)
+        __asm__ volatile("lq $8, 0(%0)\n sq $8, 0(%1)" : : "r"(rows + 4 * i), "r"(0x10004000) : "$8", "memory");
+    for (i = 0; i < 6; i++)
+        REG32(idle_channels[i] + 0x20) = 0; // Dn_QWC
+    __asm__ volatile("ctc1 $0, $31");
+}
+
 // Called by program_shim before a program's first instruction, and by the loader for itself.
 void resident_install(void) {
     ee_sema_t sema;

@@ -88,9 +88,10 @@ there with nobody at its button; that's all it has been asked to do, and what's 
   own screen. One disc has been tried on one console.
 - **A reset isn't the console switched on.** `reset` starts the loader afresh and resets the
   IOP. The EE's COP0 isn't reset, so Cause keeps bits from earlier exceptions. What a program
-  finds when it starts is the kernel's doing and the same each time for the GIF, VIF1 and the
-  DMA controller, but VIF0's ROW and COL are as the program before left them, and the GS is as
-  the loader's screen left it. `state_test.elf` prints what's found.
+  finds when it starts is the same each time for the GIF, both VIFs, the DMA controller and
+  the FPU's flags, and the GS is as the loader's screen left it:
+  [contract.md](contract.md) says what's promised and what isn't, and
+  `scripts/repeat-test` shows it.
 - **A program that calls the kernel's LoadExecPS2 hangs the console.** On the SCPH-30001's
   BIOS, 1.10, the kernel's own loader resets the IOP before it loads anything, with a list of
   modules that has none for memory cards: ps2mcp's module and `host:` go with the reset, a file

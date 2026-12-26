@@ -55,6 +55,7 @@ extend-include = [
     "scripts/game-stay",
     "scripts/make-icon",
     "scripts/net-test",
+    "scripts/repeat-test",
     "scripts/start-from-ps2link",
 ]
 

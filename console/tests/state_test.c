@@ -1,6 +1,6 @@
 // state_test: prints the hardware's registers as a program finds them when it starts: the
-// GIF's, both VIFs', the DMA controller's and its channels', the timers' modes and the
-// interrupt mask. They're read before anything is printed, so that what's shown is what the
+// GIF's, both VIFs', the DMA controller's and its channels', the timers' modes and compares,
+// the interrupt mask and the FPU's control register. They're read before anything is printed, so that what's shown is what the
 // program was given and not what printing did. Run it twice, with something else between,
 // to see what one program leaves for the next.
 
@@ -25,18 +25,25 @@ static const struct {
     {"D_STADR", 0x1000e060},   {"D0_CHCR", 0x10008000},  {"D1_CHCR", 0x10009000},   {"D2_CHCR", 0x1000a000},
     {"D2_MADR", 0x1000a010},   {"D2_QWC", 0x1000a020},   {"D2_TADR", 0x1000a030},   {"IPU_CTRL", 0x10002010},
     {"I_MASK", 0x1000f010},    {"T0_MODE", 0x10000010},  {"T1_MODE", 0x10000810},   {"T2_MODE", 0x10001010},
-    {"T3_MODE", 0x10001810},   {"GS_CSR", 0x12001000},
+    {"T3_MODE", 0x10001810},   {"GS_CSR", 0x12001000},   {"T0_COMP", 0x10000020},   {"T1_COMP", 0x10000820},
+#define CHANNEL(n, base) {"D" #n "_MADR", base + 0x10}, {"D" #n "_QWC", base + 0x20}, {"D" #n "_TADR", base + 0x30}
+    CHANNEL(0, 0x10008000),    CHANNEL(1, 0x10009000),   CHANNEL(3, 0x1000b000),    CHANNEL(4, 0x1000b400),
+    CHANNEL(8, 0x1000d000),    CHANNEL(9, 0x1000d400),   {"D8_CHCR", 0x1000d000},   {"D9_CHCR", 0x1000d400},
+    {"D8_SADR", 0x1000d080},   {"D9_SADR", 0x1000d480},
 };
 #define COUNT (sizeof(registers) / sizeof(registers[0]))
 
 int main(void) {
     static unsigned int values[COUNT];
     unsigned int i;
+    unsigned int fcr31;
     for (i = 0; i < COUNT; i++)
         values[i] = *(volatile unsigned int *)registers[i].address;
+    __asm__ volatile("cfc1 %0, $31" : "=r"(fcr31));
     setbuf(stdout, NULL);
     for (i = 0; i < COUNT; i++)
         printf("state %-10s 0x%08x\n", registers[i].name, values[i]);
+    printf("state %-10s 0x%08x\n", "FCR31", fcr31);
     printf("state_test finished\n");
     return 0;
 }

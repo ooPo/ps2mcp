@@ -203,8 +203,9 @@ frame_resume:
     .end frame_resume
 
 # program_shim: what a program is started through. ExecPS2 starts it as the new main thread,
-# with no stack; it calls resident_install on one of its own and then goes to the program's
-# entry, with the registers the kernel gave it.
+# with no stack; it calls resident_install on one of its own, and same_start for what the
+# kernel leaves as the program before had it, and then goes to the program's entry, with the
+# registers the kernel gave it.
 
     .globl program_shim
     .ent program_shim
@@ -218,6 +219,8 @@ program_shim:
     lui   $sp, %hi(landing_stack_top)
     addiu $sp, $sp, %lo(landing_stack_top)
     jal   resident_install
+    nop
+    jal   same_start
     nop
     move  $a0, $s0
     move  $a1, $s1
