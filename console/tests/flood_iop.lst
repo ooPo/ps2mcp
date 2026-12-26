@@ -1,0 +1,12 @@
+stdio_IMPORTS_start
+I_printf
+stdio_IMPORTS_end
+
+intrman_IMPORTS_start
+I_CpuSuspendIntr
+I_CpuResumeIntr
+intrman_IMPORTS_end
+
+sysclib_IMPORTS_start
+I_strcmp
+sysclib_IMPORTS_end

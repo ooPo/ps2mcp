@@ -5,17 +5,23 @@
 // one file. What it shares with the other pieces is declared there.
 
 // tty: what's written to the console goes to the host. A write only puts bytes in a ring, so
-// it can come from any thread, or from an interrupt; the talker sends them.
+// it can come from any thread, or from an interrupt; the talker sends them. A thread that
+// finds the ring full, with a host there to send to, waits for the talker to make room: a
+// module that prints more than the ring holds from its own start would otherwise lose the
+// rest, and nothing said so. An interrupt can't wait, nor a thread with interrupts off, and
+// beside a game nothing of the game's is made to; what's lost then is counted, and said.
 
 static char tty_ring[TTY_RING];
 static volatile unsigned int tty_in, tty_out;
 static int tty_sema;
+static volatile unsigned int tty_lost; // characters that found no room, not yet told of
+#define TTY_WAIT 1000                  // the most a write waits for room, in milliseconds
 // Set while the loader is loading a program for a RUN: what the console's own modules print
 // of that, the file opened and the ELF read, is nothing of the program's and isn't sent.
 static volatile int tty_muted;
 
 static int tty_write(iop_file_t *file, void *data, int size) {
-    int state, i;
+    int state, i, waited, can_wait;
     (void)file;
     if (guarded || tty_muted)
         return size; // ioptrap's account of a fault that's being caught, or a program being loaded
@@ -32,15 +38,24 @@ static int tty_write(iop_file_t *file, void *data, int size) {
             return size;
         }
     }
-    CpuSuspendIntr(&state);
-    for (i = 0; i < size && tty_in - tty_out < TTY_RING; i++)
-        tty_ring[tty_in++ % TTY_RING] = ((char *)data)[i];
-    CpuResumeIntr(state);
-    if (QueryIntrContext())
-        iSignalSema(tty_sema);
-    else
-        SignalSema(tty_sema);
-    return size;
+    for (i = 0, waited = 0;;) {
+        can_wait = CpuSuspendIntr(&state) != KE_CPUDI && !QueryIntrContext() && !BESIDE_GAME;
+        for (; i < size && tty_in - tty_out < TTY_RING; i++)
+            tty_ring[tty_in++ % TTY_RING] = ((char *)data)[i];
+        if (i < size && !(can_wait && link >= 0 && waited < TTY_WAIT)) {
+            tty_lost += size - i;
+            i = size;
+        }
+        CpuResumeIntr(state);
+        if (QueryIntrContext())
+            iSignalSema(tty_sema);
+        else
+            SignalSema(tty_sema);
+        if (i == size)
+            return size;
+        DelayThread(1000);
+        waited++;
+    }
 }
 
 static void talker(void *unused) {
@@ -60,6 +75,15 @@ static void talker(void *unused) {
             event.source = 0;
             if (send_frame(P2MC_TTY, P2MC_FLAG_EVENT, 0, &event, 4 + size, NULL, 0) < 0)
                 break;
+            if (tty_lost && tty_in == tty_out) {
+                CpuSuspendIntr(&state);
+                size = tty_lost;
+                tty_lost = 0;
+                CpuResumeIntr(state);
+                size = sprintf(event.text, "\n[ps2mcp: %d characters printed here were lost]\n", size);
+                if (send_frame(P2MC_TTY, P2MC_FLAG_EVENT, 0, &event, 4 + size, NULL, 0) < 0)
+                    break;
+            }
         }
     }
 }

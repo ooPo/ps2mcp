@@ -54,6 +54,7 @@ bin2c $out/mcpnet.irx $out/mcpnet_irx.c mcpnet_irx
 mipsel-none-elf-size $out/ps2mcp.iop.elf $out/ps2mcp-game.iop.elf $out/mcpnet.iop.elf
 irx hello_iop console/tests/hello_iop.c console/tests/hello_iop.lst $out/tests/hello_iop.irx
 irx starve_iop console/tests/starve_iop.c console/tests/starve_iop.lst $out/tests/starve_iop.irx
+irx flood_iop console/tests/flood_iop.c console/tests/flood_iop.lst $out/tests/flood_iop.irx
 irx restart_iop console/tests/restart_iop.c console/tests/restart_iop.lst $out/tests/restart_iop.irx
 
 # What the bay says for itself, asked before and after its driver is loaded, for the loader to

@@ -15,11 +15,17 @@
   the button was needed. Seen on an SCPH-70011 with a probe of the exceptions. The loader
   now takes the handlers back before it starts again; `scripts/console-test`'s new case
   `handlers` shows it.
+- **What a program prints on the IOP is no longer lost without a word.** ps2mcp's module
+  holds 4 KB of what's printed until it's sent, and a module that printed more than that
+  from its own start lost the rest: a probe's last line, in the case that found it. A
+  thread that prints now waits, up to a second, for room. Where nothing can wait (an
+  interrupt, interrupts off, beside a game) what's lost is counted, and the host gets a
+  line saying how much. `scripts/console-test`'s case `flood` shows both.
 - **Shown on an SCPH-70011 (2026-12-26):** some 270 probe suites of the EE's side run
   through this build gave the records an SCPH-30001 gave under ps2link, and the eight
   items of [docs/testing.md](docs/testing.md)'s list for a console passed.
 - **The loader's self-test build is gone:** nothing ran it.
-- **`scripts/console-test`**, one runner for the console's side: eleven cases, at a console's
+- **`scripts/console-test`**, one runner for the console's side: twelve cases, at a console's
   address or each in an emulator of its own (`--emulator`). [docs/testing.md](docs/testing.md)
   has the three layers of tests and what's run on a console before a release.
 - **A `RUN` sent to ps2mcp beside a game is refused** as unsupported. It was taken and

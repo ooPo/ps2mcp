@@ -62,6 +62,9 @@ Two of Project Emotion's probes for the GIF and VIF1, each run twice on the cons
   program that takes the TLB misses itself gets those too.
 - **The program's Exit**, replaced by a jump to the loader, so that a program that ends
   comes back.
+- **What's printed** goes to the host through 4 KB held on the IOP. A thread that prints
+  faster than it's sent waits for room, up to a second; printed from an interrupt, or with
+  interrupts off, what doesn't fit is lost and the host is told how much.
 - **On the IOP:** the network's modules, ps2mcp's own, and the ROM's two for the memory
   card. ps2mcp's has a thread that serves the host, and one that wakes once a second
   and does nothing unless a host has asked the console to watch itself

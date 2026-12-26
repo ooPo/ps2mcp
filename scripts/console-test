@@ -34,6 +34,7 @@ The cases, and what each wants to see:
             IOP restarts the target from its ROM by itself, and the answer says so.
   refused   a program spins with interrupts off, and a reset is asked for: nothing can be
             done, the answer says so within a few seconds, and the module still answers.
+  flood     a module prints more than the target holds at once: all of it reaches the host.
   last      a word put where a restart of ps2mcp's leaves one, a reset, and what the
             identity then gives as `last`: five words. It writes a hardware register.
 """
@@ -41,6 +42,7 @@ The cases, and what each wants to see:
 import argparse
 import asyncio
 import pathlib
+import re
 import struct
 import subprocess
 import sys
@@ -312,6 +314,34 @@ async def handlers(address):
     return ok
 
 
+# flood
+
+
+async def flood(address):
+    """A module that prints more than the target holds at once: every line reaches the host,
+    or, printed where nothing can wait, the host is told how much didn't."""
+    session, ok = await connect(address), True
+    whole = [f"flood_iop: line {i:03d} of 300, and some more to fill it" for i in range(1, 301)]
+    for how in ((), ("off",)):
+        outcome = await session.run("host:flood_iop.irx", how, 30, processor=p.Space.IOP, until="flood_iop finished")
+        output = outcome.get("output", "")
+        lines = [line for line in output.splitlines() if line.startswith("flood_iop: line ")]
+        lost = re.search(r"\[ps2mcp: (\d+) characters printed here were lost\]", output)
+        if how:
+            print(
+                f"with interrupts off: {len(lines)} lines came, and {lost.group(0) if lost else 'nothing said of the rest'}"
+            )
+            ok = ok and (lines == whole or lost is not None)
+        else:
+            print(
+                f"{len(lines)} of 300 lines came, {'each whole and in order' if lines == whole else 'not as printed'}"
+            )
+            ok = ok and lines == whole and lost is None
+        await asyncio.sleep(1)
+    await session.close()
+    return ok
+
+
 # last
 
 
@@ -342,6 +372,7 @@ CASES = {
     "handlers": handlers,
     "taken": lambda address: rescue(address, "taken"),
     "refused": lambda address: rescue(address, "refused"),
+    "flood": flood,
     "last": last,
 }
 

@@ -13,7 +13,7 @@ built. No console and no emulator. It's what a change is held to before it's com
 
 The console's side itself, in [Project Emotion](https://github.com/ooPo/project-emotion)'s
 emulator beside this repository, with its network adapter: each case in an emulator
-started afresh, in a network of its own. Eleven cases, a few minutes in all:
+started afresh, in a network of its own. Twelve cases, a few minutes in all:
 
 | Case | What it shows |
 |---|---|
@@ -23,6 +23,7 @@ started afresh, in a network of its own. Eleven cases, a few minutes in all:
 | `quiet` | A silence that was agreed is let be |
 | `handlers` | A program that has the kernel send it the exceptions is stopped, and another exits: the next program runs each time |
 | `taken`, `refused` | A `reset` the EE can't take: made by the IOP, or refused in so many words |
+| `flood` | A module that prints more than the target holds at once: all of it comes, or the host is told how much didn't |
 | `last` | What the target last did by itself is said by the one started next |
 
 A game with ps2mcp beside it is `scripts/game-net <game> --launch`, which wants the
