@@ -4,7 +4,7 @@
 `last`, the host's side of the allowance), stage 2 (a `reset` the EE doesn't take) and
 stage 3 (the beat), tried in an emulator, and on a console in ordinary work and in all
 five of `beat-test`'s cases; and stage 4 (the start from the ROM when that isn't enough),
-tried in an emulator only. Stage 5 isn't begun. It follows
+tried in an emulator and on a console. Stage 5 isn't begun. It follows
 [failures.md](failures.md), whose classes (A to J) and promise it uses, and whose five
 decisions were taken as that page suggested: the promise as written, with the saying
 first; no hardware and no power cycle yet; 20 seconds of silence before anything acts,
@@ -373,7 +373,7 @@ printed, nothing acted on, to see what silences ordinary work has.
   an SCPH-70011 as in the emulator. Not tried anywhere: an IOP with its interrupts off,
   which this doesn't reach.
 
-**Stage 4, step 2** (2026-12-25; tried in an emulator, not on a console):
+**Stage 4, step 2** (2026-12-25):
 
 - **What's watched for.** A step leaves a mark the loader started next keeps: a beat is
   owed. From where that loader has its resident again, 20 s without one and the resident
@@ -411,6 +411,15 @@ printed, nothing acted on, to see what silences ordinary work has.
 - **`thrice` on an SCPH-70011, the same day:** passed. The first three starvings answered
   26 s after each, the fourth 45 s after, waited out (`last` ending `(3)`, `beat_late`
   44,400); the fifth, after a hello, a start afresh `(1)`.
+- **And the start from the ROM, taken by that console itself.** A host's `reboot`, back
+  on the card's 1.3.1; the test build put in memory, which found the reboot's word (the
+  card's ps2mcp leaves the register alone) and so knew the console starts itself; a module
+  that took the IOP for an hour. **Answering 54 s after, on the card's ps2mcp, nobody at
+  its button.** The register then read `0x53118140`: no beat, started from its ROM, the
+  loader idle, known to start itself, the second step, 20 s. So both steps ran there, the
+  ROM's start was reached with the bay not shut down, and the adapter came up after it.
+  What a console hasn't shown: the count going on after the ROM, which needs a card's
+  ps2mcp that reads the word; and a console left as it is, which is the emulator's only.
 
 ## Not in this design
 
