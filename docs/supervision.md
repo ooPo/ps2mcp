@@ -461,7 +461,10 @@ printed, nothing acted on, to see what silences ordinary work has.
   passed first (back at 27 s), which is the beat getting through with the look at the
   network in it. Then pulled for about 5 s: answering after and saying the same, **which
   doesn't tell the same module from one started again**, since a second start would say
-  those words too. To be done again with something of the module's own to go by.
+  those words too. So it was done again with something of the module's own to go by: the
+  test's module loaded for one second, which left `beat_late` at 388 and the IOP's free
+  memory 5,120 bytes less, and the cable pulled for about 5 s once more. Both numbers
+  were the same after: **the module was let be.**
 
 ## Not in this design
 
