@@ -29,7 +29,7 @@ the hardware does** so that it can be written down.
 
 ## What it does
 
-This is version 1.3.1. It has run on two consoles, an SCPH-30001 (BIOS 1.10) and an
+This is version 2.0.0. It has run on two consoles, an SCPH-30001 (BIOS 1.10) and an
 unmodified SCPH-70011 (BIOS 2.00), over their network adapters.
 
 - **Runs programs** for the EE or the IOP from the host, with their `host:` files and what
@@ -55,7 +55,7 @@ limits: what still needs the reset button, what a game leaves out, what hasn't b
 The host's side needs Python 3.11 or later. For the server alone:
 
 ```sh
-pip install git+https://github.com/ooPo/ps2mcp@v1.3.1
+pip install git+https://github.com/ooPo/ps2mcp@v2.0.0
 ```
 
 **With no console,** the mock target answers the protocol by itself. Give it to an MCP

@@ -15,7 +15,7 @@ committed, `scripts/check` runs what it should pass: ruff's rules and layout for
 clang-format's for the C, the tests, the network piece against Linux's own TCP, and the
 console's build. `scripts/check --quick` is the part that takes seconds. None of it needs a
 console, and a stage whose tools aren't installed is skipped and said to be. For the server alone,
-`pip install git+https://github.com/ooPo/ps2mcp@v1.3.1` puts `ps2mcp` in whatever
+`pip install git+https://github.com/ooPo/ps2mcp@v2.0.0` puts `ps2mcp` in whatever
 environment it's run in (Python 3.11 or later).
 
 The mock target answers the protocol with no console behind it. It can be beside a game

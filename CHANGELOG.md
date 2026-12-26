@@ -1,79 +1,81 @@
 # Changelog
 
-## Not released yet
+## 2.0.0
+
+Smaller, still, and shown to repeat. A program is handed the same state whatever ran
+before it, a console moves nothing by itself unless a host asks it to, and one that stops
+answering gets itself back in more of the ways it can stop. Nothing a host of 1.3.1 does
+has changed, and the protocol is still version 1.0: what's new there is one request,
+`QUIET`, and three fields of the identity. The console's side must be this version for
+all of it. Shown on an SCPH-70011, with the build sent to its memory.
+
+**A program's start**
 
 - **A program starts from the same state whatever ran before.** VIF0's rows and columns,
   the counts of the DMA channels nothing uses, and the FPU's flags were left as the
   program before had them, and as noise on a console just switched on; the loader now
   clears them before a program's first instruction. [docs/contract.md](docs/contract.md)
-  says what a program is handed and what isn't promised, and `scripts/console-test` shows
-  it with two test programs, `state_test.elf` and the new `dirt_test.elf`. Shown in an
-  emulator and on an SCPH-70011.
-- **A program that takes the kernel's exception handlers can be stopped.** One that asked
-  the kernel to send it the exceptions (`SetVCommonHandler`, `SetVTLBRefillHandler`) and
-  was then stopped left the console answering nothing, and `reset` couldn't get it back:
-  the button was needed. Seen on an SCPH-70011 with a probe of the exceptions. The loader
-  now takes the handlers back before it starts again; `scripts/console-test`'s new case
-  `handlers` shows it.
-- **What a program prints on the IOP is no longer lost without a word.** ps2mcp's module
-  holds 4 KB of what's printed until it's sent, and a module that printed more than that
-  from its own start lost the rest: a probe's last line, in the case that found it. A
-  thread that prints now waits, up to a second, for room. Where nothing can wait (an
-  interrupt, interrupts off, beside a game) what's lost is counted, and the host gets a
-  line saying how much. `scripts/console-test`'s case `flood` shows both.
-- **Shown on an SCPH-70011 (2026-12-26):** some 270 probe suites of the EE's side run
-  through this build gave the records an SCPH-30001 gave under ps2link, and the eight
-  items of [docs/testing.md](docs/testing.md)'s list for a console passed.
-- **The loader's self-test build is gone:** nothing ran it.
-- **`scripts/console-test`**, one runner for the console's side: twelve cases, at a console's
-  address or each in an emulator of its own (`--emulator`). [docs/testing.md](docs/testing.md)
-  has the three layers of tests and what's run on a console before a release.
-- **A `RUN` sent to ps2mcp beside a game is refused** as unsupported. It was taken and
-  never answered, by a slip in how the game's build left `RUN` out; the host's own side
-  never sent one there.
-- **For those who read the code:** the loader and the module are each cut into pieces of
-  one job, the link between the EE and the IOP is defined in one header, and what the
-  module does differently beside a game is asked in C, from one place.
-- **A console's EE watches its IOP, when a host asks it to.** Each link says
-  which it wants as it begins: the MCP server asks for it, a script that only runs
-  programs says not to, and its console has nothing moving by itself. Asked, ps2mcp's module gives a sign once a second; twenty
-  seconds without one and the EE starts the loader and the IOP afresh by itself, and `last`
-  says so. That brings back a console whose program started the IOP again without ps2mcp,
-  which needed the button. `QUIET`, a new request, and `run`'s `quiet` say how long a
-  silence that's expected is to be let be, or turn the watching off. The IOP isn't asked
-  to start again, which one kept from running never gets to: the EE writes a jump to the
-  ROM over its exception vector. An IOP with interrupts off isn't reached.
-  Tried in an emulator and on an SCPH-70011.
+  is new: what a program is handed, what moves by itself, what's beside it, and what
+  isn't promised.
+- **Shown with a project's own probes (2026-12-26).** Some 280 suites of Project
+  Emotion's, run through this version on an SCPH-70011, gave the records an SCPH-30001
+  gave under ps2link, but for a revision number, timing samples, and three answers that
+  were the same under ps2link on that console.
+
+**A console that gets itself back**
+
+- **A console's EE watches its IOP, when a host asks it to.** Each link says which it
+  wants as it begins: the MCP server asks for it; a script that only runs programs
+  doesn't, and its console has nothing moving by itself. Asked, ps2mcp's module gives a
+  sign once a second; twenty seconds without one and the EE starts the loader and the IOP
+  afresh, which brings back a console whose program started the IOP again without ps2mcp.
+  An IOP with interrupts off isn't reached. `QUIET`, a new request, and `run`'s `quiet`
+  say how long an expected silence is to be let be: a request with no reply inside it
+  says "quiet, as agreed", and `status` gives what's left.
 - **A `reset` the EE can't take** no longer answers as if it had been. ps2mcp's module asks
   the EE first; if nothing answers (a program took the kernel's exception vectors) it
-  writes a jump to the ROM over them with the SIF's DMA and starts the IOP again once the
-  EE has reached it, and `reset` says the console was started from its ROM. If the EE
-  never reaches it (interrupts off, or a small loop) `reset` and `reboot` say the console
-  needs its button, and the module goes on answering. Tried in an emulator and on an
-  SCPH-70011.
+  writes a jump to the ROM over them and `reset` says the console was started from its
+  ROM. If the EE never reaches it (interrupts off, or a small loop) `reset` and `reboot`
+  say the console needs its button, and the module goes on answering.
+- **A program that takes the kernel's exception handlers can be stopped.** One that asked
+  the kernel to send it the exceptions and was then stopped left the console answering
+  nothing, and needing its button. The loader now takes the handlers back before it
+  starts again.
 - **`last` in the identity, and in `status`:** what started the console again, in words,
-  from a word the loader leaves before a `reboot` and the one started next takes. The
-  first piece of [docs/supervision.md](docs/supervision.md), a design for a console that
-  gets itself back; nothing restarts by itself yet.
-- **`run` takes `quiet`**, the seconds a program is expected to leave the target not
-  answering: a request with no reply inside them says "quiet, as agreed", and `status`
-  gives what's left.
-- **`docs/failures.md`**, a proposal and nothing built: the ways a console has stopped
-  answering, sorted by what was gone, and what ps2mcp should promise about them. With it
-  two test pieces, `vector_test.elf` and `restart_iop.irx`: a program that takes the
-  kernel's exception vectors, which ps2mcp doesn't survive, and a module that restarts the
-  console from the IOP alone by writing over them. Shown in an emulator; not for a console
-  yet, where the first leaves it needing its button.
-- **`scripts/watchdog-test`**, for those who change ps2mcp: asks a console for its disc's
-  game with a watchdog, stays away, and says whether the console came back by itself.
-  Nothing is sent while it waits: the test this was made from pinged the console, which
-  on an SCPH-70011 was itself what stopped ps2mcp from coming up beside the game.
-- **A watchdog's restart says what it was restarting from.** The part beside a game leaves
-  one word when its watch runs out: its state, the module it was loading, and whether
-  ps2mcp's module was there to shut the bay down. The loader started next gives it once as
-  `watch` in the identity `status` shows. Nothing of the EE's memory outlasts a start
-  through the ROM; on an SCPH-70011 the DMA controller's stall address register does, and
-  that's where the word goes.
+  from a word the loader leaves and the one started next takes. After a watchdog's
+  restart from beside a game, `watch` says what the part beside the game was doing when
+  its time ran out.
+- [docs/failures.md](docs/failures.md) sorts the ways a console has stopped answering by
+  what was gone, and [docs/supervision.md](docs/supervision.md) is the design and the
+  record of what's built for them.
+
+**What's printed**
+
+- **What a program prints is no longer lost without a word.** ps2mcp's module holds 4 KB
+  of it until it's sent, and a module that printed more than that at once lost the rest.
+  A thread that prints now waits, up to a second, for room. Where nothing can wait (an
+  interrupt, interrupts off, beside a game) what's lost is counted, and the host gets a
+  line saying how much.
+
+**Fixed**
+
+- **A `RUN` sent to ps2mcp beside a game is refused** as unsupported. It was taken and
+  never answered; the host's own side never sent one there.
+
+**For those who change ps2mcp**
+
+- **`scripts/console-test`**, one runner for the console's side: twelve cases, at a
+  console's address or each in an emulator of its own (`--emulator`).
+  [docs/testing.md](docs/testing.md) has the three layers of tests, what's run on a
+  console before a release, and how a probe is rehearsed before a console is asked.
+- **`scripts/watchdog-test`** asks a console for its disc's game with a watchdog, stays
+  away, and says whether the console came back by itself.
+- **The code is in pieces of one job each.** The loader and the module are each cut into
+  files by what they do, the link between the EE and the IOP is defined in one header,
+  and what the module does differently beside a game is asked in C, from one place.
+  [docs/game-mode.md](docs/game-mode.md) is one page on how a game is started now, beside
+  the long record in `docs/games.md`.
+- **The loader's self-test build is gone:** nothing ran it.
 
 ## 1.3.1
 

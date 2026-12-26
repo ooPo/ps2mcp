@@ -1,11 +1,11 @@
 # What works, and what doesn't
 
-This is version 1.3.1. Everything below but the last has run on a PlayStation 2, a
+This is version 2.0.0. Everything below but the last has run on a PlayStation 2, a
 SCPH-30001 (BIOS 1.10), over its network adapter. A second console, an unmodified
 SCPH-70011 (BIOS 2.00), has started ps2mcp from its memory card, taken a new build, run
 a game with ps2mcp beside it, which is the last of these, and been started again from
-there with nobody at its button; that's all it has been asked to do, and what's new in
-1.3.1 has run on it alone. Another model, or another BIOS, may yet have something to say.
+there with nobody at its button. What's new in 2.0.0 has run on it alone, sent to its
+memory by `scripts/update-console` and not started from a card. Another model, or another BIOS, may yet have something to say.
 [The wire protocol](protocol.md) is at version 1.0.
 
 - **Programs.** An ELF for the EE or a module for the IOP is loaded from the host and started,
@@ -52,8 +52,8 @@ there with nobody at its button; that's all it has been asked to do, and what's 
 ## What it can't do
 
 - **A program that resets the IOP**, given to `run`, takes ps2mcp's module with it, as it
-  takes ps2link. In 1.3.1 the console's reset button is needed after. Since then (not yet
-  released), for a host that asks it to watch itself, which the MCP server does, the
+  takes ps2link. In 1.3.1 the console's reset button is needed after. Since 2.0.0,
+  for a host that asks it to watch itself, which the MCP server does, the
   console notices within twenty seconds that its IOP gives no sign, starts
   the loader and the IOP afresh by itself, which ends the program, and says why in
   `status` afterwards; an IOP kept from running, or dead of an exception, is got back the

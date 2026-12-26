@@ -20,9 +20,9 @@ Since 1.0:
    while it plays. And the console back from one with nobody at its button, by `reboot` or
    by a watchdog when no host comes (1.3.1).
 
-8. **A console that gets itself back** (not yet released): what it last did by itself is
+8. **A console that gets itself back** (2.0.0): what it last did by itself is
    said in `status`; a `reset` the EE can't take is made by the IOP; and an IOP that gives
-   no sign for twenty seconds is started afresh by the EE, three times at most
+   no sign for twenty seconds is started afresh by the EE, for a host that asked
    ([supervision.md](supervision.md)).
 
 ## Toward 2.0: smaller, still, and shown to repeat
