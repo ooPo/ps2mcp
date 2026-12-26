@@ -15,6 +15,9 @@
   the button was needed. Seen on an SCPH-70011 with a probe of the exceptions. The loader
   now takes the handlers back before it starts again; `scripts/console-test`'s new case
   `handlers` shows it.
+- **Shown on an SCPH-70011 (2026-12-26):** some 270 probe suites of the EE's side run
+  through this build gave the records an SCPH-30001 gave under ps2link, and the eight
+  items of [docs/testing.md](docs/testing.md)'s list for a console passed.
 - **The loader's self-test build is gone:** nothing ran it.
 - **`scripts/console-test`**, one runner for the console's side: eleven cases, at a console's
   address or each in an emulator of its own (`--emulator`). [docs/testing.md](docs/testing.md)

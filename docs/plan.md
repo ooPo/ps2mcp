@@ -49,7 +49,7 @@ jobs at once.
 | 5 | **Done, as far as it's worth.** **A game fenced off.** The core builds and reads with nothing of a game in it; what stays beside a game is in its own folder and joins the core at a few named places | The core's sources have no `#ifdef GAME`, and `start_game` passes its tests in an emulator |
 | 6 | **Done.** **One runner for the tests.** The four scripts that try the getting back become cases of one, with a list of what's run on a console before a release | One command runs every case in an emulator; the console's list is a page |
 | 7 | **Done.** **The pages to match.** `internals.md` for the new pieces; `status.md` and this page current; the account of games left as the record it is, with a short page beside it of how it works now | Where a thing is done can be found from the pages alone |
-| 8 | **Shown on a console.** A project's own probe suites run through it on an SCPH-70011, and the console's list passes | The records are there, named by console, and the list is done |
+| 8 | **Done, but for what's left for someone at the console.** **Shown on a console.** A project's own probe suites run through it on an SCPH-70011, and the console's list passes | The records are there, named by console, and the list is done |
 
 **The order, and what holds throughout.**
 
@@ -72,6 +72,22 @@ switch or a hook for each, and either is more to read than what's there.
 
 Done already on the way: the loader's self-test build, which nothing ran, is out (300
 lines and fourteen conditional blocks).
+
+**What the eighth showed (2026-12-26, an SCPH-70011).** A project's EE-side probe suites
+run through this build, some 270 of them: the FPU, the scratchpad, the exceptions and
+breakpoints, VU, IPU, VIF and the GS. Their records are the ones an SCPH-30001 gave under
+ps2link, byte for byte, but for where a probe reads a revision number, timing samples, and
+one read back in one GS suite, which repeats on this console and isn't ps2mcp's. One suite
+run twice gave the same record twice. The console's list ([testing.md](testing.md)) passed,
+all eight items, and the console never needed its button for any of them.
+
+It needed it once, for a probe: one that takes the kernel's exception handlers and sleeps
+left the loader unable to start again. That's fixed, and is the case `handlers`. A probe
+that turned the vertical blank's interrupt off was found the same way, in an emulator, and
+is the probe's to put right; [contract.md](contract.md) says both.
+
+Left for someone at the console: the cases `refused` and `last`, and a project's IOP-side
+suites, which load modules and reach the memory card and the drive.
 
 ## After that
 

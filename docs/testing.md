@@ -55,5 +55,11 @@ whatever ps2mcp does, and `last`, which writes a hardware register to make its c
 After 5, 7 and 8 the console is running its card's build again, and `update-console` puts
 the new one back.
 
+**A probe of one's own, before a console:** run it in the emulator through ps2mcp, and
+then run another program after it. That the probe prints its last line shows nothing of
+what it left: one that took the kernel's handlers, and one that left an interrupt off,
+both finished, and neither let the next program start
+([contract.md](contract.md#what-is-beside-a-program)).
+
 What was run on which console, and when, is in the changelog's entry for each thing and
 in the dated pages ([supervision.md](supervision.md), [games.md](games.md)).
