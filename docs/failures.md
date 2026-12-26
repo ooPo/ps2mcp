@@ -1,9 +1,18 @@
 # How a console stops answering, and what's promised
 
-**State, 2026-12-24:** a proposal, for review. Nothing here is built. It's the first two
-parts of a piece of work whose third is a design: what can go wrong, from the record, and
-what ps2mcp should promise about it. The five decisions at its end were taken as
-suggested on 2026-12-25, and the design is [supervision.md](supervision.md).
+**State, 2026-12-26:** written on 2026-12-24 as a proposal, and left as it was written:
+what can go wrong, from the record, and what ps2mcp should promise about it. The five
+decisions at its end were taken as suggested on 2026-12-25, and the design that followed
+is [supervision.md](supervision.md), which says what of it is built: the saying, a
+`reset` the EE doesn't take, and the EE's watch on the IOP. Read "today" below as the day
+it was written.
+
+**What's kept of the promise is less than it proposes.** By itself a console goes as far
+as its IOP started afresh, twenty seconds into a silence and three times at most, and says
+why after: that covers an IOP starved or dead that still takes interrupts, and a program
+that starts the IOP again. A start from the ROM is taken only when a host asks. The
+network isn't watched, a console is never started from its ROM with nobody asking, and a
+processor with its interrupts off still needs the button.
 
 **Why it's written.** Each time a console stopped answering, the cause was looked for and a
 cure was added for that cause: the bay shut down before a restart, a start-over when the
@@ -143,7 +152,7 @@ button" is the console's reset button, pressed by a person.
 - **In the record:**
   - A probe that takes the kernel's exception handlers: ps2mcp couldn't get the EE back,
     `reset` included (2026-12-03, an SCPH-30001).
-  - A program that calls the kernel's LoadExecPS2 hangs a console under ps2mcp (README).
+  - A program that calls the kernel's LoadExecPS2 hangs a console under ps2mcp ([status.md](status.md)).
   - A crash inside a game's own interrupt handler, and one before a game's first hold in a
     game that asks for the exceptions itself, go past the part (the game guide).
 
