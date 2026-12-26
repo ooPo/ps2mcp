@@ -56,10 +56,12 @@ Two of Project Emotion's probes for the GIF and VIF1, each run twice on the cons
 - **The program's Exit**, replaced by a jump to the loader, so that a program that ends
   comes back.
 - **On the IOP:** the network's modules, ps2mcp's own, and the ROM's two for the memory
-  card. ps2mcp's has a thread that serves the host, and one that gives the EE a sign once
-  a second for as long as the EE is watching for it ([supervision.md](supervision.md)).
+  card. ps2mcp's has a thread that serves the host, and one that wakes once a second
+  and does nothing unless a host has asked the console to watch itself
+  ([supervision.md](supervision.md)), which the MCP server does and a script needn't.
 - **In the SIF's flags** (SMFLG, 0x1000F230 from the EE): the bits ps2mcp's module uses to
-  ask the EE for something, and the sign's bit, which goes on and off once a second.
+  ask the EE for something. They're 0 while nothing is asked. With the watching asked for,
+  one more bit goes on and off once a second.
 - **The DMA controller's stall address** (D_STADR) is cleared by the loader as it starts,
   and written by it only as it restarts the console.
 

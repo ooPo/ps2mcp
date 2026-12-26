@@ -81,7 +81,8 @@
 // What it can't do: stop a program that keeps interrupts off, takes the vertical blank's
 // interrupt away, or writes over the loader, which is at the top of memory where a heap of
 // 25 MB would reach it. A program that resets the IOP loses ps2mcp.irx with it: the
-// resident, which then sees no beat from the IOP, starts the loader afresh (below).
+// resident, if a host has asked it to watch for the IOP's beat, then starts the loader
+// afresh (below).
 
 #include <debug.h>
 #include <fcntl.h>
@@ -159,11 +160,10 @@ static volatile unsigned int fields KEPT = 0; // vertical blanks since the resid
 enum { WHO_NO_BEAT, WHO_EE_SILENT, WHO_ADAPTER, WHO_HOST };
 enum { DONE_NOTHING, DONE_IOP_AFRESH, DONE_ROM, DONE_ROM_BY_IOP };
 enum { WAS_IDLE, WAS_PROGRAM, WAS_MODULE, WAS_GAME };
-static int self_starting KEPT = 0;  // a loader before this one found a word: the console comes back to ps2mcp
-static unsigned int steps KEPT = 0; // restarts made with nobody asking, in a row
+static int self_starting KEPT = 0; // a loader before this one found a word: the console comes back to ps2mcp
 static void leave_last(unsigned int who, unsigned int done, unsigned int seconds) {
     D_STADR = LAST_MARK << 23 | who << 21 | done << 19 | (program_running ? WAS_PROGRAM : WAS_IDLE) << 17 |
-              (self_starting ? 1u : 0) << 16 | (steps < 3 ? steps : 3) << 14 | (seconds < 255 ? seconds : 255) << 4;
+              (self_starting ? 1u : 0) << 16 | (seconds < 255 ? seconds : 255) << 4;
 }
 
 // The beat (docs/supervision.md): ps2mcp's module on the IOP raises a bit of SMFLG once a
@@ -171,15 +171,16 @@ static void leave_last(unsigned int who, unsigned int done, unsigned int seconds
 // vertical blanks since. None for the time allowed, and nobody can reach the console: the
 // IOP is starved, or dead, or a program started it again without ps2mcp's module. So the
 // loader is started as it first started, the IOP afresh, as a host's reset would have it,
-// with a word left to say so. Not before a first beat has been seen, not while a silence a
-// host agreed is running, and not a fourth time with no host's hello between.
+// with a word left to say so. Only once a host has asked for the watching (QUIET), which
+// the module then starts beating for, and not while a silence a host agreed is running. A
+// loader that starts afresh watches nothing until it's asked again: a console that was
+// asked for nothing is still.
 #define FLAG_BEAT 0x8000
-#define FLAG_HELLO 0x1000                          // a host has said hello to the module
 #define BEAT_ALLOWED (20 * 60)                     // vertical blanks
 static volatile unsigned int beat_seen KEPT = 0;   // one has been, since the IOP was last started
 static volatile unsigned int beat_at KEPT = 0;     // the vertical blank the last was put down at
 static volatile unsigned int quiet_until KEPT = 0; // the vertical blank a silence is agreed until
-static volatile unsigned int beat_off KEPT = 0;    // a host has said not to watch
+static volatile unsigned int watching KEPT = 0;    // a host has asked for it, since the IOP was last started
 // How the last program ended: RECORD_ENDED as it's written to the module.
 //
 // A record is aligned to 64 bytes, as started_record is too. The C library's write sends what
@@ -1091,8 +1092,14 @@ static void serve_memory(void) {
     else if (request->write == 6) {
         // A silence is coming: so many seconds from now, none to go back to the resident's
         // own time, or all ones not to watch at all until the loader is next started afresh
-        beat_off = request->count == 0xffffffff;
-        quiet_until = fields + (beat_off ? 0 : request->count * 60);
+        if (request->count == 0xffffffff) {
+            watching = 0;
+        } else {
+            if (!watching) // the asking came through the module: as good as a beat
+                beat_seen = 1, beat_at = fields;
+            watching = 1;
+            quiet_until = fields + request->count * 60;
+        }
         reply->status = P2MC_OK;
     } else if (request->write == 4) {
         // The display's registers as they've been written.
@@ -1145,18 +1152,12 @@ static int on_vertical_blank(int cause) {
     (void)cause;
     fields++;
     {
-        const unsigned int beats = SMFLG & (FLAG_BEAT | FLAG_HELLO);
-        if (beats)
-            SMFLG = beats;
-        if (beats & FLAG_HELLO)
-            steps = 0;
-        if (beats & FLAG_BEAT) {
+        if (SMFLG & FLAG_BEAT) {
+            SMFLG = FLAG_BEAT;
             beat_seen = 1;
             beat_at = fields;
-        } else if (beat_seen && !beat_off && steps < 3 && fields - beat_at > BEAT_ALLOWED &&
-                   (int)(fields - quiet_until) > 0) {
+        } else if (watching && beat_seen && fields - beat_at > BEAT_ALLOWED && (int)(fields - quiet_until) > 0) {
             beat_seen = 0;
-            steps++;
             leave_last(WHO_NO_BEAT, DONE_IOP_AFRESH, (fields - beat_at) / 60);
             debug_held = 0;
             flags |= FLAG_RESET | FLAG_NO_BEAT;
@@ -2191,7 +2192,7 @@ static void iop_force(void) {
 static void iop_afresh(void) {
     card_ready = 0;
     beat_seen = 0; // no beat is looked for until the module that's about to be loaded gives one
-    beat_off = 0;
+    watching = 0;  // nor then, until a host asks
     quiet_until = fields;
     while (!SifIopReset("", 0)) {
     }

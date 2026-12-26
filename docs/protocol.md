@@ -123,7 +123,7 @@ A target may add others, and the host keeps them all.
 | 17 | REBOOT | RESET's mode 1: the target started again from its ROM |
 | 18 | GAME | RUN's flag for a game started with the target beside it |
 | 19 | WATCHDOG | With RUN's game flag, a second argument: the seconds a host is given to say hello beside the game |
-| 20 | QUIET | QUIET: the target watches itself, and can be told a silence is coming |
+| 20 | QUIET | QUIET: the target can watch itself, when a host asks it to |
 
 ### PING (0x0002)
 
@@ -148,16 +148,18 @@ answering, and the console needs its button.
 
 ### QUIET (0x0004)
 
-From a target with the QUIET ability, which watches itself ([supervision.md](supervision.md)):
+From a target with the QUIET ability, which can watch itself ([supervision.md](supervision.md)):
 a console's EE starts its IOP afresh, by itself, when the stub on the IOP has given no sign
-for 20 seconds. The payload is 32 bits, the seconds from now that a silence is to be let be:
-a host sends it before asking for something it knows will keep the IOP from answering. 0 goes
-back to the target's own 20 seconds, and all ones stops the watching until the target is next
-reset. TIMEOUT if the EE can't be told.
+for 20 seconds. **It does so only once a host has asked**, with this request, and a target
+that starts afresh has forgotten the asking: a target nobody asked is still, with no sign
+given and nothing watched.
 
-The watching begins at the stub's first sign and not before. After three such starts with
-no HELLO between them the target stops, and waits as it is: a HELLO has it count from none
-again. What it did is `last` in the identity of the stub started next.
+The payload is 32 bits. All ones: don't watch. Anything else: watch, and let a silence be
+for that many seconds from now, 0 for none beyond the target's own 20. A host sends it as a
+link begins if it wants the target watched, and again before asking for something it knows
+will keep the IOP from answering. TIMEOUT if the EE can't be told.
+
+What a target did by itself is `last` in the identity of the stub started next.
 
 ## Memory
 
@@ -240,7 +242,8 @@ bits each.
 A target that can't tell when a program has ended sends no EXIT or EXCEPTION, and answers the
 next RUN for that processor with BUSY. The console's stub can tell, for a program that ends by
 exiting or by an exception; one that resets the IOP takes the stub with it, and a target
-with QUIET then starts itself afresh, the program ended, some twenty seconds after.
+that was asked to watch itself (QUIET) then starts itself afresh, the program ended, some
+twenty seconds after.
 
 ### STOP (0x0202)
 

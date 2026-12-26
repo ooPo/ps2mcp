@@ -468,8 +468,8 @@ static iop_device_t host_device = {"host", IOP_DT_FS, 1, "the host's files", &ho
 #define FLAG_RESET 0x200
 #define FLAG_REBOOT 0x800
 #define FLAG_REQUEST 0x400
-#define FLAG_HOST 0x1000 // a host has said hello: for the part's watch on that beside a game, and the resident's count
-#define FLAG_BEAT 0x8000 // the beat, once a second, that says this module's threads are being run
+#define FLAG_HOST 0x1000 // a host has said hello: for the part's watch on that beside a game
+#define FLAG_BEAT 0x8000 // the beat, once a second while the EE watches for it, that says this module's threads are run
 
 struct ended {
     int record, kind, code;
@@ -569,6 +569,7 @@ static char last[160];
 #define beat_text() ""
 #else
 static const char *beat_text(void);
+static int beating; // the EE is watching for the beat: a host asked
 #endif
 
 static void console_gather(void) {
@@ -1376,10 +1377,11 @@ static int answer(int type, int length) {
                        : 0) |
             (sequence_clock ? P2MC_CAP_SEQUENCE_IOP : 0);
         words[3] = 0;
+#ifdef GAME
         // The part that stays beside a game starts the console again if no host comes in the
-        // time it was given, and the loader's resident counts what it does by itself with no
-        // host between: one has come
+        // time it was given: one has come
         sceSifSetSMFlag(FLAG_HOST);
+#endif
         console_gather();
         return 16 + sprintf((char *)reply.body + 16,
                             "stub=ps2mcp " VERSION "\niop_prid=0x%08x\niop_ram=%u\nmax_payload=%u\n"
@@ -1403,8 +1405,9 @@ static int answer(int type, int length) {
     }
 #ifndef GAME
     case P2MC_QUIET: {
-        // A silence is coming, and the resident on the EE, which watches for this module's
-        // beat, is told how long to let it be
+        // A host asks the target to watch itself, and says how long a silence that's coming
+        // is to be let be; or, with all ones, not to. The resident on the EE does the
+        // watching, of this module's beat, which is given only while it's watched for
         struct p2mc_memory memory;
         int result;
         if (length < 4)
@@ -1412,7 +1415,10 @@ static int answer(int type, int length) {
         memset(&memory, 0, sizeof(memory));
         memcpy(&memory.count, request, 4);
         result = ee_ask(EE_QUIET, &memory, NULL, 0, NULL, 2);
-        return result < 0 ? result : 0;
+        if (result < 0)
+            return result;
+        beating = memory.count != 0xffffffff;
+        return 0;
     }
 #endif
     case P2MC_PING:
@@ -1716,7 +1722,8 @@ static void watcher(void *unused) {
 
 #ifndef GAME
 // The beat: a bit of SMFLG raised once a second, for the resident on the EE to see that this
-// module's threads are being run (console/ee/loader.c). At a priority just under the
+// module's threads are being run (console/ee/loader.c), and only while it's watching: a
+// console nobody asked to watch itself has nothing moving. At a priority just under the
 // listener's, so that it's kept waiting whenever the listener would be. How late the latest
 // has been is kept, for the identity: what silences a console's ordinary work has.
 static unsigned int beat_late; // milliseconds past the second, the most so far
@@ -1729,7 +1736,8 @@ static void beater(void *unused) {
     (void)unused;
     GetSystemTime(&before);
     for (;;) {
-        sceSifSetSMFlag(FLAG_BEAT);
+        if (beating)
+            sceSifSetSMFlag(FLAG_BEAT);
         DelayThread(1000000);
         GetSystemTime(&now);
         before.lo = now.lo - before.lo;
@@ -1813,8 +1821,6 @@ int _start(int argc, char *argv[]) {
         if ((word >> 21 & 3) != 3)
             to += sprintf(to, " for %u s", word >> 4 & 255);
         to += sprintf(to, " while %s; %s", was[word >> 17 & 3], done[word >> 19 & 3]);
-        if (word >> 14 & 3)
-            sprintf(to, " (%u)", word >> 14 & 3);
     }
 #endif
 

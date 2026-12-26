@@ -91,9 +91,10 @@ class Cap(enum.IntFlag):
     REBOOT = 1 << 17  # RESET's mode 1: the target started again from its ROM
     GAME = 1 << 18  # RUN's flag for a game started with ps2mcp beside it
     WATCHDOG = 1 << 19  # and its second argument: the seconds a host is given to say hello beside the game
-    QUIET = 1 << 20  # QUIET: the target watches itself, and can be told a silence is coming
+    QUIET = 1 << 20  # QUIET: the target can watch itself, when a host asks it to
 
 
+QUIET_OFF = 0xFFFFFFFF  # QUIET's seconds: the target isn't to watch itself
 RESET_REBOOT = 1  # RESET's mode: the whole target from its ROM, ps2mcp gone with it
 RESET_BY_IOP = 2  # in RESET's answer: the EE couldn't take it, and the IOP started the target again from its ROM
 RUN_HAND_OVER = 1  # RUN's flag: the program has the target from here on, for good

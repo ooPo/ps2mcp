@@ -150,6 +150,7 @@ class MockTarget:
         self.last = None  # what the identity gives as the last thing the target did by itself
         self.silent = False  # requests are taken and nothing is answered
         self.quiet = None  # the seconds of silence last agreed
+        self.watching = False  # a host has asked for the target to watch itself
         self.ee_lost = None  # the EE can't be asked: "reached" by what the IOP writes, or "deaf" to it
         self.memory = Memory()
         self.cycles = 0
@@ -367,7 +368,9 @@ class Connection:
         return payload
 
     async def quiet(self, payload):
-        (self.target.quiet,) = struct.unpack_from("<I", payload)
+        (seconds,) = struct.unpack_from("<I", payload)
+        self.target.watching = seconds != p.QUIET_OFF
+        self.target.quiet = seconds if seconds and self.target.watching else None
 
     async def reset(self, payload):
         (mode,) = struct.unpack_from("<I", payload) if len(payload) >= 4 else (0,)
@@ -383,11 +386,10 @@ class Connection:
         self.target.memory = Memory()
         self.target.cycles = 0
         self.target.running = False
+        self.target.watching = False  # a target that starts afresh watches nothing until asked
+        self.target.quiet = None
         if by_iop:
             return struct.pack("<I", p.RESET_BY_IOP)
-        self.target.memory = Memory()
-        self.target.cycles = 0
-        self.target.running = False
 
     def most(self):
         """The most payload a frame carries, either way."""

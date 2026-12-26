@@ -66,6 +66,7 @@ MAX_COUNT = 1000
 def configure(target, root=".", journal=None):
     global session
     session = Session(target, root, journal)
+    session.watches = True  # an agent's console gets itself back; a script's is left still
     return session
 
 

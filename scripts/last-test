@@ -14,8 +14,8 @@ from ps2mcp.session import Session
 
 D_STADR = 0x1000E060
 WORDS = [
-    (0xA6 << 23 | 0 << 21 | 1 << 19 | 1 << 17 | 1 << 14 | 21 << 4,
-     "no beat from the IOP for 21 s while a program was running; the IOP was started afresh (1)"),
+    (0xA6 << 23 | 0 << 21 | 1 << 19 | 1 << 17 | 21 << 4,
+     "no beat from the IOP for 21 s while a program was running; the IOP was started afresh"),
     (0xA6 << 23 | 3 << 21 | 2 << 19 | 0 << 17,
      "a host asked for it while the loader was idle; the console was started again from its ROM"),
     (0xA6 << 23 | 1 << 21 | 3 << 19 | 1 << 17 | 3 << 4,

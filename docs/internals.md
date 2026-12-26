@@ -64,7 +64,6 @@ of them:
 | `scripts/start-from-ps2link` | Starts ps2mcp on a console running ps2link |
 | `scripts/update-console` | Puts a new build on a console already running ps2mcp |
 | `scripts/beat-test` | Makes a console's IOP go silent four ways (a module that takes its time for a while or for good, the same with the silence agreed, an exception, a program that starts it again) and says what the console did about it |
-| `scripts/step-test` | That a console which starts its IOP afresh by itself stops at three: four starvings with no host between, and the fourth is waited out |
 | `scripts/repeat-test` | Reads the hardware's registers as a program finds them, four times: after a reset, after a program that leaves marks in them, after a reset again and after itself. They're to be the same ([contract.md](contract.md)) |
 | `scripts/rescue-test` | Runs a program that takes the kernel's exception vectors, or one with interrupts off, and asks for a reset: the IOP is to restart the console in the first case and say it can't in the second. Leaves a console needing its button unless it starts ps2mcp by itself |
 | `scripts/last-test` | Puts a word where a restart of ps2mcp's leaves one, resets, and checks what the identity gives as `last`. Writes one hardware register: for an emulator |

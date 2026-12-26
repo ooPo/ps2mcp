@@ -10,6 +10,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from ps2mcp import protocol as p
 from ps2mcp import sequence, server
 from ps2mcp.mock import MockTarget
+from ps2mcp.session import Session
 
 
 def elf(entry=0x00100000):
@@ -626,6 +627,21 @@ async def test_a_silence_that_was_agreed_is_told_as_one(session, tmp_path):
     await call("stop")
     assert (await structured("status"))["quiet"] is None
     assert "from 0" in await refused("run", path="demo.elf", quiet=-1)
+
+
+async def test_a_target_watches_itself_only_once_asked(session, tmp_path):
+    # The server's own session asks as it connects, and again after a reset
+    await structured("status")
+    assert session.mock.watching
+    await call("reset")
+    await structured("status")
+    assert session.mock.watching
+    # A session that only runs programs asks for nothing, and the target stays still
+    plain = Session("mock", tmp_path, None)
+    await plain.ensure()
+    await plain.quiet_for(30)
+    assert not plain.mock.watching and plain.mock.quiet is None
+    await plain.close()
 
 
 async def test_a_reset_the_ee_cannot_take(session, tmp_path):

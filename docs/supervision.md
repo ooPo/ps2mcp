@@ -2,7 +2,8 @@
 
 **State, 2026-12-26:** three stages are built and kept, each tried in an emulator and on
 an SCPH-70011: stage 1 (the saying: the word, `last`, the host's side of the allowance),
-stage 2 (a `reset` the EE doesn't take) and stage 3 (the beat, with its count of three).
+stage 2 (a `reset` the EE doesn't take) and stage 3 (the beat), which since the same day
+is **off until a host asks for it**: the MCP server does, a script that runs probes doesn't.
 **Stages 4 and 5 were built, tried on the same console, and taken out again** the day
 after: the start from the ROM taken by the console itself, and the module's watch on its
 own network. "As built" has what they showed and why they went. Where the pages before it
@@ -378,11 +379,36 @@ printed, nothing acted on, to see what silences ordinary work has.
   an SCPH-70011 as in the emulator. Not tried anywhere: an IOP with its interrupts off,
   which this doesn't reach.
 
-- **The count of three,** which came with the beat, has its own test, `scripts/step-test`:
-  four starvings of 45 s with no host's hello between give three starts afresh and the
+- **The count of three,** which came with the beat, had its own test, `scripts/step-test`:
+  four starvings of 45 s with no host's hello between gave three starts afresh and the
   fourth waited out (`last` ending `(3)`), and a fifth after a hello a start afresh `(1)`.
   In the emulator, and on the SCPH-70011, where the first three answered 26 s after each
-  and the fourth 45 s after.
+  and the fourth 45 s after. It went with the next change, which leaves it nothing to
+  count.
+
+**Off until a host asks (2026-12-26).** The watching, as first built, began with the
+module's first beat, on every console that started ps2mcp: a bit of the SIF's flags went
+on and off once a second under every program, and a program that took the IOP's time for
+its own reasons was ended for it unless something had said otherwise first. ps2mcp is
+used most to run programs whose answers are kept, which want a console with nothing
+moving ([contract.md](contract.md)). So:
+
+- **A loader that starts afresh watches nothing, and its module gives no beat.** `QUIET`
+  with anything but all ones turns both on, and the asking, which comes through the
+  module, counts as a first beat. All ones turns both off.
+- **The MCP server asks as each link begins,** with whatever is left of a silence it had
+  agreed, so an agent's console gets itself back as before. A session made by a script
+  asks for nothing (`Session.watches`).
+- **The count of three is gone.** A console that has started itself afresh isn't watching
+  until a host says hello and asks again, so it can't do so twice with no host between.
+  The word's two bits for the count are left 0, and `last` no longer ends `(1)`.
+- **Tried, the test first.** `scripts/beat-test still`: nothing asked, the SIF's flags
+  read fifteen times over three seconds, then the IOP taken for 30 s. In the emulator the
+  flags read 0 every time and the same module answered after, its beat's lateness 29 s
+  and no `last`. The five cases that ask for the watch pass as they did. On the
+  SCPH-70011 the same: the flags 0 every time, the same module answering 34 s after with
+  no `last`; and then `starve` with the watch asked for, answering 26 s after with a new
+  module and the IOP started afresh.
 
 **Stages 4 and 5: built, tried, and taken out (2026-12-26).** Both are in the history
 (`124e79d` and `f1257bc` put them in), with their tests.

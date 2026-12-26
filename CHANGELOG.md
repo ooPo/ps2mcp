@@ -10,15 +10,16 @@
   it with two test programs, `state_test.elf` and the new `dirt_test.elf`. Shown in an
   emulator and on an SCPH-70011.
 - **The loader's self-test build is gone:** nothing ran it.
-- **A console's EE watches its IOP.** ps2mcp's module gives a sign once a second; twenty
+- **A console's EE watches its IOP, when a host asks it to.** The MCP server asks as it
+  connects; a script that only runs programs doesn't, and its console has nothing moving
+  by itself. Asked, ps2mcp's module gives a sign once a second; twenty
   seconds without one and the EE starts the loader and the IOP afresh by itself, and `last`
   says so. That brings back a console whose program started the IOP again without ps2mcp,
   which needed the button. `QUIET`, a new request, and `run`'s `quiet` say how long a
   silence that's expected is to be let be, or turn the watching off. The IOP isn't asked
   to start again, which one kept from running never gets to: the EE writes a jump to the
   ROM over its exception vector. An IOP with interrupts off isn't reached.
-  Three such starts with no host's hello between and it stops. `scripts/beat-test` and
-  `scripts/step-test` are the tests. Tried in an emulator and on an SCPH-70011.
+  `scripts/beat-test` is the test. Tried in an emulator and on an SCPH-70011.
 - **A `reset` the EE can't take** no longer answers as if it had been. ps2mcp's module asks
   the EE first; if nothing answers (a program took the kernel's exception vectors) it
   writes a jump to the ROM over them with the SIF's DMA and starts the IOP again once the
