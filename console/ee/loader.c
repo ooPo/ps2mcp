@@ -80,12 +80,8 @@
 //
 // What it can't do: stop a program that keeps interrupts off, takes the vertical blank's
 // interrupt away, or writes over the loader, which is at the top of memory where a heap of
-// 25 MB would reach it. A program that resets the IOP loses ps2mcp.irx with it, and the
-// console then needs its reset button.
-//
-// Built with -DSELFTEST, it loads no modules and takes no commands, but runs test programs
-// from host: one after another and writes what became of each to host:selftest.log: for
-// trying the way back in an emulator, with no network.
+// 25 MB would reach it. A program that resets the IOP loses ps2mcp.irx with it: the
+// resident, which then sees no beat from the IOP, starts the loader afresh (below).
 
 #include <debug.h>
 #include <fcntl.h>
@@ -257,9 +253,6 @@ struct display {
     unsigned long long registers[16];
 };
 static struct display display KEPT = {0};
-#ifdef SELFTEST
-static struct display display_before KEPT = {0};
-#endif
 static int trap_index KEPT = -1; // the TLB's entry that was replaced, or -1 if none is
 static unsigned int trap_original[4] KEPT = {0};
 unsigned int trap_gave_up KEPT = 0; // the instruction it didn't know, if it met one
@@ -881,10 +874,6 @@ struct capture {
     unsigned short x, y, width, height;
 };
 
-#ifdef SELFTEST
-static volatile int selftest_capture_status KEPT = 99;
-#endif
-
 // What the registers held when a capture last went wrong, and at which wait: for finding
 // out why, by reading this as memory.
 unsigned int capture_trouble[8] KEPT = {0};
@@ -1112,9 +1101,6 @@ static void serve_memory(void) {
         reply->length = sizeof(display);
     } else if (request->write == 3) {
         serve_capture(request, reply);
-#ifdef SELFTEST
-        selftest_capture_status = reply->status;
-#endif
     } else if (width != 0 && width != 1 && width != 2 && width != 4 && width != 8 && width != 16)
         reply->status = P2MC_BAD_REQUEST;
     else if (request->count > MEMORY_MAX || length > MEMORY_MAX)
@@ -1132,7 +1118,6 @@ static void serve_memory(void) {
         FlushCache(2);
     }
 
-#ifndef SELFTEST
     transfers[0].src = &memory_reply;
     transfers[0].dest = (void *)request->reply_address;
     transfers[0].size = 16 + reply->length;
@@ -1148,26 +1133,17 @@ static void serve_memory(void) {
         if (id)
             break;
     }
-#else
-    (void)transfers;
-    (void)id;
-    (void)tries;
-#endif
 }
 
 // The resident: what watches for STOP, RESET and requests, beside the loader or a program.
 static int stop_sema KEPT = -1;
 static volatile unsigned int stop_flags KEPT = 0;
 static unsigned char stopper_stack[4096] KEPT __attribute__((aligned(16))) = {1};
-#ifdef SELFTEST
-static volatile int selftest_countdown KEPT = 0;
-#endif
 
 static int on_vertical_blank(int cause) {
     unsigned int flags = SMFLG & (FLAG_STOP | FLAG_RESET | FLAG_REQUEST | FLAG_REBOOT);
     (void)cause;
     fields++;
-#ifndef SELFTEST
     {
         const unsigned int beats = SMFLG & (FLAG_BEAT | FLAG_HELLO);
         if (beats)
@@ -1186,29 +1162,12 @@ static int on_vertical_blank(int cause) {
             flags |= FLAG_RESET | FLAG_NO_BEAT;
         }
     }
-#endif
     if (debug_held) { // the held program's own thread is watching, in debug_landing
         ExitHandler();
         return 0;
     }
-#ifdef SELFTEST
-    flags = 0;
-    if (selftest_countdown && !--selftest_countdown)
-        flags = FLAG_STOP;
-    else if (selftest_countdown == 90)
-        flags = FLAG_REQUEST; // a picture, beside the program
-    else if (selftest_countdown == 120)
-        halt_wanted = 1; // and a halt, which the script sends on from
-    if (flags == FLAG_REQUEST) {
-        struct memory_request *request = (struct memory_request *)UNCACHED_SEG(&memory_request);
-        static const struct capture whole = {0, 10, 0, 0, 0, 640, 448};
-        request->write = 3;
-        memcpy(request->data, &whole, sizeof(whole));
-    }
-#else
     if (flags)
         SMFLG = flags; // the EE's writes clear bits
-#endif
     if (halt_wanted) {
         halt_wanted = 0;
         flags |= FLAG_HALT_AGAIN;
@@ -1730,10 +1689,6 @@ static void debug_break_take(void) {
     }
 }
 
-#ifdef SELFTEST
-static void selftest_debug(void);
-#endif
-
 static void debug_landing(void) {
     ee_thread_status_t status;
     int self = GetThreadId(), priority = 64;
@@ -1746,9 +1701,6 @@ static void debug_landing(void) {
     debug_go = 0;
     debug_stops++;
     MSFLG = FLAG_HELD;
-#ifdef SELFTEST
-    selftest_debug();
-#else
     while (!debug_go) {
         unsigned int flags = SMFLG & (FLAG_STOP | FLAG_RESET | FLAG_REQUEST | FLAG_REBOOT);
         if (!flags)
@@ -1764,7 +1716,6 @@ static void debug_landing(void) {
         }
         serve_memory();
     }
-#endif
     if (debug_go == DEBUG_STEP)
         debug_break_put(debug_next());
     ChangeThreadPriority(self, priority);
@@ -2020,7 +1971,7 @@ static __attribute__((unused)) int hand_over(int argc, char *argv[], int control
     return P2MC_IO;
 }
 
-#if !defined(SELFTEST) && !defined(PREVIEW)
+#ifndef PREVIEW
 #define CAN_START_GAMES
 #include "../game/start.h"
 
@@ -2243,7 +2194,6 @@ static void commands_taken(void) {
     SifAddCmdHandler(SIF_EXEC, on_exec, NULL);
 }
 
-#ifndef SELFTEST
 static int network_column = COLUMN_VALUE; // where the next module's name goes on its row
 
 // What the last module to be loaded gave: its number, or why it has none, and what its
@@ -2415,7 +2365,6 @@ static int load_modules(void) {
     }
     return failed;
 }
-#endif
 
 // The first start: the IOP afresh, and the console's addresses found.
 static void cold_start(int argc, char *argv[]) {
@@ -2535,258 +2484,12 @@ static __attribute__((unused)) unsigned int describe_last(char *text) {
     return ended.kind == ENDED_CRASHED ? COLOUR_BAD : COLOUR_TEXT;
 }
 
-#ifdef SELFTEST
-static int step KEPT = 0;
-
-// The log is kept here and written whole each time: not every host: appends.
-static char log_text[8192] KEPT = "";
-
-// For the log from where there's no writing a file: beside a program. It's written with the
-// next note.
-static void note_kept(const char *text) {
-    if (strlen(log_text) + strlen(text) + 2 < sizeof(log_text)) {
-        strcat(log_text, text);
-        strcat(log_text, "\n");
-    }
-}
-
-// What the debugger is put through with debug_test held: it's held at its first instruction,
-// stepped three times, sent on to its own break, moved past that, and sent on to its end.
-static void selftest_debug(void) {
-    char text[160];
-    sprintf(text, "debug: hold %u at 0x%08x, cause 0x%08x, entry 0x%08x, sp 0x%08x", debug_stops, debug_frame.epc,
-            debug_frame.cause, program_entry, debug_frame.registers[29][0]);
-    note_kept(text);
-    if (!(debug_frame.cause & 0x7c)) {
-        sprintf(text, "debug: that was a halt, after %u let be; sent on", halt_passed);
-        note_kept(text);
-        debug_go = DEBUG_CONTINUE;
-    } else if (debug_stops <= 3) {
-        sprintf(text, "debug: stepping, to 0x%08x", debug_next());
-        note_kept(text);
-        debug_go = DEBUG_STEP;
-    } else {
-        if ((debug_frame.cause >> 2 & 31) == 9 && *(unsigned int *)debug_frame.epc == BREAK_INSTRUCTION) {
-            note_kept("debug: a break of the program's own, stepped over");
-            debug_frame.epc += 4;
-        }
-        debug_go = DEBUG_CONTINUE;
-    }
-}
-
-static void note(const char *text) {
-    int fd;
-    scr_printf("%s\n", text);
-    note_kept(text);
-    fd = open("host:selftest.log", O_WRONLY | O_CREAT | O_TRUNC);
-    if (fd >= 0) {
-        write(fd, log_text, strlen(log_text));
-        close(fd);
-    }
-}
-
-static void try_memory(const char *label, unsigned int address, int width, int count, int write, unsigned int value) {
-    struct memory_request *request = (struct memory_request *)UNCACHED_SEG(&memory_request);
-    struct memory_reply *reply = (struct memory_reply *)UNCACHED_SEG(&memory_reply);
-    char text[160];
-    unsigned int words[4] = {0, 0, 0, 0};
-
-    request->sequence++;
-    request->write = write;
-    request->width = width;
-    request->address = address;
-    request->count = count;
-    memcpy(request->data, &value, 4);
-    serve_memory();
-    memcpy(words, reply->data, reply->length < 16 ? reply->length : 16);
-    sprintf(text, "memory: %s: status %d, %u bytes, %08x %08x %08x %08x", label, reply->status, reply->length, words[0],
-            words[1], words[2], words[3]);
-    note(text);
-}
-
-static unsigned int called(void) {
-    return 0x12345678;
-}
-
-static unsigned char *steps_at;
-
-static void add_step(int op, int width, unsigned int operand) {
-    steps_at[0] = op;
-    steps_at[1] = width;
-    steps_at[2] = steps_at[3] = 0;
-    memcpy(steps_at + 4, &operand, 4);
-    steps_at += 8;
-}
-
-static void word(unsigned int value) {
-    memcpy(steps_at, &value, 4);
-    steps_at += 4;
-}
-
-static void try_sequence(const char *label, int interrupts_off) {
-    struct memory_request *request = (struct memory_request *)UNCACHED_SEG(&memory_request);
-    struct memory_reply *reply = (struct memory_reply *)UNCACHED_SEG(&memory_reply);
-    char text[400];
-    unsigned int i, at, words[2 + 12];
-
-    request->sequence++;
-    request->write = 2;
-    request->count = steps_at - request->data;
-    request->data[0] = 0;
-    request->data[1] = interrupts_off;
-    i = 4096;
-    memcpy(request->data + 4, &i, 4);
-    serve_memory();
-    memset(words, 0, sizeof(words));
-    memcpy(words, reply->data, reply->length < sizeof(words) ? reply->length : sizeof(words));
-    at = sprintf(text, "sequence: %s: status %d, %u steps, %u bytes:", label, reply->status, words[0], words[1]);
-    for (i = 0; i < words[1] / 4 && i < 12; i++)
-        at += sprintf(text + at, " %08x", words[2 + i]);
-    note(text);
-    steps_at = request->data + 8;
-}
-
-static void selftest_sequences(void) {
-    static unsigned int target[4] __attribute__((aligned(16))) = {0xaaaa0001, 0xaaaa0002, 0xaaaa0003, 0xaaaa0004};
-    struct memory_request *request = (struct memory_request *)UNCACHED_SEG(&memory_request);
-    int off;
-
-    steps_at = request->data + 8;
-    for (off = 0; off < 2; off++) {
-        add_step(OP_TIME, 4, 0), add_step(OP_TIME, 4, 0), add_step(OP_TIME, 4, 0), add_step(OP_TIME, 4, 0);
-        try_sequence(off ? "four times, interrupts off" : "four times", off);
-        add_step(OP_TIME, 4, 0), add_step(OP_DELAY, 0, 100000), add_step(OP_TIME, 4, 0);
-        add_step(OP_READ, 4, 0xbfc00000), add_step(OP_TIME, 4, 0);
-        try_sequence("a delay of 100000 and a read of the ROM, timed", off);
-        add_step(OP_WRITE, 4, (unsigned int)target), word(0xbbbb0001);
-        add_step(OP_REPEAT, 0, 3), add_step(OP_READ, 4, (unsigned int)target),
-            add_step(OP_READ, 2, (unsigned int)target + 4), add_step(OP_END, 0, 0);
-        add_step(OP_READ, 8, (unsigned int)target + 8);
-        try_sequence("a write, three rounds of two reads, a read of 8", off);
-        add_step(OP_CALL, 4, (unsigned int)called);
-        add_step(OP_WAIT, 4, (unsigned int)target), word(1000), word(0xffff0000), word(0xbbbb0000);
-        add_step(OP_WAIT, 4, (unsigned int)target), word(50000), word(0xffffffff), word(0x12121212);
-        add_step(OP_TIME, 4, 0);
-        try_sequence("a call, a wait that's met, one that isn't", off);
-        add_step(OP_READ, 4, (unsigned int)target), add_step(OP_READ, 4, 0x40000000),
-            add_step(OP_READ, 4, (unsigned int)target);
-        try_sequence("a read of nothing in the middle", off);
-        add_step(OP_TIME, 4, 0), add_step(OP_DELAY, 0, 30000000), add_step(OP_TIME, 4, 0);
-        try_sequence("a tenth of a second", off);
-    }
-}
-
-static void selftest_capture(void) {
-    struct memory_request *request = (struct memory_request *)UNCACHED_SEG(&memory_request);
-    struct memory_reply *reply = (struct memory_reply *)UNCACHED_SEG(&memory_reply);
-    struct capture capture = {0, 0, 0, 0, 0, 0, 0}; // what's shown
-    unsigned int answer[4] = {0, 0, 0, 0};
-    char text[160];
-    int fd;
-
-    request->sequence++;
-    request->write = 3;
-    memcpy(request->data, &capture, sizeof(capture));
-    serve_memory();
-    memcpy(answer, reply->data, 16);
-    sprintf(text, "capture: status %d, %u bytes at 0x%08x, %u by %u, format %u", reply->status, answer[1], answer[0],
-            answer[2] & 0xffff, answer[2] >> 16, answer[3]);
-    note(text);
-    if (reply->status == P2MC_OK) {
-        fd = open("host:capture.bin", O_WRONLY | O_CREAT | O_TRUNC);
-        write(fd, (void *)answer[0], answer[1]);
-        close(fd);
-    }
-}
-
-static void selftest_display(const char *when) {
-    char text[300];
-    sprintf(text,
-            "display %s: watching %d, gave up on %08x, %u writes, mask %04x: PMODE %08x DISPFB1 %08x%08x DISPLAY1 "
-            "%08x%08x DISPFB2 %08x%08x DISPLAY2 %08x%08x",
-            when, trap_index, trap_gave_up, display.count, display.written, (unsigned int)display.registers[0],
-            (unsigned int)(display.registers[7] >> 32), (unsigned int)display.registers[7],
-            (unsigned int)(display.registers[8] >> 32), (unsigned int)display.registers[8],
-            (unsigned int)(display.registers[9] >> 32), (unsigned int)display.registers[9],
-            (unsigned int)(display.registers[10] >> 32), (unsigned int)display.registers[10]);
-    note(text);
-}
-
-static void selftest_memory(void) {
-    static unsigned int target[4] __attribute__((aligned(16))) = {0x11111111, 0x22222222, 0x33333333, 0x44444444};
-    try_memory("16 bytes of the loader's", (unsigned int)target, 0, 16, 0, 0);
-    try_memory("a word written", (unsigned int)target + 4, 4, 1, 1, 0xcafe0001);
-    try_memory("one access of 16", (unsigned int)target, 16, 1, 0, 0);
-    try_memory("two of 8", (unsigned int)target, 8, 2, 0, 0);
-    try_memory("the ROM, the kernel's address", 0xbfc00000, 4, 4, 0, 0);
-    try_memory("the kernel's memory", 0x80000000, 4, 4, 0, 0);
-    try_memory("timer 0's count", 0x10000000, 4, 1, 0, 0);
-    try_memory("and again", 0x10000000, 4, 1, 0, 0);
-    try_memory("nothing there", 0x40000000, 4, 1, 0, 0);
-    try_memory("a write to nothing", 0x40000000, 4, 1, 1, 1);
-    try_memory("misaligned", 0x00100002, 4, 1, 0, 0);
-    try_memory("after the faults", (unsigned int)target, 4, 4, 0, 0);
-}
-
-static void selftest(int was_warm) {
-    static char *programs[][3] = {
-        {"host:exit_test.elf", "7", NULL},        {"host:crash_test.elf", "tlb", NULL},
-        {"host:crash_test.elf", "address", NULL}, {"host:hang_test.elf", "spin", NULL},
-        {"host:display_test.elf", "", NULL},      {"host:hang_test.elf", "sleep", NULL},
-        {"host:debug_test.elf", NULL, NULL},      {"host:file_test.elf", NULL, NULL},
-        {"host:pad_test.elf", "2", NULL},         {"host:exit_test.elf", "0", NULL},
-    };
-    char text[400];
-
-    if (was_warm) {
-        describe_end(text);
-        note(text);
-        {
-            struct display now = display;
-            display = display_before;
-            selftest_display("of the program");
-            display = now;
-        }
-        sprintf(text,
-                "capture beside it: status %d; trouble %u: D_CTRL %08x D_ENABLER %08x D1_CHCR %08x GIF_STAT before "
-                "%08x VIF1_STAT %08x GS_CSR %08x GIF_STAT %08x",
-                selftest_capture_status, capture_trouble[0], capture_trouble[1], capture_trouble[2], capture_trouble[3],
-                capture_trouble[4], capture_trouble[5], capture_trouble[6], capture_trouble[7]);
-        note(text);
-        selftest_capture_status = 99;
-        memset(capture_trouble, 0, sizeof(capture_trouble));
-    } else {
-        note("selftest: started");
-        selftest_display("at the start");
-        selftest_memory();
-        selftest_sequences();
-        selftest_capture();
-    }
-    if (step < (int)(sizeof(programs) / sizeof(programs[0]))) {
-        char **argv = programs[step++];
-        int count = 0;
-        while (argv[count])
-            count++;
-        sprintf(text, "selftest: starting %s %s", count > 0 ? argv[0] : "?", count > 1 ? argv[1] : "");
-        note(text);
-        debug_flags = strcmp(argv[0], "host:debug_test.elf") ? 0 : DEBUG_HOLD | DEBUG_ENTRY;
-        debug_stops = 0;
-        if (!strcmp(argv[0], "host:hang_test.elf"))
-            selftest_countdown = 180; // the resident stops it three seconds in
-        sprintf(text, "selftest: couldn't start it (%d)", start_program(count, argv, -1));
-        note(text);
-    }
-    note("selftest finished");
-    SleepThread();
-}
-#endif
-
 int main(int argc, char *argv[]) {
     ee_sema_t sema;
     int was_warm, control = -1;
     char text[160];
 
-#if !defined(SELFTEST) && !defined(PREVIEW)
+#ifndef PREVIEW
     if (SMFLG & FLAG_RESET) // a RESET that nothing of the loader's was there to take
         warm = 0;
 #endif
@@ -2794,9 +2497,6 @@ int main(int argc, char *argv[]) {
 
     // Before anything is drawn: the loader's own screen is watched as a program's is.
     install_hooks();
-#ifdef SELFTEST
-    display_before = display; // the program's, for the log
-#endif
     memset(&display, 0, sizeof(display));
     display_trap_install();
     screen_start(P2MC_STUB_VERSION);
@@ -2819,21 +2519,13 @@ int main(int argc, char *argv[]) {
     exec_sema = CreateSema(&sema);
     commands_taken();
     FlushCache(0); // nothing of exec_buffer is left in the cache to be written over the IOP's
-#ifndef SELFTEST
     SMFLG = FLAG_STOP | FLAG_RESET | FLAG_REQUEST | FLAG_REBOOT |
             FLAG_BEAT; // nothing asked of an earlier program is meant for this one
     // The resident is there before anything is asked of the IOP, which may not answer: a
     // padman asked to close a port, a module that doesn't load. Its thread comes before this
     // one, so RESET starts the loader afresh wherever this one is waiting.
     resident_install();
-#endif
 
-#ifdef SELFTEST
-    (void)control;
-    (void)text;
-    warm = 1;
-    selftest(was_warm);
-#else
 #ifdef PREVIEW
     // For looking at the screen in an emulator, which has no network: as if all were well.
     screen_text(ROW_NETWORK, COLUMN_VALUE, COLOUR_TEXT, "dev9 netman smap ps2ip ioptrap ps2mcp");
@@ -2868,6 +2560,5 @@ int main(int argc, char *argv[]) {
         WaitSema(exec_sema);
         run(control);
     }
-#endif
     return 0;
 }

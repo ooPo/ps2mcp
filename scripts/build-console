@@ -105,8 +105,6 @@ mips64r5900el-ps2-elf-gcc $ee -T$out/linkfile console/ee/loader.c console/ee/ent
 mips64r5900el-ps2-elf-gcc $ee -DPREVIEW -T$out/linkfile console/ee/loader.c console/ee/entry.S $out/handover_elf.c \
     $out/dev9_irx.c $out/netman_irx.c $out/smap_irx.c $out/ps2ip_irx.c $out/ioptrap_irx.c \
     $out/ps2mcp_irx.c $out/baybefore_irx.c $out/bayafter_irx.c $out/baystop_irx.c $out/bayoff_irx.c -o $out/tests/preview.elf -lpatches -ldebug -lkernel
-mips64r5900el-ps2-elf-gcc $ee -DSELFTEST -T$out/linkfile console/ee/loader.c console/ee/entry.S $out/handover_elf.c \
-    -o $out/tests/selftest.elf -lpatches -ldebug -lkernel
 for test in hello_ee exit_test crash_test hang_test tlb_dump display_test file_test debug_test thread_dump watch_test fpu_test hw_test vu_test state_test card_copy vector_test iopreset_test iopforce_test; do
     mips64r5900el-ps2-elf-gcc $ee -T$PS2SDK/ee/startup/linkfile console/tests/$test.c \
         -o $out/tests/$test.elf -lkernel
