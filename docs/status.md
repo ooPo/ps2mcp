@@ -53,7 +53,8 @@ there with nobody at its button; that's all it has been asked to do, and what's 
 
 - **A program that resets the IOP**, given to `run`, takes ps2mcp's module with it, as it
   takes ps2link. In 1.3.1 the console's reset button is needed after. Since then (not yet
-  released) the console notices within twenty seconds that its IOP gives no sign, starts
+  released), for a host that asks it to watch itself, which the MCP server does, the
+  console notices within twenty seconds that its IOP gives no sign, starts
   the loader and the IOP afresh by itself, which ends the program, and says why in
   `status` afterwards; an IOP kept from running, or dead of an exception, is got back the
   same way ([supervision.md](supervision.md)). Games restart the IOP too, which is what

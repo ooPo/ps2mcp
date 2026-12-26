@@ -12,7 +12,8 @@ as a game starts can leave ps2mcp not there beside it. What has come since, of a
 getting itself back with no game on it, changes little here: the last dated section says
 what.
 
-This page is the account of getting there, in the order it was done: what a game does
+**For how it works now, in a page, see [game-mode.md](game-mode.md).** This page is the
+account of getting there, in the order it was done: what a game does
 that ps2mcp didn't survive, what was measured, each piece as it was built and tried, and
 at the end what's left. The sections are dated, and an earlier one isn't rewritten when a
 later one changes what it says: the later one says so.

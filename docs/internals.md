@@ -6,7 +6,10 @@
 inside itself, and then stays, high in memory, to load the programs it's given and to take the
 EE back when one ends, crashes or is stopped. `ps2mcp.irx`, the module resident on the IOP,
 answers the protocol over TCP and serves the IOP's side itself. The comments at the top of
-`console/ee/loader.c` and `console/iop/ps2mcp.c` say how each part works.
+`console/ee/loader.c` and `console/iop/ps2mcp.c` say how each part works, and each is cut
+into pieces of one job, listed below. What the two say to each other is in one header,
+`console/eeiop.h`. What a program is handed is [contract.md](contract.md); how a console
+gets itself back, [supervision.md](supervision.md); how it's all tried, [testing.md](testing.md).
 
 The console's address is the loader's arguments, or `IPCONFIG.DAT`'s, looked for beside the
 loader and then in `mc0:/SYS-CONF`, where ps2link keeps its own.
@@ -17,7 +20,8 @@ game is started through it: it's called at every vertical blank from then on, wa
 game's IOP to settle, has it load the modules, and answers `ps2mcp.irx`'s requests for the
 EE's side as the loader's resident does. On that IOP the network is a piece of ps2mcp's own
 (`console/net`), a third the size of the stack it stands in for, and `ps2mcp.irx` is built
-smaller. [docs/games.md](games.md) is the account of it, game by game.
+smaller. [game-mode.md](game-mode.md) is how it works, in a page, and [games.md](games.md)
+the account of getting there, game by game.
 
 The loader can be tried in an emulator before a console. One found a write through a null
 pointer that a PS2 showed only as an exception on its screen. `build/console/tests/preview.elf`

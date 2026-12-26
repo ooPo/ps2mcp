@@ -2,13 +2,13 @@
 
 | Tool | What it does |
 |---|---|
-| `status` | What the target is, what it can do, and what the program on it is doing |
+| `status` | What the target is, what it can do, what the program on it is doing, and what the console last did by itself (`last`) |
 | `guide` | How a piece of work is done from start to end, which a tool's own description doesn't say. One so far: [a game](../src/ps2mcp/guides/game.md) |
 | `read_memory`, `write_memory` | Values of 1, 2, 4, 8 or 16 bytes, each with one access of exactly that width: for hardware registers, in the EE's address space or the IOP's |
 | `dump_memory` | A block of memory as a hex dump, or saved to a file |
 | `measure` | A sequence of reads, writes, delays, waits and readings of the cycle counter, run back to back on the target with no traffic to the host between them. `count` repeats it and says which answers varied |
 | `transfer` | Sends a list of packets by DMA to VIF0, VIF1 or the GIF, each with memory set before and read back after: 350 of them in six seconds on a console |
-| `run` | Runs an ELF on the EE or a module on the IOP, and waits for it to end or to print a given text: exited, crashed (with the exception), loaded, or still running. `folder` runs it in a folder of its own under the root, with its `host:` files there; `count` repeats it |
+| `run` | Runs an ELF on the EE or a module on the IOP, and waits for it to end or to print a given text: exited, crashed (with the exception), loaded, or still running. `folder` runs it in a folder of its own under the root, with its `host:` files there; `count` repeats it; `quiet` is the seconds it's expected to leave the target not answering, which the target then lets be |
 | `output` | What's been printed since last asked |
 | `stop`, `reset` | Ends the program; puts the target back as it starts |
 | `start_game` | Starts the disc's game with a smaller ps2mcp beside it, and waits for that to answer. From there the memory tools, `controller`, the debugger's tools and `reboot` work while the game plays. If nothing answers from beside the game in the time it waits, the console starts itself again, unless that's turned off ([docs/games.md](games.md)) |

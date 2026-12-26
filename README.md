@@ -87,7 +87,8 @@ and putting a new build on a running console.
 | [The tools](docs/tools.md) | Every tool an agent is given, and the server's arguments |
 | [What a program is handed](docs/contract.md) | The state a program starts from, the same each time, and what's beside it as it runs |
 | [The wire protocol](docs/protocol.md) | What the host and a target say to each other: anything that answers it is a target |
-| [Games](docs/games.md), [their IOP memory](docs/game-iop.md) | How a game is stayed beside, game by game, and what ten games leave free |
+| [Beside a game](docs/game-mode.md) | How `start_game` works now, in a page |
+| [Games](docs/games.md), [their IOP memory](docs/game-iop.md) | The record of how a game came to be stayed beside, game by game, and what ten games leave free |
 | [Failures](docs/failures.md), [supervision](docs/supervision.md) | The ways a console has stopped answering, and how it gets itself back |
 | [How it's put together](docs/internals.md) | The parts on the host and on the console, file by file, and the scripts |
 | [Testing](docs/testing.md) | The checks, the cases run in an emulator, and what's run on a console before a release |
