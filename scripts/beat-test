@@ -36,6 +36,7 @@ async def main():
     # What the module there says of its own start, which it says for as long as it's there:
     # a console that an earlier run started afresh says so still
     before = session.identity.get("last")
+    await asyncio.sleep(3)  # for the module's first beat, which waits for its link: nothing is watched before
     start = time.monotonic()
     try:
         if mode == "quiet":
@@ -56,7 +57,10 @@ async def main():
             await asyncio.wait_for(session.ensure(), 4)
             # A new module: one that says why it was started, whose beat hasn't been late, and
             # that either says something new or came after a silence
-            if mode == "quiet" or (session.identity.get("last") and
+            # (and with a silence agreed, the same module once its beat has said how late it was:
+            # it answers a hello that was waiting before its beat's thread is run)
+            if (mode == "quiet" and int(session.identity.get("beat_late") or 0) >= 20000) or (
+                                   mode != "quiet" and session.identity.get("last") and
                                    int(session.identity.get("beat_late") or 0) < 5000 and
                                    (gone or session.identity.get("last") != before)):
                 break

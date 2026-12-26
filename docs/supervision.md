@@ -1,10 +1,11 @@
 # Supervision: how a console gets itself back, and says so
 
-**State, 2026-12-25:** a design, agreed. Stage 1 of five is built (the saying: the word,
+**State, 2026-12-25:** a design, agreed, and all five stages built. Stage 1 (the saying: the word,
 `last`, the host's side of the allowance), stage 2 (a `reset` the EE doesn't take) and
 stage 3 (the beat), tried in an emulator, and on a console in ordinary work and in all
 five of `beat-test`'s cases; and stage 4 (the start from the ROM when that isn't enough),
-tried in an emulator and on a console. Stage 5 isn't begun. It follows
+tried in an emulator and on a console; and stage 5 (the network), tried in an emulator
+only. It follows
 [failures.md](failures.md), whose classes (A to J) and promise it uses, and whose five
 decisions were taken as that page suggested: the promise as written, with the saying
 first; no hardware and no power cycle yet; 20 seconds of silence before anything acts,
@@ -157,7 +158,7 @@ that it starts itself. To be asked when that console next runs ps2mcp.
 |---|---|---|
 | A, the host can't get in | A retry | The same |
 | B, the adapter at a start | Three cures, then the button | The same cures; after a step taken for want of a beat, step 2 where the console is known to start itself. **At an ordinary start: the button still** (as built) |
-| C, the network stops | The button | The last stage: if the module sees the link gone or the adapter not reading as one, it stops its beat, and the EE does the rest. A network that's wrong in a way the module can't see stays outside |
+| C, the network stops | The button | The module sees the link gone or the adapter not reading as one, gives another sign in the beat's place, and the IOP is started afresh, once. A network that's wrong in a way the module can't see stays outside |
 | D, the IOP starved | The button, or a long wait | Waited out, if agreed; else the IOP made to start afresh at 20 s. **With its interrupts off: the button still** |
 | E, the IOP dead | The button | As D: made to start if it still takes interrupts, and the button if not |
 | F, a program restarts the IOP | The button, but for a game | Step 1 after 20 s; a game as now |
@@ -420,6 +421,40 @@ printed, nothing acted on, to see what silences ordinary work has.
   ROM's start was reached with the bay not shut down, and the adapter came up after it.
   What a console hasn't shown: the count going on after the ROM, which needs a card's
   ps2mcp that reads the word; and a console left as it is, which is the emulator's only.
+
+**Stage 5, the network** (2026-12-25; tried in an emulator, not on a console):
+
+- **What the module looks at,** once a second, where it would give its beat: the bay's
+  power and the adapter's revision reading as they did when the module started, and the
+  Ethernet driver's own account of its link (netman's, asked as any module may). All
+  well, the beat. Not, **another bit in its place** (`0x4000` of the same register): the
+  module's threads are run, and its network isn't there.
+- **What the resident does with it.** No beat is no beat: at 20 s, or what a host agreed,
+  the IOP is made to start afresh, which loads the Ethernet driver again. The word says
+  it was the network: `last: the network adapter had no link for 20 s while the loader
+  was idle; the IOP was started afresh (1)`.
+- **Once, and no further.** An IOP that gives the other bit after a step is one the step
+  reached, so the beat owed is let go and nothing more is done: a cable that's out costs
+  one start afresh, never a start from the ROM, and the console is as it was when the
+  cable comes back. The design had the EE "do the rest"; this is less, on purpose.
+- **What it costs.** A program that was running when a cable was out for 20 s is ended,
+  where before it would have gone on and been reachable again when the cable came back:
+  in the emulator a link that returns is taken up again by the driver with nothing
+  done. What's gained is an adapter or a driver that has stopped for good, which only
+  the button cured. A host that expects its network to go can agree a silence first.
+- **What isn't seen:** a network that's wrong beyond the socket (a switch, an address
+  taken by another machine), and a link that's up with nothing passing.
+- **The watching begins a little later than it did:** at the first beat, as before, but
+  the first beat now waits for the link, which the driver agrees a moment after it's
+  loaded. A program that starts the IOP again in that moment isn't noticed; `beat-test`
+  now gives the module three seconds, and failed its `iopreset` in an emulator until it
+  did.
+- **A game's module** has none of it.
+- **Tried, tests first.** Project Emotion got `--network-cut <file>`: its adapter's wire
+  is out while the file is there. `scripts/link-test pulled`: on the build before, the
+  same module answered when the cable was back and said nothing; after, a new one, with
+  the `last` above. `brief`, a cable out for a moment: the same module, nothing done,
+  before and after.
 
 ## Not in this design
 

@@ -313,6 +313,7 @@ of them:
 | `scripts/update-console` | Puts a new build on a console already running ps2mcp |
 | `scripts/beat-test` | Makes a console's IOP go silent four ways (a module that takes its time for a while or for good, the same with the silence agreed, an exception, a program that starts it again) and says what the console did about it |
 | `scripts/step-test` | What the console does when its IOP started afresh still gives no sign: three starts with no host between and it stops, and with `tests/ps2mcp_step1.elf` running, whether it stays or starts from its ROM |
+| `scripts/link-test` | Takes the console's network away, for long or for a moment, by a file Project Emotion takes for a pulled cable or by a person told when, and says what the console did |
 | `scripts/rescue-test` | Runs a program that takes the kernel's exception vectors, or one with interrupts off, and asks for a reset: the IOP is to restart the console in the first case and say it can't in the second. Leaves a console needing its button unless it starts ps2mcp by itself |
 | `scripts/last-test` | Puts a word where a restart of ps2mcp's leaves one, resets, and checks what the identity gives as `last`. Writes one hardware register: for an emulator |
 | `scripts/watchdog-test` | Asks a console for its disc's game with a watchdog, stays away with nothing sent, and says whether the console came back by itself |

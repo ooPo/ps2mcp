@@ -1,0 +1,66 @@
+#!/bin/sh
+# link-test <address> pulled|brief <file>|by-hand: for those who change ps2mcp. Takes the
+# console's network away and says what it did about it (docs/supervision.md, stage 5).
+#
+#   pulled  the cable is out for 40 s. ps2mcp's module, which sees its link gone, is to
+#           stop its beat, the EE to start the IOP afresh after 20 s, and `last` to say it
+#           was the network, once the cable is back.
+#   brief   the cable is out for 5 s by hand, or 1 s by a file, an emulator's seconds being
+#           shorter than a clock's. Nothing is to be done: the same module answers after.
+#
+# The cable is pulled by making <file>, which Project Emotion takes for it
+# (--network-cut <file>), or by a person told when, with `by-hand`.
+here=$(cd "$(dirname "$0")/.." && pwd)
+python=$here/.venv/bin/python
+[ -x "$python" ] || python=python3
+exec "$python" - "$here/build/console/tests" "$@" <<'PY'
+import asyncio, os, sys, time
+from ps2mcp.session import Session
+
+async def main():
+    if len(sys.argv) < 5 or sys.argv[3] not in ("pulled", "brief"):
+        sys.exit("usage: link-test <address> pulled|brief <file>|by-hand")
+    root, address, mode, cut = sys.argv[1:5]
+    session = Session(address, root, None)
+    await asyncio.wait_for(session.ensure(), 30)
+    before, late = session.identity.get("last"), session.identity.get("beat_late")
+    print(session.identity.get("stub"), session.identity.get("model"), session.program, "last:", before)
+    if session.identity.get("mode") or session.program["state"] != "idle":
+        sys.exit("the target isn't idle at its loader: nothing done")
+    await session.hang_up()
+    out = 40 if mode == "pulled" else 5 if cut == "by-hand" else 1
+    if cut == "by-hand":
+        print(f"PULL THE CABLE NOW, and put it back when told, in {out} s", flush=True)
+    else:
+        open(cut, "w").close()
+    start = time.monotonic()
+    await asyncio.sleep(out)
+    if cut == "by-hand":
+        print("PUT THE CABLE BACK NOW", flush=True)
+    else:
+        os.remove(cut)
+    back = None
+    while time.monotonic() - start < out + 120:
+        try:
+            await asyncio.wait_for(session.ensure(), 4)
+            back = time.monotonic() - start
+            break
+        except (ConnectionError, TimeoutError, OSError):
+            await session.hang_up()
+            await asyncio.sleep(1)
+    if back is None:
+        print(f"FAIL: nothing answers {out + 120} s after the cable was pulled")
+        sys.exit(1)
+    last = session.identity.get("last")
+    print(f"answering {back:.0f} s after the cable was pulled, {back - out:.0f} s after it was put back; last: {last!r}")
+    if mode == "pulled":
+        ok = bool(last) and last != before and last.startswith("the network adapter had no link for 2") and \
+            last.endswith("the IOP was started afresh (1)")
+    else:
+        ok = last == before
+    await session.close()
+    print("ok" if ok else "FAIL")
+    sys.exit(0 if ok else 1)
+
+asyncio.run(main())
+PY

@@ -35,6 +35,9 @@
 #include <kerr.h>
 #include <loadcore.h>
 #include <modload.h>
+#ifndef GAME
+#include <netman.h>
+#endif
 #include <ps2ip.h>
 #include <setjmp.h>
 #include <sifcmd.h>
@@ -1722,14 +1725,37 @@ static void watcher(void *unused) {
 static unsigned int beat_late; // milliseconds past the second, the most so far
 static char beat_said[32];
 
+// And the network (docs/supervision.md, stage 5). A module whose threads are run and whose
+// network is gone is as far from a host as one that's starved, so where the beat would be
+// raised another bit is, and the resident does as it does for no beat, and says which. What
+// can be seen from here: the bay's power and the adapter's revision reading as they did when
+// this module started, and the Ethernet driver's own account of its link. A network that's
+// wrong further off isn't seen.
+#define FLAG_NET 0x4000 // of SMFLG: 0x2000 is the game's module's, for having left
+#define BAY(offset) (*(volatile unsigned short *)(0xbf801460 + (offset)))
+#define ADAPTER(offset) (*(volatile unsigned short *)(0xb0000000 + (offset)))
+static unsigned int bay_power, adapter_revision;
+
+static void network_note(void) {
+    bay_power = BAY(0x0c) & 0xff;
+    adapter_revision = ADAPTER(0x02) & 0xff;
+}
+
+static int network_there(void) {
+    if ((BAY(0x0c) & 0xffu) != bay_power || (ADAPTER(0x02) & 0xffu) != adapter_revision)
+        return 0;
+    return NetManIoctl(NETMAN_NETIF_IOCTL_GET_LINK_STATUS, NULL, 0, NULL, 0) == NETMAN_NETIF_ETH_LINK_STATE_UP;
+}
+
 static void beater(void *unused) {
     iop_sys_clock_t before, now;
     u32 s, us;
 
     (void)unused;
     GetSystemTime(&before);
+    network_note();
     for (;;) {
-        sceSifSetSMFlag(FLAG_BEAT);
+        sceSifSetSMFlag(network_there() ? FLAG_BEAT : FLAG_NET);
         DelayThread(1000000);
         GetSystemTime(&now);
         before.lo = now.lo - before.lo;
@@ -1802,7 +1828,7 @@ int _start(int argc, char *argv[]) {
     }
     if (argc >= 9) {
         static const char *const who[] = {"no beat from the IOP", "the EE didn't take what a host asked",
-                                          "the adapter didn't start", "a host asked for it"};
+                                          "the network adapter had no link", "a host asked for it"};
         static const char *const done[] = {"nothing more is tried", "the IOP was started afresh",
                                            "the console was started again from its ROM",
                                            "the console was started again from its ROM, by the IOP"};

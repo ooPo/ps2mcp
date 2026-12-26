@@ -2,6 +2,12 @@
 
 ## Not released yet
 
+- **And its module watches its own network.** A link that's down, or an adapter that no
+  longer reads as one, for twenty seconds and the IOP is started afresh, once, with `last`
+  saying it was the network. A program running then is ended; a host that expects its
+  network to go can agree a silence first. `scripts/link-test` is the test. Tried in an
+  emulator, not on a console.
+
 - **And starts the console from its ROM when the IOP afresh isn't enough.** Twenty seconds
   more without a sign and a console that's known to come back to ps2mcp (one a host has
   had `reboot` since power on) starts itself again from its ROM; one that isn't stays as

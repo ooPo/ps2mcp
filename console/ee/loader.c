@@ -189,7 +189,14 @@ static volatile unsigned int beat_off KEPT = 0;    // a host has said not to wat
 // and the console is started from its ROM, if it's known to come back to ps2mcp from there;
 // if it isn't, or that would be a fourth step with no host's hello, it's left as it is and
 // its screen says so. beat_at is where the twenty seconds are counted from.
-static volatile unsigned int stepped KEPT = 0; // 1 as the step is taken, 2 once the loader started next is watching
+// The module's other sign (stage 5): its threads are run, and its network isn't there. No
+// beat, then, and the same step for it, with the word saying which. But an IOP that says so
+// after a step is one the step reached: nothing more is done about it, and its beat is
+// waited for.
+#define FLAG_NET 0x4000
+static volatile unsigned int net_seen KEPT = 0; // the sign has been, since the last beat
+static volatile unsigned int net_at KEPT = 0;   // and the vertical blank it last was at
+static volatile unsigned int stepped KEPT = 0;  // 1 as the step is taken, 2 once the loader started next is watching
 // How the last program ended: RECORD_ENDED as it's written to the module.
 //
 // A record is aligned to 64 bytes, as started_record is too. The C library's write sends what
@@ -1176,21 +1183,29 @@ static int on_vertical_blank(int cause) {
     fields++;
 #ifndef SELFTEST
     {
-        const unsigned int beats = SMFLG & (FLAG_BEAT | FLAG_HELLO);
+        const unsigned int beats = SMFLG & (FLAG_BEAT | FLAG_HELLO | FLAG_NET);
         if (beats)
             SMFLG = beats;
         if (beats & FLAG_HELLO)
             steps = 0;
+        if (beats & FLAG_NET) {
+            net_seen = 1;
+            net_at = fields;
+            stepped = 0;
+        }
         if (beats & FLAG_BEAT) {
             beat_seen = 1;
             beat_at = fields;
             stepped = 0;
+            net_seen = 0;
         } else if (beat_seen && !beat_off && steps < 3 && fields - beat_at > BEAT_ALLOWED &&
                    (int)(fields - quiet_until) > 0) {
             beat_seen = 0;
             stepped = 1;
             steps++;
-            leave_last(WHO_NO_BEAT, DONE_IOP_AFRESH, (fields - beat_at) / 60);
+            leave_last(net_seen && fields - net_at < 180 ? WHO_ADAPTER : WHO_NO_BEAT, DONE_IOP_AFRESH,
+                       (fields - beat_at) / 60);
+            net_seen = 0;
             debug_held = 0;
             flags |= FLAG_RESET | FLAG_NO_BEAT;
         } else if (stepped == 2 && !beat_seen && fields - beat_at > BEAT_ALLOWED) {
