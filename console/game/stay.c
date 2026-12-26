@@ -24,6 +24,8 @@
 // Once a second it says on the EE's serial port, which Project Emotion's emulator shows,
 // where it has got to and whether its own bytes are as they were.
 
+#include "../eeiop.h"
+
 typedef unsigned int u32;
 typedef int s32;
 typedef unsigned char u8;
@@ -39,14 +41,8 @@ enum {
     REPLY = 0x0008C040,           // Where the answer is put together
     SCRATCH = 0x00090080,         // Thirty-two bytes the trial's asker writes its tally to
     TABLE = 0x00090100,           // The starter's table of the modules
-    FLAG_REQUEST = 0x400,         // The bit of the link's flags ps2mcp.irx sets for a request
-    FLAG_REBOOT = 0x800,          // And for the console to be started again from its ROM
-    FLAG_HOST = 0x1000,           // And once a host has said hello to it
-    FLAG_LEFT = 0x2000,           // And once it has shut the bay down, asked to by FLAG_LEAVING the other way
-    FLAG_LEAVING = 0x200,
     LEAVE = 180,                  // Fields ps2mcp.irx is given to shut the bay down in, if it's there at all
     WATCHDOG = 0x000900C0,        // The starter's word: the seconds a host is given to say hello, or 0
-    FLAG_HELD = 0x100,            // The bit of the flags the other way that says the game is held
     MOST = 16384,                 // The most a request reads or writes
     PROGRAMS_MEMORY = 0x00080000, MAIN_MEMORY = 0x02000000, // Where the kernel's memory ends, and all of it
     IOP_IS_UP = 0x40000,          // The flag a program waits on after it restarts the IOP
@@ -111,7 +107,7 @@ struct Table {
     struct Module module[8];
 };
 struct Asked {                             // ps2mcp.irx's request, as the loader's resident takes it
-    u32 sequence, reply_to, done_to, what; // What: 0 a READ, 1 a WRITE, and more this part hasn't
+    u32 sequence, reply_to, done_to, what; // What: EE_READ, EE_WRITE, EE_DEBUG, and more this part hasn't
     u8 space, width;
     unsigned short reserved;
     u32 address, count, unused;
@@ -1147,29 +1143,29 @@ static void answer_request(void) {
     reply->sequence = asked->sequence;
     reply->length = 0;
     u8 *at = 0;
-    if (asked->what == 5) {
+    if (asked->what == EE_DEBUG) {
         answer_debug(asked, reply);
     } else if (asked->what > 1) {
         reply->status = UNSUPPORTED;
     } else if ((width > 2 && width != 4 && width != 8 && width != 16) || count > MOST || length > MOST) {
         reply->status = BAD_REQUEST;
-    } else if ((width && asked->address % width) || !(at = reach(asked->address, length, asked->what == 1))) {
+    } else if ((width && asked->address % width) || !(at = reach(asked->address, length, asked->what == EE_WRITE))) {
         reply->status = BAD_ADDRESS;
     } else {
         // A handler is called as a program is, with interrupts off: the kernel's side of
         // memory is reached by saying so in the status register, as a program may, and
         // unsaying it after
         const u32 status = kernel_mode();
-        access(at, asked->what == 1 ? asked->data : reply->data, width, count, asked->what == 1);
+        access(at, asked->what == EE_WRITE ? asked->data : reply->data, width, count, asked->what == EE_WRITE);
         mode_back(status);
-        if (asked->what == 1 && (asked->address & 0x1FFFFFFF) < MAIN_MEMORY) {
+        if (asked->what == EE_WRITE && (asked->address & 0x1FFFFFFF) < MAIN_MEMORY) {
             // What was written is in memory itself, and is what's run if it was code: a
             // breakpoint of the host's is a write
             stay_flush_handler(0);
             stay_flush_handler(2);
         }
         reply->status = OK;
-        reply->length = asked->what == 1 ? 0 : length;
+        reply->length = asked->what == EE_WRITE ? 0 : length;
     }
     ((u32 *)PAST_CACHE(done))[0] = asked->sequence;
     struct Transfer transfers[2] = {

@@ -47,6 +47,7 @@ of them:
 | `src/ps2mcp/server.py` | The MCP server and its tools |
 | `src/ps2mcp/mock.py` | The mock target |
 | `console/protocol.h` | The protocol's numbers, for C |
+| `console/eeiop.h` | What ps2mcp's side of the EE and its side of the IOP say to each other: the SIF's flag bits each way, what a request to the EE asks, the records the loader writes. The one place they're defined, for the loader, the module and the part beside a game |
 | `console/iop/ps2mcp.c` | The module resident on the IOP |
 | `console/ee/loader.c`, `entry.S` | The loader, and what of it stays with a running program |
 | `console/ee/screen.h`, `icon.h` | What the loader shows on the television |

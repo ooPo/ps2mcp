@@ -101,28 +101,16 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "eeiop.h"
 #include "protocol.h"
 #include "screen.h"
 
-#define SIF_EXEC 20
 #define RUN_MAX 512
 #define MAX_ARGUMENTS 16
-
-// The records written to ps2mcp.irx's device.
-#define RECORD_STARTED 1
-#define RECORD_ENDED 2
-#define RECORD_CONSOLE 3
-#define ENDED_EXITED 1
-#define ENDED_CRASHED 2
-#define ENDED_STOPPED 3
 
 // The bits of SMFLG that ps2mcp.irx sets. The SIF's own are 0x10000 and up. The register is
 // reached as a program reaches it: the kernel calls an interrupt's handler in user mode.
 #define SMFLG (*(volatile unsigned int *)0x1000f230)
-#define FLAG_STOP 0x100
-#define FLAG_RESET 0x200
-#define FLAG_REQUEST 0x400
-#define FLAG_REBOOT 0x800
 
 #define MEMORY_MAX 16384
 
@@ -175,7 +163,6 @@ static void leave_last(unsigned int who, unsigned int done, unsigned int seconds
 // the module then starts beating for, and not while a silence a host agreed is running. A
 // loader that starts afresh watches nothing until it's asked again: a console that was
 // asked for nothing is still.
-#define FLAG_BEAT 0x8000
 #define BEAT_ALLOWED (20 * 60)                     // vertical blanks
 static volatile unsigned int beat_seen KEPT = 0;   // one has been, since the IOP was last started
 static volatile unsigned int beat_at KEPT = 0;     // the vertical blank the last was put down at
@@ -1085,11 +1072,11 @@ static void serve_memory(void) {
 
     reply->sequence = done[0] = request->sequence;
     reply->length = 0;
-    if (request->write == 2)
+    if (request->write == EE_SEQUENCE)
         serve_sequence(request, reply);
-    else if (request->write == 5)
+    else if (request->write == EE_DEBUG)
         serve_debug(request, reply);
-    else if (request->write == 6) {
+    else if (request->write == EE_QUIET) {
         // A silence is coming: so many seconds from now, none to go back to the resident's
         // own time, or all ones not to watch at all until the loader is next started afresh
         if (request->count == 0xffffffff) {
@@ -1101,12 +1088,12 @@ static void serve_memory(void) {
             quiet_until = fields + request->count * 60;
         }
         reply->status = P2MC_OK;
-    } else if (request->write == 4) {
+    } else if (request->write == EE_DISPLAY) {
         // The display's registers as they've been written.
         memcpy(reply->data, &display, sizeof(display));
         reply->status = P2MC_OK;
         reply->length = sizeof(display);
-    } else if (request->write == 3) {
+    } else if (request->write == EE_CAPTURE) {
         serve_capture(request, reply);
     } else if (width != 0 && width != 1 && width != 2 && width != 4 && width != 8 && width != 16)
         reply->status = P2MC_BAD_REQUEST;
@@ -1118,7 +1105,7 @@ static void serve_memory(void) {
         reply->status = memory_access(request, request->write ? request->data : reply->data, length);
     if (reply->status == P2MC_OK && !request->write)
         reply->length = length;
-    if (request->write == 1) {
+    if (request->write == EE_WRITE) {
         // What was written is in memory itself, not waiting in the cache to land on top of
         // a program loaded there later, and is what's run if it was code.
         FlushCache(0);
@@ -1322,7 +1309,6 @@ static void stopper(void *unused) {
 // A break or a crash inside one of the program's interrupt handlers isn't a thread's to
 // wait at, and can't be held: the console needs its reset button after one.
 #define MSFLG (*(volatile unsigned int *)0x1000f220) // set by the EE's writes, cleared by the IOP's
-#define FLAG_HELD 0x100
 #define BREAK_INSTRUCTION 0x0000000d
 
 #define DEBUG_STATE 0     // the answer: whether a program is held, and its registers if so

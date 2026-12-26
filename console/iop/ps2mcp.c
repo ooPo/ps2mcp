@@ -47,6 +47,7 @@
 #include <thbase.h>
 #include <thsemap.h>
 
+#include "eeiop.h"
 #include "protocol.h"
 
 #define MODNAME "ps2mcp"
@@ -454,22 +455,7 @@ static iop_device_t host_device = {"host", IOP_DT_FS, 1, "the host's files", &ho
 
 // ---------------------------------------------------------------------------------------
 // ps2mcp: what the loader on the EE writes to this module. A write is a record: a word saying
-// what it is, and then what it has to say.
-
-#define RECORD_STARTED 1 // a status: the program asked for was started, or why not
-#define RECORD_ENDED 2   // the loader is back from a program, and how the program ended
-#define RECORD_CONSOLE 3 // what the loader found of the EE and the GS
-#define ENDED_EXITED 1
-#define ENDED_CRASHED 2
-#define ENDED_STOPPED 3
-
-// The bits of the SIF's SMFLG register the loader's resident looks at, sixty times a second.
-#define FLAG_STOP 0x100
-#define FLAG_RESET 0x200
-#define FLAG_REBOOT 0x800
-#define FLAG_REQUEST 0x400
-#define FLAG_HOST 0x1000 // a host has said hello: for the part's watch on that beside a game
-#define FLAG_BEAT 0x8000 // the beat, once a second while the EE watches for it, that says this module's threads are run
+// what it is, and then what it has to say (eeiop.h).
 
 struct ended {
     int record, kind, code;
@@ -642,7 +628,6 @@ static iop_device_t control_device = {"ps2mcp", IOP_DT_CHAR, 1, "the loader's wo
 
 // The command the loader on the EE takes a program to start by, with the program's arguments
 // sent along to its buffer.
-#define SIF_EXEC 20
 
 static int run_sema;
 static unsigned int run_id;
@@ -739,14 +724,6 @@ static struct {
 
 static volatile unsigned int ee_done[4] __attribute__((aligned(16)));
 
-#define EE_READ 0
-#define EE_WRITE 1
-#define EE_DISPLAY 4  // the answer is the display's registers as the program has written them
-#define EE_DEBUG 5    // the debugger's: the memory header's address is what to do, its count an argument
-#define EE_CAPTURE 3  // the data is the rectangle of the GS's memory wanted; the answer is where it was put
-#define EE_QUIET 6    // the memory header's count is the seconds of silence to let be
-#define EE_SEQUENCE 2 // the data is a SEQUENCE's payload, and the answer's a body whatever the status
-
 static int failed_body; // how much of reply.body goes with a status that isn't OK
 
 // Has the resident do what's asked, and waits `seconds` for its answer.
@@ -821,7 +798,6 @@ static int ee_ask(int what, const struct p2mc_memory *memory, void *data, int da
 // within a frame; one in a small loop, or with interrupts off, never does (tried on an
 // SCPH-70011, 2026-12-24). So the bit is waited for, and without it nothing more is done:
 // the IOP isn't started again, and this module goes on answering.
-#define FLAG_TAKEN 0x4000 // of MSFLG: the EE has reached what was written over its vectors
 
 __asm__(".section .data\n.set push\n.set noreorder\n.set noat\n.align 4\n"
         "rescue_start:\n"
@@ -1690,12 +1666,9 @@ static void listener(void *unused) {
 
 // A program that's held by the debugger says so with a bit of MSFLG, which the EE sets and
 // the IOP clears. The host is told, and asks for the rest.
-#define FLAG_HELD 0x100
 // Beside a game, the part that stays is about to start the console again with no host to
 // have asked (its watch for one): it says so with this bit of MSFLG, for the bay to be shut
 // down as it is before a reboot a host asks for, and is told when that's done by FLAG_LEFT.
-#define FLAG_LEAVING 0x200
-#define FLAG_LEFT 0x2000
 
 static void watcher(void *unused) {
     (void)unused;

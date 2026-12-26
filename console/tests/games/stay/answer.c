@@ -15,6 +15,8 @@
 #include <sysmem.h>
 #include <thbase.h>
 
+#include "../../../eeiop.h"
+
 IRX_ID("ps2mcp_stay_answer", 1, 2);
 
 enum {
@@ -22,9 +24,8 @@ enum {
     SCRATCH = 0x00090080,
     PROGRAM = 0x00100000,
     MOST = 16384,
-    FLAG_REQUEST = 0x400,
-    READ = 0,
-    WRITE = 1
+    READ = EE_READ,
+    WRITE = EE_WRITE
 };
 
 static struct {
