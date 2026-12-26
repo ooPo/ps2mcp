@@ -6,7 +6,7 @@
   longer reads as one, for twenty seconds and the IOP is started afresh, once, with `last`
   saying it was the network. A program running then is ended; a host that expects its
   network to go can agree a silence first. `scripts/link-test` is the test. Tried in an
-  emulator, not on a console.
+  emulator, and on an SCPH-70011 with its cable pulled by hand.
 
 - **And starts the console from its ROM when the IOP afresh isn't enough.** Twenty seconds
   more without a sign and a console that's known to come back to ps2mcp (one a host has

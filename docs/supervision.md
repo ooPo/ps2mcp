@@ -4,8 +4,7 @@
 `last`, the host's side of the allowance), stage 2 (a `reset` the EE doesn't take) and
 stage 3 (the beat), tried in an emulator, and on a console in ordinary work and in all
 five of `beat-test`'s cases; and stage 4 (the start from the ROM when that isn't enough),
-tried in an emulator and on a console; and stage 5 (the network), tried in an emulator
-only. It follows
+tried in an emulator and on a console; and stage 5 (the network), the same. It follows
 [failures.md](failures.md), whose classes (A to J) and promise it uses, and whose five
 decisions were taken as that page suggested: the promise as written, with the saying
 first; no hardware and no power cycle yet; 20 seconds of silence before anything acts,
@@ -422,7 +421,7 @@ printed, nothing acted on, to see what silences ordinary work has.
   What a console hasn't shown: the count going on after the ROM, which needs a card's
   ps2mcp that reads the word; and a console left as it is, which is the emulator's only.
 
-**Stage 5, the network** (2026-12-25; tried in an emulator, not on a console):
+**Stage 5, the network** (2026-12-25):
 
 - **What the module looks at,** once a second, where it would give its beat: the bay's
   power and the adapter's revision reading as they did when the module started, and the
@@ -455,6 +454,14 @@ printed, nothing acted on, to see what silences ordinary work has.
   same module answered when the cable was back and said nothing; after, a new one, with
   the `last` above. `brief`, a cable out for a moment: the same module, nothing done,
   before and after.
+- **On an SCPH-70011 (2026-12-26), the cable pulled by hand** at the console for about
+  40 s and put back: answering after, a new module, `last: the network adapter had no
+  link for 20 s while the loader was idle; the IOP was started afresh (1)`. One start
+  afresh, no start from the ROM, no button. `beat-test starve` on the same build had
+  passed first (back at 27 s), which is the beat getting through with the look at the
+  network in it. Then pulled for about 5 s: answering after and saying the same, **which
+  doesn't tell the same module from one started again**, since a second start would say
+  those words too. To be done again with something of the module's own to go by.
 
 ## Not in this design
 
