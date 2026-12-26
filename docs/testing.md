@@ -13,7 +13,7 @@ built. No console and no emulator. It's what a change is held to before it's com
 
 The console's side itself, in [Project Emotion](https://github.com/ooPo/project-emotion)'s
 emulator beside this repository, with its network adapter: each case in an emulator
-started afresh, in a network of its own. Ten cases, a few minutes in all:
+started afresh, in a network of its own. Eleven cases, a few minutes in all:
 
 | Case | What it shows |
 |---|---|
@@ -21,6 +21,7 @@ started afresh, in a network of its own. Ten cases, a few minutes in all:
 | `still` | Asked for nothing, the target has nothing moving, and lets a silent IOP be |
 | `starve`, `forever`, `die`, `iopreset` | Asked to watch itself, it gives its beat, and starts its IOP afresh when it goes silent four ways ([supervision.md](supervision.md)) |
 | `quiet` | A silence that was agreed is let be |
+| `handlers` | A program that has the kernel send it the exceptions is stopped, and another exits: the next program runs each time |
 | `taken`, `refused` | A `reset` the EE can't take: made by the IOP, or refused in so many words |
 | `last` | What the target last did by itself is said by the one started next |
 

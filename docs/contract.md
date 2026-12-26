@@ -50,9 +50,16 @@ Two of Project Emotion's probes for the GIF and VIF1, each run twice on the cons
   there (a heap past about 25 MB) writes over it.
 - **A handler on the vertical blank's interrupt** (INTC 2, start of blank), and a thread
   of the highest priority that sleeps until the handler wakes it. The handler looks at one
-  register, and answers what a host asks of the EE's memory.
+  register, and answers what a host asks of the EE's memory. A program that turns that
+  interrupt off (`DisableIntc`) isn't heard until it turns it on again: `stop` times out,
+  and `reset` gets the console back by way of its ROM. One that needs it off for a
+  measurement leaves it as it was found.
 - **The kernel's exception handlers** for the exceptions a program dies of, pointing at
-  the loader. A program that installs its own has them.
+  the loader. A program that installs its own has them, and the loader takes them back
+  when the program is stopped.
+- **One page of the TLB marked invalid**, the GS's registers at 0x12000000: the loader
+  takes the miss, does the access itself, and notes what was written of the display. A
+  program that takes the TLB misses itself gets those too.
 - **The program's Exit**, replaced by a jump to the loader, so that a program that ends
   comes back.
 - **On the IOP:** the network's modules, ps2mcp's own, and the ROM's two for the memory

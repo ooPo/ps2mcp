@@ -9,8 +9,14 @@
   says what a program is handed and what isn't promised, and `scripts/console-test` shows
   it with two test programs, `state_test.elf` and the new `dirt_test.elf`. Shown in an
   emulator and on an SCPH-70011.
+- **A program that takes the kernel's exception handlers can be stopped.** One that asked
+  the kernel to send it the exceptions (`SetVCommonHandler`, `SetVTLBRefillHandler`) and
+  was then stopped left the console answering nothing, and `reset` couldn't get it back:
+  the button was needed. Seen on an SCPH-70011 with a probe of the exceptions. The loader
+  now takes the handlers back before it starts again; `scripts/console-test`'s new case
+  `handlers` shows it.
 - **The loader's self-test build is gone:** nothing ran it.
-- **`scripts/console-test`**, one runner for the console's side: ten cases, at a console's
+- **`scripts/console-test`**, one runner for the console's side: eleven cases, at a console's
   address or each in an emulator of its own (`--emulator`). [docs/testing.md](docs/testing.md)
   has the three layers of tests and what's run on a console before a release.
 - **A `RUN` sent to ps2mcp beside a game is refused** as unsupported. It was taken and

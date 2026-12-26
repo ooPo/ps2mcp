@@ -28,6 +28,8 @@ The cases, and what each wants to see:
   quiet     60 s of silence agreed, then the IOP taken for 30 s: nothing is done.
   die       a module's thread takes an exception nothing catches. As starve.
   iopreset  a program starts the IOP again, ps2mcp's module gone with it. As starve.
+  handlers  a program has the kernel send it the exceptions, and is stopped, and another
+            exits: the loader comes back and runs the next program each time.
   taken     a program takes the kernel's exception vectors, and a reset is asked for: the
             IOP restarts the target from its ROM by itself, and the answer says so.
   refused   a program spins with interrupts off, and a reset is asked for: nothing can be
@@ -286,6 +288,30 @@ async def rescue(address, case):
     return True
 
 
+# handlers
+
+
+async def handlers(address):
+    """A program that leaves the kernel's exception handlers its own, stopped and exiting."""
+    session, ok = await connect(address), True
+    for how in ("sleep", "exit"):
+        try:
+            outcome = await session.run("host:handlers_test.elf", [how], 15, until="sleeping for ever")
+            if how == "sleep":
+                await session.stop()
+            elif outcome.get("state") != "exited" or outcome.get("exit_code") != 7:
+                print(f"it didn't exit with 7: {outcome.get('state')} {outcome.get('exit_code')}")
+                ok = False
+            after = await session.run("host:state_test.elf", [], 15)
+            print(f"after one that took the handlers and was left to {how}: state_test {after.get('state')}")
+            ok = ok and after.get("state") == "exited"
+        except (p.TargetError, ConnectionError, TimeoutError) as error:
+            print(f"after one that took the handlers and was left to {how}: {type(error).__name__} {error}")
+            return False
+    await session.close()
+    return ok
+
+
 # last
 
 
@@ -313,6 +339,7 @@ CASES = {
         case: (lambda address, case=case: silence(address, case))
         for case in ("still", "starve", "forever", "quiet", "die", "iopreset")
     },
+    "handlers": handlers,
     "taken": lambda address: rescue(address, "taken"),
     "refused": lambda address: rescue(address, "refused"),
     "last": last,

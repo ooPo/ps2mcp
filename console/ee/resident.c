@@ -194,6 +194,7 @@ static void reboot_console(void) {
 
 static void iop_force(void);
 
+static void install_hooks(void);
 static void end_program(unsigned int flags) {
     if (flags & FLAG_RESET)
         warm = 0;
@@ -205,6 +206,13 @@ static void end_program(unsigned int flags) {
         ended.kind = ENDED_STOPPED;
     program_running = 0;
     debug_break_take();
+    // The kernel's exception handlers are taken back before the loader is started again. A
+    // program that asked for them itself (a probe of the exceptions does) leaves the kernel's
+    // tables pointing into itself, and the loader's start, from here, then never reached
+    // its first line: the console answered nothing more, and the IOP's rescue didn't reach
+    // it either. Seen on an SCPH-70011 and in an emulator; a program that exits by itself
+    // comes back without this, and why the two differ isn't known.
+    install_hooks();
     _ExecPS2(__start, &_gp, 1, restart_arguments);
     for (;;) {
     }
