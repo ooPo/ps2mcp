@@ -38,6 +38,12 @@ of them:
   can do. The first to have it isn't public yet.
 - **The mock** (`src/ps2mcp/mock.py`), for building the host's side and trying clients.
 
+The loader and the module are each built as one file: `loader.c` and `ps2mcp.c` include
+their pieces in order, so a piece can use what stands before it and nothing is declared
+twice. Each piece is one job and can be read alone; what they share (the state kept from
+one start of the loader to the next, the buffers) is at the top of the file that includes
+them.
+
 | File | What it is |
 |---|---|
 | `src/ps2mcp/protocol.py` | The protocol's numbers and framing |
@@ -48,8 +54,26 @@ of them:
 | `src/ps2mcp/mock.py` | The mock target |
 | `console/protocol.h` | The protocol's numbers, for C |
 | `console/eeiop.h` | What ps2mcp's side of the EE and its side of the IOP say to each other: the SIF's flag bits each way, what a request to the EE asks, the records the loader writes. The one place they're defined, for the loader, the module and the part beside a game |
-| `console/iop/ps2mcp.c` | The module resident on the IOP |
-| `console/ee/loader.c`, `entry.S` | The loader, and what of it stays with a running program |
+| `console/iop/ps2mcp.c` | The module resident on the IOP: what its pieces share, and its start. The pieces are files it includes, each one job, built as part of it: |
+| `console/iop/link.c` | The link to a host: frames sent and taken |
+| `console/iop/memory.c` | The IOP's memory for a host, with faults caught |
+| `console/iop/devices.c` | `tty`, `host:` and `ps2mcp:`, the three devices the module gives the IOP |
+| `console/iop/run.c` | RUN: a program handed to the loader, or a module started |
+| `console/iop/ee.c` | The EE asked through its resident: memory, a reset it can't take, a picture |
+| `console/iop/sequence.c` | Sequences for the IOP |
+| `console/iop/pad.c` | The controller put in a port |
+| `console/iop/answer.c` | A host's request, answered |
+| `console/iop/threads.c` | The listener that serves a host, the watcher of what the EE says, the beat |
+| `console/ee/loader.c`, `entry.S` | The loader: what its pieces share, its first start and its `main`; and in `entry.S` the ways into it. The pieces are files `loader.c` includes, each one job, built as part of it: |
+| `console/ee/start.c` | Starting the console's side: its addresses, the IOP afresh, ps2mcp's modules loaded |
+| `console/ee/programs.c` | Starting a program: the same start for each, the resident put beside it, the EE handed over |
+| `console/ee/resident.c` | What stays beside a program: the vertical blank's handler and the thread that ends the program |
+| `console/ee/landing.c` | Where a program that ends lands |
+| `console/ee/memory.c` | The EE's memory for a host |
+| `console/ee/sequence.c` | Sequences on the EE |
+| `console/ee/capture.c` | Pictures: the GS's memory read back |
+| `console/ee/display.c` | The GS's display registers, watched as a program writes them |
+| `console/ee/debug.c` | The debugger |
 | `console/ee/screen.h`, `icon.h` | What the loader shows on the television |
 | `console/ee/update.c` | Replaces a running ps2mcp with a new build |
 | `console/ee/handover.c` | What the loader leaves the console to another program with, kept inside `ps2mcp.elf` |
