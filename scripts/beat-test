@@ -36,7 +36,6 @@ async def main():
     # What the module there says of its own start, which it says for as long as it's there:
     # a console that an earlier run started afresh says so still
     before = session.identity.get("last")
-    await asyncio.sleep(3)  # for the module's first beat, which waits for its link: nothing is watched before
     start = time.monotonic()
     try:
         if mode == "quiet":

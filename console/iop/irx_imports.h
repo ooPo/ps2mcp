@@ -6,7 +6,6 @@
 #include <ioman.h>
 #include <ioptrap.h>
 #include <modload.h>
-#include <netman.h>
 #include <ps2ip.h>
 #include <sifcmd.h>
 #include <dev9.h>

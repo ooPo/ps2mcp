@@ -23,8 +23,6 @@ WORDS = [
      "the console was started again from its ROM, by the IOP"),
     (0xA7 << 23 | 6 << 19 | 1 << 14 | 1 << 13 | 19,  # the word of the part beside a game, as it was
      "no host said hello beside a game in the time given; the console was started again from its ROM"),
-    (0xA6 << 23 | 0 << 21 | 2 << 19 | 1 << 16 | 2 << 14 | 20 << 4,  # the second step, by itself
-     "no beat from the IOP for 20 s while the loader was idle; the console was started again from its ROM (2)"),
     (0, None),
 ]
 

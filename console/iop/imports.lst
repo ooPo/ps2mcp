@@ -95,12 +95,6 @@ I_ps2ip_setconfig
 I_inet_addr
 ps2ip_IMPORTS_end
 
-#ifndef GAME // a game's IOP has no netman, and its module doesn't look at the link
-netman_IMPORTS_start
-I_NetManIoctl
-netman_IMPORTS_end
-#endif
-
 dev9_IMPORTS_start
 I_Dev9CardStop
 dev9_IMPORTS_end

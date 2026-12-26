@@ -2,18 +2,6 @@
 
 ## Not released yet
 
-- **And its module watches its own network.** A link that's down, or an adapter that no
-  longer reads as one, for twenty seconds and the IOP is started afresh, once, with `last`
-  saying it was the network. A program running then is ended; a host that expects its
-  network to go can agree a silence first. `scripts/link-test` is the test. Tried in an
-  emulator, and on an SCPH-70011 with its cable pulled by hand.
-
-- **And starts the console from its ROM when the IOP afresh isn't enough.** Twenty seconds
-  more without a sign and a console that's known to come back to ps2mcp (one a host has
-  had `reboot` since power on) starts itself again from its ROM; one that isn't stays as
-  it is and its screen says so. Three such steps with no host's hello and the watching
-  stops. `scripts/step-test` is the test. Tried in an emulator and on an SCPH-70011.
-
 - **A console's EE watches its IOP.** ps2mcp's module gives a sign once a second; twenty
   seconds without one and the EE starts the loader and the IOP afresh by itself, and `last`
   says so. That brings back a console whose program started the IOP again without ps2mcp,
@@ -21,7 +9,8 @@
   silence that's expected is to be let be, or turn the watching off. The IOP isn't asked
   to start again, which one kept from running never gets to: the EE writes a jump to the
   ROM over its exception vector. An IOP with interrupts off isn't reached.
-  `scripts/beat-test` is the test. Tried in an emulator and on an SCPH-70011.
+  Three such starts with no host's hello between and it stops. `scripts/beat-test` and
+  `scripts/step-test` are the tests. Tried in an emulator and on an SCPH-70011.
 - **A `reset` the EE can't take** no longer answers as if it had been. ps2mcp's module asks
   the EE first; if nothing answers (a program took the kernel's exception vectors) it
   writes a jump to the ROM over them with the SIF's DMA and starts the IOP again once the

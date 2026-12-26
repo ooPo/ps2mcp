@@ -1,31 +1,17 @@
 #!/bin/sh
-# step-test <address> thrice|stays|rom [<emulator's log>]: for those who change ps2mcp. What
-# the console does when starting its IOP afresh isn't enough (docs/supervision.md, stage 4).
+# step-test <address>: for those who change ps2mcp. That a console which starts its IOP
+# afresh by itself doesn't go on doing so for ever (docs/supervision.md).
 #
-#   thrice  a module takes the IOP for 45 s four times with no host's hello between. The
-#           IOP is to be started afresh three times and the fourth waited out; and after a
-#           hello, started afresh again.
-#   stays   for a console running tests/ps2mcp_step1.elf, whose modules don't load once its
-#           IOP has been started afresh for want of a beat. A console that isn't known to
-#           start ps2mcp by itself is to stay as it is, and say so.
-#   rom     the same build, on a console that has come back from its ROM before: it's to
-#           start itself again from its ROM.
-#
-# `stays` and `rom` end with a console nothing answers, as they should. What it did is
-# on its screen; in an emulator it's in the log of the IOP's console, which is read if
-# given. `rom` writes one hardware register to have the console believe it starts
-# ps2mcp by itself, so it's for an emulator, or a console whose owner has agreed to that.
+# A module takes the IOP for 45 s four times with no host's hello between. The IOP is to
+# be started afresh three times and the fourth waited out; and after a hello, started
+# afresh again.
 here=$(cd "$(dirname "$0")/.." && pwd)
 python=$here/.venv/bin/python
 [ -x "$python" ] || python=python3
 exec "$python" - "$here/build/console/tests" "$@" <<'PY'
-import asyncio, struct, sys, time
+import asyncio, sys, time
 from ps2mcp import protocol as p
 from ps2mcp.session import Session
-
-D_STADR = 0x1000E060
-STAYS = "ps2mcp: no beat from the IOP after it was started afresh; not known to start by itself here: left as it is"
-ROM = "ps2mcp: no beat from the IOP after it was started afresh: starting again from the ROM"
 
 async def without_hello(session):
     """Connects without saying hello, which is what puts the console's count back to none."""
@@ -90,40 +76,16 @@ async def thrice(session):
     print(f"after the fifth: last {last!r}, beat_late {late}")
     return ok and bool(last) and last.endswith("the IOP was started afresh (1)") and late < 5000
 
-async def gone(session, mode, log):
-    if mode == "rom":
-        await session.write(p.Space.EE, D_STADR, 4, struct.pack("<I", 0xA6 << 23 | 3 << 21 | 2 << 19))
-        print("reset, for the loader to take the word:", await session.reset(), flush=True)
-        await session.hang_up()
-        await asyncio.wait_for(session.ensure(), 30)
-        print("last:", session.identity.get("last"), flush=True)
-    await starve(session, 3600)
-    print("waiting 100 s for the IOP afresh, its modules not loading, and 20 s more", flush=True)
-    await asyncio.sleep(100)
-    try:
-        await asyncio.wait_for(session.ensure(), 5)
-        print("FAIL: something answers")
-        return False
-    except (ConnectionError, TimeoutError):
-        print("nothing answers, as it should be")
-    if not log:
-        print("what it did is on its screen: not judged here")
-        return True
-    said = open(log, errors="replace").read()
-    stays, rom = STAYS in said, ROM in said
-    print(f"the log: says it stays: {stays}; says it starts from the ROM: {rom}")
-    return stays and not rom if mode == "stays" else rom and not stays
-
 async def main():
-    if len(sys.argv) < 4 or sys.argv[3] not in ("thrice", "stays", "rom"):
-        sys.exit("usage: step-test <address> thrice|stays|rom [<emulator's log>]")
-    root, address, mode = sys.argv[1:4]
+    if len(sys.argv) < 3:
+        sys.exit("usage: step-test <address>")
+    root, address = sys.argv[1:3]
     session = Session(address, root, None)
     await asyncio.wait_for(session.ensure(), 30)
     print(session.identity.get("stub"), session.identity.get("model"), session.program)
     if session.identity.get("mode") or session.program["state"] != "idle":
         sys.exit("the target isn't idle at its loader: nothing done")
-    ok = await (thrice(session) if mode == "thrice" else gone(session, mode, sys.argv[4] if len(sys.argv) > 4 else None))
+    ok = await thrice(session)
     await session.close()
     print("ok" if ok else "FAIL")
     sys.exit(0 if ok else 1)

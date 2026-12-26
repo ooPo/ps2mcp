@@ -1,10 +1,13 @@
 # Supervision: how a console gets itself back, and says so
 
-**State, 2026-12-25:** a design, agreed, and all five stages built. Stage 1 (the saying: the word,
-`last`, the host's side of the allowance), stage 2 (a `reset` the EE doesn't take) and
-stage 3 (the beat), tried in an emulator, and on a console in ordinary work and in all
-five of `beat-test`'s cases; and stage 4 (the start from the ROM when that isn't enough),
-tried in an emulator and on a console; and stage 5 (the network), the same. It follows
+**State, 2026-12-26:** three stages are built and kept, each tried in an emulator and on
+an SCPH-70011: stage 1 (the saying: the word, `last`, the host's side of the allowance),
+stage 2 (a `reset` the EE doesn't take) and stage 3 (the beat, with its count of three).
+**Stages 4 and 5 were built, tried on the same console, and taken out again** the day
+after: the start from the ROM taken by the console itself, and the module's watch on its
+own network. "As built" has what they showed and why they went. Where the pages before it
+speak of step 2, of a console known to start ps2mcp by itself, or of the network, they
+are the design as it was agreed, not what's there. It follows
 [failures.md](failures.md), whose classes (A to J) and promise it uses, and whose five
 decisions were taken as that page suggested: the promise as written, with the saying
 first; no hardware and no power cycle yet; 20 seconds of silence before anything acts,
@@ -72,7 +75,7 @@ How long a silence is let be. **20 seconds, unless a host has agreed another.**
 | Step | What | Who can do it | When |
 |---|---|---|---|
 | 1 | **The IOP afresh,** every module loaded again: the IOP made to start by a write over its exception vector, then the loader started as it first started | The EE's resident, by itself | No beat for the allowance |
-| 2 | **The console from its ROM,** the bay shut down first: what `reboot` does | The EE's resident, by itself | Step 1 was taken and no beat came within 20 s of it; and only on a console known to start ps2mcp by itself (below) |
+| 2 (taken out) | **The console from its ROM,** the bay shut down first: what `reboot` does | The EE's resident, by itself | Step 1 was taken and no beat came within 20 s of it; and only on a console known to start ps2mcp by itself (below) |
 | 3 | **The EE's vectors written over** by the IOP, then the IOP started again | The IOP's module | A host's `reset` or `reboot` that the EE hasn't taken in two seconds |
 
 **Step 1 ends whatever program was running.** That's the price of class F for a program
@@ -93,6 +96,8 @@ A `reset` taken this way is a `reboot`: with the EE's part gone there's no loade
 start again. The answer says so.
 
 ### Knowing that a console starts ps2mcp by itself
+
+(For step 2, which was taken out. The word still carries the bit.)
 
 Step 2 on a console that doesn't is class I: a console at its browser, for good. Nothing
 on a console says how it was started, so it's **learned**: a loader that finds the word
@@ -156,8 +161,8 @@ that it starts itself. To be asked when that console next runs ps2mcp.
 | Class | Today | With this |
 |---|---|---|
 | A, the host can't get in | A retry | The same |
-| B, the adapter at a start | Three cures, then the button | The same cures; after a step taken for want of a beat, step 2 where the console is known to start itself. **At an ordinary start: the button still** (as built) |
-| C, the network stops | The button | The module sees the link gone or the adapter not reading as one, gives another sign in the beat's place, and the IOP is started afresh, once. A network that's wrong in a way the module can't see stays outside |
+| B, the adapter at a start | Three cures, then the button | **The same** (as built) |
+| C, the network stops | The button | **The button still** (as built): a link that comes back is taken up again by the driver with nothing done |
 | D, the IOP starved | The button, or a long wait | Waited out, if agreed; else the IOP made to start afresh at 20 s. **With its interrupts off: the button still** |
 | E, the IOP dead | The button | As D: made to start if it still takes interrupts, and the button if not |
 | F, a program restarts the IOP | The button, but for a game | Step 1 after 20 s; a game as now |
@@ -209,8 +214,8 @@ ends with that test passing and one approved run on a console. `vector_test` and
 | 1. **The saying** | The word in its new form; `last` in the identity; the fuller `status`; the host's side of the allowance | The watch beside a game, which leaves a word already: the same test, the new words |
 | 2. **A `reset` the EE doesn't take** | Step 3, with its sign from the EE and its honest refusal | `vector_test busy` (comes back); a program with interrupts off for good (told "the button" in two seconds, the IOP still answering) |
 | 3. **The beat and step 1** | The beat, the count, `QUIET`, the allowance | A module whose thread spins above ps2mcp's for N seconds (waited out when agreed, step 1 when not); a module that reads a bus error; a program that restarts the IOP |
-| 4. **Step 2** | The learning that a console starts itself; the count of three | A build whose step 1 is made to fail: the Ethernet driver refused, as the game's is |
-| 5. **The network** | The module's look at its own link and adapter | The emulator's cable pulled, if it can be: to be found out |
+| 4. **Step 2** (taken out) | The learning that a console starts itself; the count of three | A build whose step 1 is made to fail: the Ethernet driver refused, as the game's is |
+| 5. **The network** (taken out) | The module's look at its own link and adapter | The emulator's cable pulled, if it can be: to be found out |
 
 Stage 2's second test can't be `vector_test` spinning: Project Emotion's caches hold no
 bytes, so there the spinning program restarts too, and the refusal would never be seen.
@@ -373,98 +378,39 @@ printed, nothing acted on, to see what silences ordinary work has.
   an SCPH-70011 as in the emulator. Not tried anywhere: an IOP with its interrupts off,
   which this doesn't reach.
 
-**Stage 4, step 2** (2026-12-25):
+- **The count of three,** which came with the beat, has its own test, `scripts/step-test`:
+  four starvings of 45 s with no host's hello between give three starts afresh and the
+  fourth waited out (`last` ending `(3)`), and a fifth after a hello a start afresh `(1)`.
+  In the emulator, and on the SCPH-70011, where the first three answered 26 s after each
+  and the fourth 45 s after.
 
-- **What's watched for.** A step leaves a mark the loader started next keeps: a beat is
-  owed. From where that loader has its resident again, 20 s without one and the resident
-  acts once more. A beat in time and the mark is put away. The same after a start from
-  the ROM, whose mark and count the word carries (a start from the ROM keeps nothing
-  else).
-- **What's done.** On a console known to start ps2mcp by itself, and with fewer than
-  three steps counted: the word is left (`no beat … the console was started again from
-  its ROM (2)`), the IOP is made to start as in step 1, and the EE goes to the ROM's
-  start, as `reboot` does. **The bay isn't shut down first,** as `reboot` has it: that's
-  asked of the IOP, which is the thing not answering. Otherwise the console is left as it
-  is, the watching over, and its screen says which: `Not known to start by itself` or
-  `after three restarts`.
-- **Known to start by itself** is, as designed, a word found at a start that says the
-  console came from its ROM, or that says a loader before knew it. So a `reboot` a host
-  asks for, once after power on, is the proof. No card is written.
-- **The count** came with stage 3 and is now tried: three steps with no host's hello, and
-  a fourth silence is waited out; a hello and it counts from none.
-- **What isn't covered.** A loader that never gets as far as its resident, waiting on an
-  IOP that doesn't come up, is waited on for ever. And the ps2mcp a console's card
-  starts has to be one that reads the word for the count to go on from where it was: an
-  older one starts from none.
-- **Tried, tests first.** `scripts/step-test` in Project Emotion under BIOS 2.00.
-  `thrice`, on the ordinary build: four starvings of 45 s with no hello between give three
-  starts afresh and the fourth waited out (`last` ending `(3)`, `beat_late` 44,485), and
-  a fifth after a hello a start afresh `(1)`. `stays` and `rom` run
-  `tests/ps2mcp_step1.elf`, a build whose modules don't load once a step has been taken:
-  the first leaves the console saying it isn't known to start by itself, the second,
-  after a word and a `reset` that have it know, goes to the ROM's start, both read from
-  the IOP's console in the emulator's log. The first try of them failed for a reason
-  worth keeping: the 20 s were counted from the last beat, long past, so the resident
-  gave up the frame after it had stepped. `last-test` has the second step's word. The
-  emulator's console doesn't start ps2mcp from a card, so **coming back from the ROM by
-  itself, and the count going on after it, are for a console to show.**
-- **`thrice` on an SCPH-70011, the same day:** passed. The first three starvings answered
-  26 s after each, the fourth 45 s after, waited out (`last` ending `(3)`, `beat_late`
-  44,400); the fifth, after a hello, a start afresh `(1)`.
-- **And the start from the ROM, taken by that console itself.** A host's `reboot`, back
-  on the card's 1.3.1; the test build put in memory, which found the reboot's word (the
-  card's ps2mcp leaves the register alone) and so knew the console starts itself; a module
-  that took the IOP for an hour. **Answering 54 s after, on the card's ps2mcp, nobody at
-  its button.** The register then read `0x53118140`: no beat, started from its ROM, the
-  loader idle, known to start itself, the second step, 20 s. So both steps ran there, the
-  ROM's start was reached with the bay not shut down, and the adapter came up after it.
-  What a console hasn't shown: the count going on after the ROM, which needs a card's
-  ps2mcp that reads the word; and a console left as it is, which is the emulator's only.
+**Stages 4 and 5: built, tried, and taken out (2026-12-26).** Both are in the history
+(`124e79d` and `f1257bc` put them in), with their tests.
 
-**Stage 5, the network** (2026-12-25):
-
-- **What the module looks at,** once a second, where it would give its beat: the bay's
-  power and the adapter's revision reading as they did when the module started, and the
-  Ethernet driver's own account of its link (netman's, asked as any module may). All
-  well, the beat. Not, **another bit in its place** (`0x4000` of the same register): the
-  module's threads are run, and its network isn't there.
-- **What the resident does with it.** No beat is no beat: at 20 s, or what a host agreed,
-  the IOP is made to start afresh, which loads the Ethernet driver again. The word says
-  it was the network: `last: the network adapter had no link for 20 s while the loader
-  was idle; the IOP was started afresh (1)`.
-- **Once, and no further.** An IOP that gives the other bit after a step is one the step
-  reached, so the beat owed is let go and nothing more is done: a cable that's out costs
-  one start afresh, never a start from the ROM, and the console is as it was when the
-  cable comes back. The design had the EE "do the rest"; this is less, on purpose.
-- **What it costs.** A program that was running when a cable was out for 20 s is ended,
-  where before it would have gone on and been reachable again when the cable came back:
-  in the emulator a link that returns is taken up again by the driver with nothing
-  done. What's gained is an adapter or a driver that has stopped for good, which only
-  the button cured. A host that expects its network to go can agree a silence first.
-- **What isn't seen:** a network that's wrong beyond the socket (a switch, an address
-  taken by another machine), and a link that's up with nothing passing.
-- **The watching begins a little later than it did:** at the first beat, as before, but
-  the first beat now waits for the link, which the driver agrees a moment after it's
-  loaded. A program that starts the IOP again in that moment isn't noticed; `beat-test`
-  now gives the module three seconds, and failed its `iopreset` in an emulator until it
-  did.
-- **A game's module** has none of it.
-- **Tried, tests first.** Project Emotion got `--network-cut <file>`: its adapter's wire
-  is out while the file is there. `scripts/link-test pulled`: on the build before, the
-  same module answered when the cable was back and said nothing; after, a new one, with
-  the `last` above. `brief`, a cable out for a moment: the same module, nothing done,
-  before and after.
-- **On an SCPH-70011 (2026-12-26), the cable pulled by hand** at the console for about
-  40 s and put back: answering after, a new module, `last: the network adapter had no
-  link for 20 s while the loader was idle; the IOP was started afresh (1)`. One start
-  afresh, no start from the ROM, no button. `beat-test starve` on the same build had
-  passed first (back at 27 s), which is the beat getting through with the look at the
-  network in it. Then pulled for about 5 s: answering after and saying the same, **which
-  doesn't tell the same module from one started again**, since a second start would say
-  those words too. So it was done again with something of the module's own to go by: the
-  test's module loaded for one second, which left `beat_late` at 388 and the IOP's free
-  memory 5,120 bytes less, and the cable pulled for about 5 s once more. Both numbers
-  were the same after: **the module was let be.**
+- **Stage 4, step 2.** After a start afresh, a beat was owed; 20 s without one and a
+  console that had come back from its ROM before started itself from its ROM again, the
+  IOP made to start first and the bay not shut down. It worked on the SCPH-70011: with a
+  build whose modules didn't load after a step, and an IOP taken for an hour, the console
+  was answering on its card's ps2mcp 54 s after, the register reading `0x53118140`.
+- **Why it went.** It cured one thing, an IOP afresh whose modules still don't come up,
+  which never happened but in the build made for it. And it could start a console from
+  its ROM with nobody asking in two ways that had nothing wrong behind them: an Ethernet
+  driver that takes its eight tries at a bay, 50 s and more, where the wait was 20; and a
+  word left in the register by an earlier day's test, which a card's older ps2mcp doesn't
+  clear, read by the next build as a beat owed. The second was seen, harmlessly. It also
+  wanted a second build of the loader to be tried at all, and an emulator can't show a
+  console coming back from its ROM.
+- **Stage 5, the network.** The module looked once a second at the bay's power, the
+  adapter's revision and the driver's account of its link, and gave another bit in the
+  beat's place when they were wrong; the resident started the IOP afresh at 20 s, once,
+  and `last` said it was the network. On the SCPH-70011 a cable out for 40 s did that, and
+  one out for 5 s left the module alone.
+- **Why it went.** A link that comes back is taken up again by the driver with nothing
+  done, so what it cured was an adapter stopped for good, never seen; and what it cost
+  was a running program ended because a cable was out for 20 s, a first beat that waited
+  for the link, and one more bit that changes in a register a probe may read.
+- **What stays from them:** Project Emotion's `--network-cut`, for pulling its adapter's
+  cable in a run; and what the trials showed of the console.
 
 ## Not in this design
 
