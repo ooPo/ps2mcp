@@ -8,7 +8,9 @@ on an SCPH-70011, where all of it worked but what that disc doesn't do: a game t
 a program of its own, and one with its own driver for the expansion bay. Since 1.3.1 that
 console is got back from a game by `reboot`, and by a watchdog when no host comes, with
 nobody at its button. One thing there is open: something asking for the console's address
-as a game starts can leave ps2mcp not there beside it.
+as a game starts can leave ps2mcp not there beside it. What has come since, of a console
+getting itself back with no game on it, changes little here: the last dated section says
+what.
 
 This page is the account of getting there, in the order it was done: what a game does
 that ps2mcp didn't survive, what was measured, each piece as it was built and tried, and
@@ -1210,6 +1212,29 @@ Six more the same evening with a ping every three seconds, to provoke it: all si
 up, a ping answered 33 or 37 s after the asking and the same word after. Eighteen of
 eighteen that evening, pinged or not.
 
+### What the work on a console getting itself back changed here (2026-12-25 and 26)
+
+ps2mcp's loader now watches its IOP and leaves a word of its own when it restarts
+anything ([supervision.md](supervision.md)). Beside a game little of that applies, and
+what does:
+
+- **The register doesn't keep its low four bits on the SCPH-70011.** A word left there
+  with 2 in them read back without. The watch's seconds are in the word's low eight bits,
+  so on that console they read in sixteens: the `32 s` above is 32 to 47, and agrees with
+  the modules loaded 28 s in only as far as that. The word is left as it is, since a
+  card's ps2mcp older or newer than the one that started the game has to read it; whether
+  the bits go as they're written or over the restart isn't known.
+- **The loader's own word has another mark and form** (`0xA6`, where the part's is
+  `0xA7`), in the same register, and the loader started next tells them apart. It gives
+  `last` in the identity, in words; a watch that ran out gives a `last` as well, beside
+  its `watch`.
+- **Nothing watches the IOP beside a game.** The loader stops looking for its module's
+  sign as it starts a game, the game's module gives none, and the part's watch for a host
+  is as it was.
+- **A program that restarts the IOP, given to `run`, is no longer the button:** the loader
+  notices in twenty seconds and starts itself afresh. A game still wants `start_game`,
+  which is what keeps ps2mcp beside it.
+
 ### A driver for both stacks, kept for if it's wanted
 
 *Decided 2026-12-18: not now.* A game with Sony's network stack could keep its network
@@ -1257,3 +1282,4 @@ and its Ethernet driver refused).
 | 5 | **A crash before a game's first hold**, in a game that asks for the exceptions itself | Goes to the game's own screen. Asking again from the handler isn't tried |
 | 6 | **Under Project Tabula's kernel** | Not begun here: this is all under Sony's |
 | 7 | **2,048 bytes of the IOP's memory** ps2mcp.irx takes beyond its size and stacks | Not placed |
+| 8 | **The watch's seconds on an SCPH-70011** | Read in sixteens, the register not keeping its low four bits there. Moving them would change a word that cards' older builds read |

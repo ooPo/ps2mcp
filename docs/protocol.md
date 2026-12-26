@@ -134,9 +134,9 @@ The reply's body is the request's payload.
 Puts the target back as it starts: any program ended, the stubs idle. The payload is a mode, 32
 bits: 0 for that, and 1, of a target with the REBOOT ability, for the whole target started
 again from its ROM, with ps2mcp gone from it unless the target starts it by itself. A mode
-a target doesn't know is BAD_REQUEST. The target replies and then resets, which on a console takes the network down:
-**the link closes**, and the host connects and says HELLO again, trying for as long as a
-console takes to come back.
+a target doesn't know is BAD_REQUEST. The target replies and then resets, which on a console
+takes the network down: **the link closes**, and the host connects and says HELLO again,
+trying for as long as a console takes to come back.
 
 A console's EE may have nothing left on it to be asked: a program that took the kernel's
 exception vectors, or keeps interrupts off. The stub on the IOP finds that out before it
@@ -154,6 +154,10 @@ for 20 seconds. The payload is 32 bits, the seconds from now that a silence is t
 a host sends it before asking for something it knows will keep the IOP from answering. 0 goes
 back to the target's own 20 seconds, and all ones stops the watching until the target is next
 reset. TIMEOUT if the EE can't be told.
+
+The watching begins at the stub's first sign and not before. After three such starts with
+no HELLO between them the target stops, and waits as it is: a HELLO has it count from none
+again. What it did is `last` in the identity of the stub started next.
 
 ## Memory
 
@@ -235,7 +239,8 @@ bits each.
 
 A target that can't tell when a program has ended sends no EXIT or EXCEPTION, and answers the
 next RUN for that processor with BUSY. The console's stub can tell, for a program that ends by
-exiting or by an exception; one that resets the IOP takes the stub with it.
+exiting or by an exception; one that resets the IOP takes the stub with it, and a target
+with QUIET then starts itself afresh, the program ended, some twenty seconds after.
 
 ### STOP (0x0202)
 
