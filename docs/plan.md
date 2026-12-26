@@ -95,8 +95,11 @@ last program left it, which the contract now says.
 The case `last` passed there too, with its owner's leave for the register it writes: each
 word left where a restart leaves one was said in words by the loader started next.
 
-Left for someone at the console: the case `refused`, which needs its button after, and a
-project's suites that reach the memory card and the drive.
+So did `refused`, with someone there for the button after: a `reset` the EE couldn't take
+was refused in so many words 4 s after the asking, and the IOP went on answering. That's
+all twelve cases on a console.
+
+Left: a project's suites that reach the memory card and the drive.
 
 ## After that
 
