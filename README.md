@@ -90,6 +90,7 @@ and putting a new build on a running console.
 | [Games](docs/games.md), [their IOP memory](docs/game-iop.md) | How a game is stayed beside, game by game, and what ten games leave free |
 | [Failures](docs/failures.md), [supervision](docs/supervision.md) | The ways a console has stopped answering, and how it gets itself back |
 | [How it's put together](docs/internals.md) | The parts on the host and on the console, file by file, and the scripts |
+| [Testing](docs/testing.md) | The checks, the cases run in an emulator, and what's run on a console before a release |
 | [The plan](docs/plan.md) | What was built in which version, and what isn't yet |
 | [The changelog](CHANGELOG.md) | Each version's changes |
 

@@ -2,7 +2,7 @@
 
 **State, 2026-12-26, not released yet.** What ps2mcp promises a program it starts with
 `run`: the state it begins from, what is beside it while it runs, and what isn't promised.
-`scripts/repeat-test` is the test of the first part. Shown in Project Emotion's emulator
+`scripts/console-test`'s case `repeat` is the test of the first part. Shown in Project Emotion's emulator
 and on an SCPH-70011.
 
 This is for a program whose answers are kept and compared: a probe. It doesn't cover a
@@ -23,7 +23,7 @@ that leaves as the program before had it:
 With those, 91 registers read as a program starts are the same after a reset, after a
 program that left marks in all it could, after a reset again, and after the reading
 program itself: the GIF's, both VIFs', the DMA controller's and six channels', timers 0
-to 3's modes, the interrupt mask, IPU_CTRL and FCR31. `scripts/repeat-test <address>` runs
+to 3's modes, the interrupt mask, IPU_CTRL and FCR31. `scripts/console-test <address> repeat` runs
 those four and says what differs; `state_test.elf` is the reading program and
 `dirt_test.elf` the one that leaves marks.
 
@@ -58,10 +58,12 @@ Two of Project Emotion's probes for the GIF and VIF1, each run twice on the cons
 - **On the IOP:** the network's modules, ps2mcp's own, and the ROM's two for the memory
   card. ps2mcp's has a thread that serves the host, and one that wakes once a second
   and does nothing unless a host has asked the console to watch itself
-  ([supervision.md](supervision.md)), which the MCP server does and a script needn't.
+  ([supervision.md](supervision.md)), which the MCP server does and a script's session
+  says not to.
 - **In the SIF's flags** (SMFLG, 0x1000F230 from the EE): the bits ps2mcp's module uses to
-  ask the EE for something. They're 0 while nothing is asked. With the watching asked for,
-  one more bit goes on and off once a second.
+  ask the EE for something. None is set while nothing is asked (a program watching the
+  register for three seconds saw the SIF's own bits and no others). With the watching
+  asked for, one more bit goes on and off once a second.
 - **The DMA controller's stall address** (D_STADR) is cleared by the loader as it starts,
   and written by it only as it restarts the console.
 

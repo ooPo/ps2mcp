@@ -1,0 +1,391 @@
+#!/usr/bin/env python3
+"""Tries ps2mcp's console side on a target: one runner, a case at a time. For those who
+change ps2mcp.
+
+    scripts/console-test <address> <case> [<case> ...]     on a target that's answering
+    scripts/console-test --emulator [<case> ...]           each case in an emulator of its own
+    scripts/console-test --list
+
+With --emulator each case gets Project Emotion's emulator, beside this repository, started
+afresh with build/console/ps2mcp.elf in a network nothing else is in (a user namespace, so
+no root); with no case named, all of them. --bios names the image, an SCPH-70011's unless
+given. At an address the cases are named, since some end what the target was doing and
+some leave a console needing its button: docs/testing.md says which, and what's run on a
+console before a release.
+
+The cases, and what each wants to see:
+
+  repeat    a program finds the same registers whatever ran before (docs/contract.md):
+            state_test.elf's reading after a reset, after dirt_test.elf, after a reset
+            again and after itself.
+  still     nothing asked of the target: the SIF's flags, as a program sees them for
+            three seconds, don't move, and a module that takes the IOP for 30 s is left to.
+  starve    asked to watch itself: a program sees the beat in the flags, and when a module
+            takes the IOP for 45 s the EE starts the IOP afresh after 20 s, and `last`
+            says so.
+  forever   the same with the IOP taken for an hour: the EE doesn't ask the IOP to start
+            again, it writes over its exception vector.
+  quiet     60 s of silence agreed, then the IOP taken for 30 s: nothing is done.
+  die       a module's thread takes an exception nothing catches. As starve.
+  iopreset  a program starts the IOP again, ps2mcp's module gone with it. As starve.
+  taken     a program takes the kernel's exception vectors, and a reset is asked for: the
+            IOP restarts the target from its ROM by itself, and the answer says so.
+  refused   a program spins with interrupts off, and a reset is asked for: nothing can be
+            done, the answer says so within a few seconds, and the module still answers.
+  last      a word put where a restart of ps2mcp's leaves one, a reset, and what the
+            identity then gives as `last`: five words. It writes a hardware register.
+"""
+
+import argparse
+import asyncio
+import pathlib
+import struct
+import subprocess
+import sys
+import time
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
+
+from ps2mcp import protocol as p
+from ps2mcp.session import Session
+
+TESTS = ROOT / "build/console/tests"
+EMOTION = ROOT.parent / "project-emotion"
+SECOND = 294_912_000
+OURS, THEIRS = "192.168.0.1", "192.168.0.10"
+D_STADR = 0x1000E060
+# repeat: what moves by itself and isn't promised, as the bits of a register left out
+LIVE = {"GIF_CNT": 0xFFFFFFFF, "GS_CSR": 0x00002000}
+# last: a word, and what the loader started next is to say of it
+WORDS = [
+    (
+        0xA6 << 23 | 0 << 21 | 1 << 19 | 1 << 17 | 21 << 4,
+        "no beat from the IOP for 21 s while a program was running; the IOP was started afresh",
+    ),
+    (
+        0xA6 << 23 | 3 << 21 | 2 << 19 | 0 << 17,
+        "a host asked for it while the loader was idle; the console was started again from its ROM",
+    ),
+    (
+        0xA6 << 23 | 1 << 21 | 3 << 19 | 1 << 17 | 3 << 4,
+        (
+            "the EE didn't take what a host asked for 3 s while a program was running; "
+            "the console was started again from its ROM, by the IOP"
+        ),
+    ),
+    (
+        0xA7 << 23 | 6 << 19 | 1 << 14 | 1 << 13 | 19,  # the word of the part beside a game
+        "no host said hello beside a game in the time given; the console was started again from its ROM",
+    ),
+    (0, None),
+]
+
+
+class Stop(Exception):
+    """The case can't be tried, and why."""
+
+
+async def connect(address, watches=False):
+    """A session with a target that's idle at its loader."""
+    session = Session(address, str(TESTS), None)
+    session.watches = watches
+    for tries in range(5):  # a console is a moment letting go of the case before's link
+        try:
+            await asyncio.wait_for(session.ensure(), 30)
+            break
+        except ConnectionError:
+            if tries == 4:
+                raise
+            await asyncio.sleep(2)
+    print(session.identity.get("stub"), session.identity.get("model"), session.program)
+    if session.identity.get("mode") or session.program["state"] != "idle":
+        await session.close()
+        raise Stop("the target isn't idle at its loader: nothing done")
+    return session
+
+
+def late(session):
+    return int(session.identity.get("beat_late") or 0)
+
+
+# repeat
+
+
+async def registers(session):
+    """What state_test.elf found, by name."""
+    outcome = await session.run("host:state_test.elf", [], 30)
+    if outcome.get("state") != "exited":
+        raise Stop(f"state_test.elf didn't end: {outcome.get('state')}")
+    found = {}
+    for line in outcome["output"].splitlines():
+        words = line.split()
+        if len(words) == 3 and words[0] == "state":
+            found[words[1]] = f"0x{int(words[2], 16) & ~LIVE.get(words[1], 0):08x}"
+    if not found:
+        raise Stop("state_test.elf printed no registers")
+    return found
+
+
+async def repeat(address):
+    session = await connect(address)
+    runs = {}
+    for when in ("after a reset", "after dirt_test", "after a reset again", "after itself"):
+        if "reset" in when:
+            await session.reset()
+        elif "dirt" in when and (await session.run("host:dirt_test.elf", [], 30)).get("state") != "exited":
+            raise Stop("dirt_test.elf didn't end")
+        runs[when] = await registers(session)
+    await session.close()
+    first = runs["after a reset"]
+    differing = [name for name in first if len({run.get(name) for run in runs.values()}) > 1]
+    print(f"{len(first)} registers read, four times; left out as moving by themselves: {', '.join(LIVE)}")
+    if differing:
+        width = max(len(name) for name in differing)
+        print(f"{'':{width}}  " + "  ".join(f"{when:>19}" for when in runs))
+        for name in differing:
+            print(f"{name:{width}}  " + "  ".join(f"{run.get(name, '-'):>19}" for run in runs.values()))
+    return not differing
+
+
+# still, starve, forever, quiet, die, iopreset
+
+
+async def silence(address, case):
+    """Makes the IOP go silent, and says what the target did about it."""
+    session = await connect(address, watches=case != "still")
+    # What the module there says of its own start, which it says for as long as it's there:
+    # a target that an earlier run started afresh says so still
+    before = session.identity.get("last")
+    moved = False
+    start = time.monotonic()
+    try:
+        if case == "quiet":
+            await session.quiet_for(60)
+        if case in ("still", "starve"):
+            # What a program sees of the flags in three seconds: nothing moving on a target
+            # asked for nothing, and the beat's bit on one that was asked to watch itself
+            outcome = await session.run("host:flags_test.elf", [], 30)
+            flags = [
+                int(word, 16)
+                for line in outcome["output"].splitlines()
+                if line.startswith("flags ")
+                for word in line.split()[1:]
+            ]
+            print("the SIF's flags as a program saw them over three seconds:", ", ".join(f"0x{f:08x}" for f in flags))
+            moved = len(flags) != 1 if case == "still" else not any(f & 0x8000 for f in flags)
+        if case == "iopreset":
+            outcome = await session.run("host:iopreset_test.elf", (), timeout=3, until="for ever")
+        else:
+            argument = {"still": "30", "starve": "45", "forever": "3600", "quiet": "30", "die": "die"}[case]
+            outcome = await session.run("host:starve_iop.irx", (argument,), processor=p.Space.IOP)
+        print(f"started: {outcome.get('state')}, {(outcome.get('output') or '').strip()!r}")
+    except (p.TargetError, ConnectionError, TimeoutError) as error:
+        print(f"started, perhaps: {type(error).__name__} {error}")
+    await session.hang_up()
+    await asyncio.sleep(8)
+    left_be = case in ("quiet", "still")
+    gone = None
+    while time.monotonic() - start < 150:
+        try:
+            await asyncio.wait_for(session.ensure(), 4)
+            # Left be: the same module, once its beat's thread has said how late it was (it
+            # answers a hello that was waiting before that thread is run). Otherwise a new
+            # module: one that says why it was started, whose beat hasn't been late, and
+            # that either says something new or came after a silence.
+            if (
+                late(session) >= 20000
+                if left_be
+                else (
+                    session.identity.get("last")
+                    and late(session) < 5000
+                    and (gone or session.identity.get("last") != before)
+                )
+            ):
+                break
+            # The module that was there may answer once more as the IOP's time comes back,
+            # a moment before the IOP is started afresh under it: looked at again
+            await session.hang_up()
+            await asyncio.sleep(3)
+        except (ConnectionError, TimeoutError):
+            gone = gone or time.monotonic() - start
+            await asyncio.sleep(1)
+    else:
+        print("nothing answers 150 s after, or what does says nothing of a restart")
+        return False
+    back = time.monotonic() - start
+    last = session.identity.get("last")
+    print(
+        f"answering {back:.0f} s after; silent when first asked: {'yes' if gone else 'no'}; last: {last!r}; "
+        f"beat_late: {session.identity.get('beat_late')}"
+    )
+    await session.close()
+    if moved:
+        print(
+            "the flags moved, with nothing asked" if case == "still" else "no beat was seen, with the watch asked for"
+        )
+        return False
+    if left_be:
+        return last == before
+    was = "a program was running" if case == "iopreset" else "the loader was idle"
+    return (
+        bool(last)
+        and last.startswith("no beat from the IOP for 2")
+        and was in last
+        and last.endswith("the IOP was started afresh")
+        and back < 60
+    )
+
+
+# taken, refused
+
+
+async def rescue(address, case):
+    """A reset that the EE can't take."""
+    session = await connect(address)
+    program, argument = ("vector_test.elf", "busy") if case == "taken" else ("hang_test.elf", "deaf")
+    outcome = await session.run(f"host:{program}", (argument,), timeout=5, until="for ever")
+    print(f"{program} {argument}: {outcome.get('state')}")
+    await asyncio.sleep(2)
+    start = time.monotonic()
+    try:
+        how = await session.reset(wait=0)
+    except p.TargetError as error:
+        how = f"refused ({error.status.name})"
+    except (ConnectionError, TimeoutError) as error:
+        how = f"no answer ({error})"
+    took = time.monotonic() - start
+    print(f"reset: {how}, {took:.1f} s after the asking")
+    if case == "refused":
+        ok = how == "refused (TIMEOUT)" and took < 15
+        try:
+            await session.hang_up()
+            await asyncio.wait_for(session.ensure(), 10)
+            data = await session.read(p.Space.IOP, 0x00010000, 4, 1)
+            print(f"the IOP still answers: {session.identity.get('stub')}, read {data.hex()}")
+        except (p.TargetError, ConnectionError, TimeoutError) as error:
+            ok = False
+            print(f"the IOP doesn't answer after: {type(error).__name__} {error}")
+        return ok
+    if how != "rebooted":
+        return False
+    await session.hang_up()
+    start = time.monotonic()
+    while time.monotonic() - start < 120:
+        try:
+            await asyncio.wait_for(session.ensure(), 5)
+            print(
+                f"back {time.monotonic() - start:.0f} s after: {session.identity.get('stub')}, "
+                f"{session.program}, last: {session.identity.get('last')}"
+            )
+            break
+        except (ConnectionError, TimeoutError):
+            await asyncio.sleep(1)
+    else:
+        print("not back in 120 s (an emulator with no memory card isn't)")
+    return True
+
+
+# last
+
+
+async def last(address):
+    session, failed = await connect(address), 0
+    for word, wanted in WORDS:
+        if word:
+            await session.write(p.Space.EE, D_STADR, 4, struct.pack("<I", word))
+        await session.reset()
+        got = session.identity.get("last")
+        failed += got != wanted
+        print(
+            f"{'ok  ' if got == wanted else 'FAIL'} {word:08x}: {got!r}"
+            + ("" if got == wanted else f", wanted {wanted!r}")
+        )
+        if word >> 23 == 0xA7:
+            print(f"     watch: {session.identity.get('watch')!r}")
+    await session.close()
+    return not failed
+
+
+CASES = {
+    "repeat": repeat,
+    **{
+        case: (lambda address, case=case: silence(address, case))
+        for case in ("still", "starve", "forever", "quiet", "die", "iopreset")
+    },
+    "taken": lambda address: rescue(address, "taken"),
+    "refused": lambda address: rescue(address, "refused"),
+    "last": last,
+}
+
+
+def try_case(address, case):
+    try:
+        ok = asyncio.run(CASES[case](address))
+    except Stop as why:
+        print(f"{case}: {why}")
+        ok = False
+    except (ConnectionError, TimeoutError, OSError) as error:
+        print(f"{case}: no target answers at {address} ({type(error).__name__} {error})")
+        ok = False
+    print(f"{case}: {'ok' if ok else 'FAIL'}", flush=True)
+    return ok
+
+
+def inside(case, image):
+    """In the network of its own: the emulator, its tap device given an address, and the case."""
+    log = ROOT / f"build/console/tests/console-test-{case}.log"
+    with open(log, "w") as out:
+        emulator = subprocess.Popen(
+            [EMOTION / "build/release/src/ps2emu", "--bios", image, "--software-gs", "--iop-console-port",
+             "--network", "tap0", "--elf", ROOT / "build/console/ps2mcp.elf", str(4000 * SECOND)],
+            stdout=out, stderr=subprocess.STDOUT, cwd=EMOTION,
+        )  # fmt: skip
+    try:
+        time.sleep(1)
+        for command in (["ip", "addr", "replace", OURS + "/24", "dev", "tap0"], ["ip", "link", "set", "tap0", "up"]):
+            subprocess.run(command, check=True)
+        for _ in range(90):
+            if b"listening" in log.read_bytes() or emulator.poll() is not None:
+                break
+            time.sleep(1)
+        return try_case(THEIRS, case)
+    finally:
+        emulator.kill()
+
+
+def main():
+    parser = argparse.ArgumentParser(usage=__doc__)
+    parser.add_argument("names", nargs="*")
+    parser.add_argument("--emulator", action="store_true")
+    parser.add_argument("--bios", default=str(EMOTION / "bios/SCPH-70011_BIOS_USA_200.BIN"))
+    parser.add_argument("--inside")
+    parser.add_argument("--list", action="store_true")
+    options = parser.parse_args()
+    if options.list:
+        print("\n".join(CASES))
+        return 0
+    if options.inside:
+        return 0 if inside(options.inside, options.bios) else 1
+    if options.emulator:
+        cases = options.names or list(CASES)
+    else:
+        cases = options.names[1:]
+    if not cases or set(cases) - set(CASES):
+        parser.error("name cases from: " + ", ".join(CASES))
+    if not options.emulator:
+        results = [try_case(options.names[0], case) for case in cases]  # every case, whatever the one before did
+        return 0 if all(results) else 1
+    for needed in (EMOTION / "build/release/src/ps2emu", pathlib.Path(options.bios), ROOT / "build/console/ps2mcp.elf"):
+        if not needed.exists():
+            sys.exit(f"console-test: {needed} isn't there")
+    failed = []
+    for case in cases:
+        ran = subprocess.run(["unshare", "-Urn", sys.executable, __file__, "--inside", case, "--bios", options.bios])
+        if ran.returncode:
+            failed.append(case)
+    print(f"{len(cases) - len(failed)} of {len(cases)} ok" + (": FAILED " + ", ".join(failed) if failed else ""))
+    return 1 if failed else 0
+
+
+sys.exit(main())

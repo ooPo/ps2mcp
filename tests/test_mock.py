@@ -636,12 +636,21 @@ async def test_a_target_watches_itself_only_once_asked(session, tmp_path):
     await call("reset")
     await structured("status")
     assert session.mock.watching
-    # A session that only runs programs asks for nothing, and the target stays still
+    # A target whose EE can't be told is connected to all the same
+    session.mock.ee_lost = "deaf"
+    await session.hang_up()
+    assert (await structured("status"))["kind"] == "mock"
+    session.mock.ee_lost = None
+    # A session that only runs programs asks for none, and says so as its link begins: the
+    # target is still for it, whoever had it before
+    await session.hang_up()
     plain = Session("mock", tmp_path, None)
+    plain.mock, plain.mock_port = session.mock, session.mock_port
     await plain.ensure()
+    assert not plain.mock.watching
     await plain.quiet_for(30)
     assert not plain.mock.watching and plain.mock.quiet is None
-    await plain.close()
+    await plain.hang_up()
 
 
 async def test_a_reset_the_ee_cannot_take(session, tmp_path):

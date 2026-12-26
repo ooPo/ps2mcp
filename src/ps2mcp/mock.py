@@ -368,6 +368,8 @@ class Connection:
         return payload
 
     async def quiet(self, payload):
+        if self.target.ee_lost:
+            raise Fail(p.Status.TIMEOUT)  # the EE does the watching, and can't be told
         (seconds,) = struct.unpack_from("<I", payload)
         self.target.watching = seconds != p.QUIET_OFF
         self.target.quiet = seconds if seconds and self.target.watching else None

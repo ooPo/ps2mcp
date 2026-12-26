@@ -8,7 +8,10 @@ is **off until a host asks for it**: the MCP server does, a script that runs pro
 after: the start from the ROM taken by the console itself, and the module's watch on its
 own network. "As built" has what they showed and why they went. Where the pages before it
 speak of step 2, of a console known to start ps2mcp by itself, or of the network, they
-are the design as it was agreed, not what's there. It follows
+are the design as it was agreed, not what's there. The tests it names (`last-test`,
+`rescue-test`, `beat-test`, `step-test`) are since cases of one runner,
+`scripts/console-test` ([testing.md](testing.md)), but for the last, which went with the
+count it tested. It follows
 [failures.md](failures.md), whose classes (A to J) and promise it uses, and whose five
 decisions were taken as that page suggested: the promise as written, with the saying
 first; no hardware and no power cycle yet; 20 seconds of silence before anything acts,
@@ -396,19 +399,24 @@ moving ([contract.md](contract.md)). So:
 - **A loader that starts afresh watches nothing, and its module gives no beat.** `QUIET`
   with anything but all ones turns both on, and the asking, which comes through the
   module, counts as a first beat. All ones turns both off.
-- **The MCP server asks as each link begins,** with whatever is left of a silence it had
-  agreed, so an agent's console gets itself back as before. A session made by a script
-  asks for nothing (`Session.watches`).
+- **Each link says which it wants as it begins.** The MCP server asks for the watch, with
+  whatever is left of a silence it had agreed, so an agent's console gets itself back as
+  before. A session made by a script says not to (`Session.watches`), so its console is
+  still whoever had it before: the asking outlasts a link, and on the SCPH-70011 a script
+  that came after one that had asked found the beat still given, and its program ended
+  for it. An EE that can't be told doesn't stop the link from being made.
 - **The count of three is gone.** A console that has started itself afresh isn't watching
   until a host says hello and asks again, so it can't do so twice with no host between.
   The word's two bits for the count are left 0, and `last` no longer ends `(1)`.
-- **Tried, the test first.** `scripts/beat-test still`: nothing asked, the SIF's flags
-  read fifteen times over three seconds, then the IOP taken for 30 s. In the emulator the
-  flags read 0 every time and the same module answered after, its beat's lateness 29 s
-  and no `last`. The five cases that ask for the watch pass as they did. On the
-  SCPH-70011 the same: the flags 0 every time, the same module answering 34 s after with
-  no `last`; and then `starve` with the watch asked for, answering 26 s after with a new
-  module and the IOP started afresh.
+- **Tried, the test first.** The case `still`: nothing asked, a program on the EE
+  (`flags_test.elf`) watching the SIF's flags for three seconds, then the IOP taken for
+  30 s. The flags took one value, 0x00070000, the SIF's own bits, and the same module
+  answered after with its beat's lateness 29 s and no `last`. The case `starve`, with the
+  watch asked for, has the same program see two values, the second with the beat's bit
+  (0x00078000), so the program can see what it's looking for. Both in the emulator and on
+  the SCPH-70011, in either order. (A first form of the check read the flags from the
+  host, which can't see a bit the EE puts down before it answers: it passed whatever was
+  there.) The other cases that ask for the watch pass as they did.
 
 **Stages 4 and 5: built, tried, and taken out (2026-12-26).** Both are in the history
 (`124e79d` and `f1257bc` put them in), with their tests.

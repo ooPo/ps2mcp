@@ -47,7 +47,7 @@ jobs at once.
 | 3 | **Done.** **One account of the link between the EE and the IOP.** Every flag bit and kind of request in one header, for the loader, the module and the part beside a game | None is defined in two places |
 | 4 | **Done.** **The core in pieces, each with one job.** `loader.c` into its start, its resident, sequences, the debugger, the screen and the getting back; `ps2mcp.c` into the link, the requests, the host's files and the controller. Nothing it does changes | What's built is the same to the byte as before |
 | 5 | **Done, as far as it's worth.** **A game fenced off.** The core builds and reads with nothing of a game in it; what stays beside a game is in its own folder and joins the core at a few named places | The core's sources have no `#ifdef GAME`, and `start_game` passes its tests in an emulator |
-| 6 | **One runner for the tests.** The four scripts that try the getting back become cases of one, with a list of what's run on a console before a release | One command runs every case in an emulator; the console's list is a page |
+| 6 | **Done.** **One runner for the tests.** The four scripts that try the getting back become cases of one, with a list of what's run on a console before a release | One command runs every case in an emulator; the console's list is a page |
 | 7 | **The pages to match.** `internals.md` for the new pieces; `status.md` and this page current; the account of games left as the record it is, with a short page beside it of how it works now | Where a thing is done can be found from the pages alone |
 | 8 | **Shown on a console.** A project's own probe suites run through it on an SCPH-70011, and the console's list passes | The records are there, named by console, and the list is done |
 

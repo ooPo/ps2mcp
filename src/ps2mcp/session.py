@@ -51,7 +51,7 @@ class Session:
         self.watch = None  # (address, length, what's caught, a value or None, its mask), if a watch is set
         self.game_grace = 120.0  # the seconds more a target is given to start itself again in, its watch over
         self.quiet_until = 0.0  # till when a silence has been agreed with whoever asked, by the clock
-        self.watches = False  # the target is asked to watch itself, as each link begins
+        self.watches = False  # the target is asked to watch itself as each link begins, or told not to
         self.patience = None  # the longest any reply is waited for, where that's to be cut short
         self.game_poll = 2.0  # the seconds between one try and the next at a target that's starting a game
 
@@ -113,9 +113,15 @@ class Session:
         self.max_payload = min(p.MAX_PAYLOAD, int(str(self.identity.get("max_payload", p.MAX_PAYLOAD)), 0))
         # Beside a game, the game may be held already: by an exception it would have died
         # of, which holds it whether or not a host was there to be told
-        # A target watches itself only when asked, and one that started afresh has forgotten
-        if self.watches and self.supports(p.Cap.QUIET):
-            await self.request(p.Type.QUIET, struct.pack("<I", math.ceil(self.quiet or 0)), connect=False)
+        # Each link says as it begins whether the target is to watch itself: one that started
+        # afresh has forgotten, and one a session before this asked is told not to. A target
+        # that can't be told (its EE has gone deaf) is still one to be connected to.
+        if self.supports(p.Cap.QUIET):
+            seconds = math.ceil(self.quiet or 0) if self.watches else p.QUIET_OFF
+            try:
+                await self.request(p.Type.QUIET, struct.pack("<I", seconds), connect=False)
+            except (p.TargetError, TimeoutError):
+                pass
         if self.identity.get("mode") == "game" and self.supports(p.Cap.DEBUG) and self.program["state"] != "held":
             try:
                 if (await self.debug(p.Debug.STATE))[0]:

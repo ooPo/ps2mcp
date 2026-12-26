@@ -1,5 +1,5 @@
 // dirt_test: leaves marks in the hardware's registers for the next program to find, or not:
-// the other half of state_test, for scripts/repeat-test. Both VIFs are given a cycle, a mode,
+// the other half of state_test, for scripts/console-test's case repeat. Both VIFs are given a cycle, a mode,
 // a mask, a mark, rows and columns through their FIFOs, VIF1 a base and an offset too;
 // timers 0 and 1 a mode and a compare; the DMA controller a stall control, a ring buffer,
 // and six channels their addresses and

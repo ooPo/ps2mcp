@@ -88,11 +88,8 @@ them.
 | `scripts/check` | Runs the checks a change should pass: lint, layout, versions that agree, the tests, the network piece and the console's build |
 | `scripts/start-from-ps2link` | Starts ps2mcp on a console running ps2link |
 | `scripts/update-console` | Puts a new build on a console already running ps2mcp |
-| `scripts/beat-test` | Makes a console's IOP go silent four ways (a module that takes its time for a while or for good, the same with the silence agreed, an exception, a program that starts it again) and says what the console did about it |
-| `scripts/repeat-test` | Reads the hardware's registers as a program finds them, four times: after a reset, after a program that leaves marks in them, after a reset again and after itself. They're to be the same ([contract.md](contract.md)) |
-| `scripts/rescue-test` | Runs a program that takes the kernel's exception vectors, or one with interrupts off, and asks for a reset: the IOP is to restart the console in the first case and say it can't in the second. Leaves a console needing its button unless it starts ps2mcp by itself |
-| `scripts/last-test` | Puts a word where a restart of ps2mcp's leaves one, resets, and checks what the identity gives as `last`. Writes one hardware register: for an emulator |
 | `scripts/watchdog-test` | Asks a console for its disc's game with a watchdog, stays away with nothing sent, and says whether the console came back by itself |
+| `scripts/console-test` | The console's side tried a case at a time, at a console's address or each in an emulator of its own: the same start for every program, stillness, the getting back, a reset the EE can't take, `last` ([testing.md](testing.md)) |
 | `scripts/game-net`, `scripts/game-stay` | Start games in an emulator with ps2mcp beside them and say what came of each, with a host asking over a network of their own or without one |
 | `console/card/` | What the console's browser shows for ps2mcp's folder on a memory card |
 | `scripts/make-icon` | Draws the icon, for this page, for the television and for a memory card |

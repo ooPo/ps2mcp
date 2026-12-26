@@ -155,9 +155,11 @@ that starts afresh has forgotten the asking: a target nobody asked is still, wit
 given and nothing watched.
 
 The payload is 32 bits. All ones: don't watch. Anything else: watch, and let a silence be
-for that many seconds from now, 0 for none beyond the target's own 20. A host sends it as a
-link begins if it wants the target watched, and again before asking for something it knows
-will keep the IOP from answering. TIMEOUT if the EE can't be told.
+for that many seconds from now, 0 for none beyond the target's own 20. The asking outlasts
+the link, so a host sends it as each link begins, whichever it wants: a target watched for
+the host before is then still for one that runs probes. And again before asking for
+something it knows will keep the IOP from answering. TIMEOUT if the EE can't be told,
+which is no reason not to go on with the link.
 
 What a target did by itself is `last` in the identity of the stub started next.
 

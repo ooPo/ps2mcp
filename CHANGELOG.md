@@ -6,39 +6,40 @@
   the counts of the DMA channels nothing uses, and the FPU's flags were left as the
   program before had them, and as noise on a console just switched on; the loader now
   clears them before a program's first instruction. [docs/contract.md](docs/contract.md)
-  says what a program is handed and what isn't promised, and `scripts/repeat-test` shows
+  says what a program is handed and what isn't promised, and `scripts/console-test` shows
   it with two test programs, `state_test.elf` and the new `dirt_test.elf`. Shown in an
   emulator and on an SCPH-70011.
 - **The loader's self-test build is gone:** nothing ran it.
+- **`scripts/console-test`**, one runner for the console's side: ten cases, at a console's
+  address or each in an emulator of its own (`--emulator`). [docs/testing.md](docs/testing.md)
+  has the three layers of tests and what's run on a console before a release.
 - **A `RUN` sent to ps2mcp beside a game is refused** as unsupported. It was taken and
   never answered, by a slip in how the game's build left `RUN` out; the host's own side
   never sent one there.
 - **For those who read the code:** the loader and the module are each cut into pieces of
   one job, the link between the EE and the IOP is defined in one header, and what the
   module does differently beside a game is asked in C, from one place.
-- **A console's EE watches its IOP, when a host asks it to.** The MCP server asks as it
-  connects; a script that only runs programs doesn't, and its console has nothing moving
-  by itself. Asked, ps2mcp's module gives a sign once a second; twenty
+- **A console's EE watches its IOP, when a host asks it to.** Each link says
+  which it wants as it begins: the MCP server asks for it, a script that only runs
+  programs says not to, and its console has nothing moving by itself. Asked, ps2mcp's module gives a sign once a second; twenty
   seconds without one and the EE starts the loader and the IOP afresh by itself, and `last`
   says so. That brings back a console whose program started the IOP again without ps2mcp,
   which needed the button. `QUIET`, a new request, and `run`'s `quiet` say how long a
   silence that's expected is to be let be, or turn the watching off. The IOP isn't asked
   to start again, which one kept from running never gets to: the EE writes a jump to the
   ROM over its exception vector. An IOP with interrupts off isn't reached.
-  `scripts/beat-test` is the test. Tried in an emulator and on an SCPH-70011.
+  Tried in an emulator and on an SCPH-70011.
 - **A `reset` the EE can't take** no longer answers as if it had been. ps2mcp's module asks
   the EE first; if nothing answers (a program took the kernel's exception vectors) it
   writes a jump to the ROM over them with the SIF's DMA and starts the IOP again once the
   EE has reached it, and `reset` says the console was started from its ROM. If the EE
   never reaches it (interrupts off, or a small loop) `reset` and `reboot` say the console
   needs its button, and the module goes on answering. Tried in an emulator and on an
-  SCPH-70011;
-  `scripts/rescue-test` is the test.
+  SCPH-70011.
 - **`last` in the identity, and in `status`:** what started the console again, in words,
   from a word the loader leaves before a `reboot` and the one started next takes. The
   first piece of [docs/supervision.md](docs/supervision.md), a design for a console that
-  gets itself back; nothing restarts by itself yet. `scripts/last-test` tries it in an
-  emulator.
+  gets itself back; nothing restarts by itself yet.
 - **`run` takes `quiet`**, the seconds a program is expected to leave the target not
   answering: a request with no reply inside them says "quiet, as agreed", and `status`
   gives what's left.
