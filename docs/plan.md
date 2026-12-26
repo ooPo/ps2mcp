@@ -86,8 +86,14 @@ left the loader unable to start again. That's fixed, and is the case `handlers`.
 that turned the vertical blank's interrupt off was found the same way, in an emulator, and
 is the probe's to put right; [contract.md](contract.md) says both.
 
-Left for someone at the console: the cases `refused` and `last`, and a project's IOP-side
-suites, which load modules and reach the memory card and the drive.
+The IOP-side suites followed the same day, but for the memory card's and the drive's:
+SIF, the IOP's timing, the pad and SPU2. They found two things. What a module prints
+faster than it's sent was dropped without a word, a probe's last line with it; a printing
+thread now waits for room (the case `flood`). And the IOP's hardware is handed on as the
+last program left it, which the contract now says.
+
+Left for someone at the console: the cases `refused` and `last`, and a project's suites
+that reach the memory card and the drive.
 
 ## After that
 

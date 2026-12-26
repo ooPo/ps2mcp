@@ -43,6 +43,10 @@ Two of Project Emotion's probes for the GIF and VIF1, each run twice on the cons
   screen is drawn the same way each time, and its words differ.
 - **The IOP's memory** has ps2mcp's modules in it, and whatever earlier programs loaded
   and left. `reset` starts the IOP afresh.
+- **The IOP's hardware** is as the last program left it: nothing of it is cleared before
+  a program. Seen with SPU2 on an SCPH-70011, whose status flags at rest read differently
+  after one probe than after another. A probe of the IOP's hardware sets what it depends
+  on itself.
 
 ## What is beside a program
 
